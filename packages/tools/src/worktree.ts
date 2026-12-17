@@ -74,6 +74,26 @@ export async function commitWorktree({ path: tree, admin, branch }: Worktree, me
   return at("rev-parse", "--short", "HEAD");
 }
 
+/** How big a thread's commit is, and the first lines it added. */
+export async function commitSummary({ repo, branch }: Pick<Worktree, "repo" | "branch">) {
+  const show = (...args: string[]) => git(repo, "show", "--no-ext-diff", "--no-textconv", "--format=", ...args, `refs/heads/${branch}`);
+  let [added, removed, files] = [0, 0, 0];
+  for (const line of (await show("--numstat")).split("\n")) {
+    const [plus, minus] = line.split("\t");
+    // A binary file has "-" for both.
+    added += Number(plus) || 0;
+    removed += Number(minus) || 0;
+    files += 1;
+  }
+  const snippet = (await show("--unified=0"))
+    .split("\n")
+    .filter((line) => line.startsWith("+") && !line.startsWith("+++"))
+    .slice(0, 2)
+    .join("\n")
+    .slice(0, 200);
+  return { added, removed, files, snippet };
+}
+
 /**
  * Takes a thread's checkout away. Git refuses while it holds uncommitted work, and the branch is only
  * deleted once it is merged: nothing is forced.

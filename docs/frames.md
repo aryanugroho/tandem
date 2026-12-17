@@ -33,7 +33,7 @@ Milestones here are a plan, not the PRD's contract.
 | 0ACYb1 | Out of quota, switch and continue | M5 | partial | Switches between outside agents or to Tandem's own agent, in a new session with the brief, notes and branch. No per-model choices, no rejected-key row, no "N threads waiting" chip |
 | Gn1UMp | Model chooser | M5 | partial | No context size. Notes only for Claude models |
 | UiEjLh | Settings, Providers | M5 | partial | No usage bars (quota), ElevenLabs (media) or "Add provider". "Add ACP agent" (kWvqLL) is built: variables are named, not given values in the form, and Test reports only the asking mode. Ollama's "Models" is in the chooser |
-| RItons | Compare on request | M5 | todo |  |
+| RItons | Compare on request | M5 | partial | No Tests row (Tandem runs none, and a thread's own claim is not one) or Recommended badge. Cost only where a price is known. "Use this" shows the branch to merge; it merges nothing and is not remembered |
 | WF59LK | Settings, Providers, API key states | M5 | partial | No last-worked time, rejected-at time or "Open billing" |
 | B3fUFh | Home | M6 | todo |  |
 | eKpP69 | Global search | M6 | todo |  |

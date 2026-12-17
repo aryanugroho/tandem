@@ -457,6 +457,65 @@ describe("writing threads in a git project", () => {
     expect(third.store.threads(third.session.id)[0]).toMatchObject({ status: "completed" });
   });
 
+  it("are compared side by side when asked, each on its own branch", async () => {
+    const repo = repository("compared");
+    const side = (text: string, cost?: number) => () =>
+      fakeProvider([
+        callTool("write_file", { path: "a.txt", content: text }),
+        [{ type: "usage", inputTokens: 1, outputTokens: 1, ...(cost === undefined ? {} : { cost }) }, ...callTool("read_file", { path: "a.txt" }, "2")],
+        say(`Wrote ${text}.\n\nDetails follow.`),
+      ]).provider;
+    const contenders = async () => [
+      { name: "anthropic:small", provider: side("from small", 0.25) },
+      { name: "openai:big", provider: side("from big") },
+      { name: "Fake", runtime: () => outside },
+    ];
+    const ask = (on: unknown, extra: object = {}) => callTool("compare", { title: "Fix", brief: "b", edits: true, on, ...extra });
+    const fake = fakeProvider([ask("x"), ask(["openai:big", "openai:big", "nope"]), ask(["anthropic:small", "openai:big"]), say("I would use small.")]);
+    const { store, events, options } = setup(fake.provider);
+    const id = store.createProject("compared", [{ path: repo, access: "rw", trusted: true }]).id;
+    await runTurn({ ...options, sessionId: store.createSession(id).id, contenders });
+
+    const plans = events.flatMap((entry) => (entry.event.type === "plan" ? [entry.event.tasks.map((task) => task.title)] : []));
+    expect(plans).toEqual([["Fix on anthropic:small", "Fix on openai:big"]]);
+    const comparison = events.find((entry) => entry.event.type === "comparison")!.event as Extract<AgentEvent, { type: "comparison" }>;
+    expect(comparison.variants).toMatchObject([
+      { name: "anthropic:small", status: "completed", summary: "Wrote from small.", cost: 0.25, diff: { added: 1, removed: 1, files: 1, snippet: "+from small" } },
+      { name: "openai:big", status: "completed", summary: "Wrote from big.", diff: { snippet: "+from big" } },
+    ]);
+    expect(comparison.variants[1]!.cost).toBeUndefined();
+    expect(comparison.variants[0]!.branch).not.toBe(comparison.variants[1]!.branch);
+    expect(readFileSync(path.join(repo, "a.txt"), "utf8")).toBe("one");
+    expect(JSON.stringify(fake.requests[1]!.messages)).toContain("Name two or three of these: anthropic:small, openai:big, Fake.");
+  });
+
+  it("compare nothing the user turned down, and never edit a folder in place to compare", async () => {
+    const contenders = async () => [
+      { name: "a", provider: () => fakeProvider([say("A")]).provider },
+      { name: "b", provider: () => fakeProvider([say("B")]).provider },
+    ];
+    const ask = (edits: boolean) => callTool("compare", { title: "Look", brief: "b", edits, on: ["a", "b"] });
+    const no = setup(fakeProvider([ask(false), say("ok")]).provider);
+    await runTurn({ ...no.options, contenders, approve: async () => "deny" });
+    expect(no.store.threads(no.session.id)).toEqual([]);
+
+    // A chat has no project, so there is nowhere to make two checkouts.
+    for (const edits of [true, false]) {
+      const chat = setup(fakeProvider([ask(edits), say("ok")]).provider, true);
+      await runTurn({ ...chat.options, contenders });
+      expect(chat.store.threads(chat.session.id).map((thread) => thread.status)).toEqual(edits ? ["failed", "failed"] : ["completed", "completed"]);
+      expect(startOf(chat.events).inPlace).toBeUndefined();
+    }
+
+    const none = setup(fakeProvider([ask(false), say("ok")]).provider);
+    await runTurn({ ...none.options, contenders: async () => [] });
+    expect(toolOutputs(none.store, none.session.id)).toEqual(["Name two or three of these: none are set up."]);
+
+    const agent = setup(fakeProvider([callTool("compare", { title: "Look", brief: `@@${JSON.stringify([{ say: "Seen." }])}`, on: ["a", "Fake"] }), say("ok")]).provider);
+    await runTurn({ ...agent.options, contenders: async () => [...(await contenders()), { name: "Fake", runtime: () => outside }] });
+    expect(agent.store.threads(agent.session.id).map((thread) => thread.status)).toEqual(["completed", "completed"]);
+  });
+
   it("carry held work over to another agent, by themselves when told to or when asked", async () => {
     const repo = repository("switched");
     const info = { status: "rejected", rateLimitType: "five_hour", resetsAt: 2051222400 };

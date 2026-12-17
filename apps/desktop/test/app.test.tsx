@@ -678,6 +678,49 @@ describe("plan windows", () => {
     expect(screen.getByText(/Continued on Codex CLI/)).toBeTruthy();
   });
 
+  it("shows a comparison side by side and leaves merging the chosen one to the user", async () => {
+    const { me, fake } = await start([]);
+    await me.type(message(), "compare them{Enter}");
+    const diff = (files: number, snippet: string) => ({ added: 3, removed: 1, files, snippet });
+    await fake.emit(
+      stored({ type: "user", text: "compare them" }),
+      stored({ type: "tool-start", call: { id: "1", name: "compare", input: {} } }),
+      stored({ type: "thread-start", title: "Fix on a", brief: "b" }, "t1"),
+      stored({ type: "thread-end", status: "completed" }, "t1"),
+      stored({ type: "thread-start", title: "Fix on b", brief: "b" }, "t2"),
+      stored({ type: "thread-end", status: "held" }, "t2"),
+      stored({
+        type: "comparison",
+        title: "Fix",
+        variants: [
+          { threadId: "t1", name: "anthropic:small", status: "completed", summary: "Stops on a changed file.", ms: 130_000, cost: 0.21, diff: diff(1, "+stop()"), branch: "tandem/fix-a" },
+          { threadId: "t2", name: "openai:big", status: "held", summary: "Waits.", ms: 5_000, diff: diff(2, ""), branch: "tandem/fix-b" },
+          { threadId: "t2", name: "Codex CLI", status: "completed", summary: "Read only.", ms: 2_000 },
+        ],
+      }),
+    );
+    await fake.finish();
+    const card = within(await screen.findByRole("region", { name: "Comparison: Fix" }));
+    const [first, second, third] = card.getAllByRole("article").map((each) => within(each));
+    expect(first!.getByText("+3 −1 · 1 file")).toBeTruthy();
+    expect(first!.getByText("$0.21")).toBeTruthy();
+    expect(first!.getByText("+stop()")).toBeTruthy();
+    expect(second!.getByText("+3 −1 · 2 files")).toBeTruthy();
+    expect(second!.getByText("cost unknown")).toBeTruthy();
+    expect(second!.getByText("held")).toBeTruthy();
+    // Nothing was committed, so there is nothing to use.
+    expect(third!.queryByRole("button", { name: "Use this" })).toBeNull();
+    await me.click(first!.getByRole("button", { name: "Use this" }));
+    expect(first!.getByText("git merge tandem/fix-a")).toBeTruthy();
+    await me.click(first!.getByRole("button", { name: "Open in Cursor" }));
+    expect(fake.client.openWorktree).toHaveBeenLastCalledWith("t1", "cursor");
+    fake.client.openWorktree.mockRejectedValueOnce(new Error("no editor"));
+    await me.click(first!.getByRole("button", { name: "Open in Finder" }));
+    expect(await screen.findByText(/no editor/)).toBeTruthy();
+    await me.click(first!.getByRole("button", { name: "Open thread" }));
+    expect(screen.getByRole("button", { name: "All threads" })).toBeTruthy();
+  });
+
   async function start(windows: QuotaReading[]) {
     const me = userEvent.setup();
     const fake = fakeClient();

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
-import { type AgentEvent, type AgentSettings, type Answer, defaultAgentSettings, defaultPermissions, heldBack, type Permissions, type ModelProvider, type PlanTask, type ThreadWorktree, type Tool } from "@tandem/core";
+import { type AgentEvent, type AgentSettings, type Answer, defaultAgentSettings, defaultPermissions, heldBack, type Permissions, type ModelProvider, type PlanTask, type ThreadWorktree, type Tool, type Variant } from "@tandem/core";
 import { addMemory, listMemory, maxMemoryText, memoryFolder, memoryKinds, type Project, type Store } from "@tandem/store";
 import {
   addWorktree,
@@ -12,6 +12,7 @@ import {
   type Policy,
   readTools,
   redact,
+  commitSummary,
   type Role,
   wrapUntrusted,
   writeTools,
@@ -25,6 +26,8 @@ import type { McpRequest, McpSession } from "./mcp.ts";
 import { runAgent } from "./loop.ts";
 
 export const maxTasksPerPlan = 5;
+
+export type Contender = { name: string; runtime?: () => PreparedRuntime; provider?: () => ModelProvider };
 
 export type TurnOptions = {
   store: Store;
@@ -47,6 +50,8 @@ export type TurnOptions = {
   held?(agent: string): string | null;
   /** The agent to go on with when a thread on `agent` waits for its plan, without asking. */
   switchTo?(agent: string): PreparedRuntime | null;
+  /** Who one brief can be given to side by side: outside agents and models. */
+  contenders?(): Promise<Contender[]>;
   /** Runs the threads left waiting again, on `runtime`, instead of asking the coordinator. */
   resume?: boolean;
   /** Waits for the user's answer to a plan or an action. `deny` is also the answer after a cancel. */
@@ -274,11 +279,15 @@ function threadTool(
     });
   }
 
-  async function runThread(task: PlanTask, signal: AbortSignal, runtime: PreparedRuntime | undefined, earlier?: Handoff) {
+  /** `apart` asks for a thread that edits only in a checkout of its own; `model` replaces the coordinator's. */
+  async function runThread(task: PlanTask, signal: AbortSignal, runtime: PreparedRuntime | undefined, earlier?: Handoff, { apart = false, model = provider } = {}) {
     const thread = store.createThread({ sessionId, originMessage: origin, ...task });
     let status: "completed" | "failed" | "cancelled" | "held" = "failed";
     let result = "";
     let ending: { commit?: string; uncommitted?: string } = {};
+    // Unknown until a price is reported.
+    let cost: number | undefined;
+    let branch: string | undefined;
     let started = false;
     const start = (shown: { worktree?: ThreadWorktree; inPlace?: string }) => {
       started = true;
@@ -303,11 +312,11 @@ function threadTool(
         start({ worktree: { path: at, branch, commit } });
       } else {
         // An outside agent's edits are not checkpointed, so it gets a checkout or nothing.
-        start(!runtime && place && "reason" in place ? { inPlace: place.reason } : {});
+        start(!runtime && !apart && place && "reason" in place ? { inPlace: place.reason } : {});
       }
       const blocked =
-        runtime && task.edits && !isolated
-          ? `${runtime.name} edits only in its own worktree, and there is none here: ${place && "reason" in place ? place.reason : "there is no project"}.`
+        (runtime || apart) && task.edits && !isolated
+          ? `${runtime?.name ?? "A compared thread"} edits only in its own worktree, and there is none here: ${place && "reason" in place ? place.reason : "there is no project"}.`
           : null;
       const system = task.edits
           ? "You are a thread that may change files. Do the brief, change no more than it asks, and report what you changed." +
@@ -327,7 +336,7 @@ function threadTool(
           (earlier.left ? `\n${wrapUntrusted("the earlier thread's notes", earlier.left)}` : "")
         : task.brief;
       const native = () => runAgent({
-        provider,
+        provider: model,
         system: told,
         messages: [{ role: "user", text: brief }],
         // Threads get no thread tool, so they cannot delegate further.
@@ -348,6 +357,7 @@ function threadTool(
           : native();
       for await (const event of events) {
         options.emit(thread.id, event);
+        if (event.type === "usage" && event.cost !== undefined) cost = (cost ?? 0) + event.cost;
         if (event.type === "done") [status, result] = ["completed", event.text];
         if (event.type === "failed") {
           result = event.reason;
@@ -363,9 +373,10 @@ function threadTool(
           (commit) => (commit ? { commit } : {}),
           (error: { stderr: string }) => ({ uncommitted: error.stderr.trim().split("\n")[0]! }),
         );
-        const { branch } = isolated.worktree;
-        if (ending.commit) result += `\n\nChanges are committed on branch ${branch} (${ending.commit}).`;
-        if (ending.uncommitted) result += `\n\nChanges are not committed on ${branch}: ${ending.uncommitted}`;
+        if (ending.commit) branch = isolated.worktree.branch;
+        const on = isolated.worktree.branch;
+        if (ending.commit) result += `\n\nChanges are committed on branch ${on} (${ending.commit}).`;
+        if (ending.uncommitted) result += `\n\nChanges are not committed on ${on}: ${ending.uncommitted}`;
       }
     } catch (error) {
       // Setting up the thread failed; it must not stay "running".
@@ -374,7 +385,7 @@ function threadTool(
     }
     store.finishThread(thread.id, status, result);
     options.emit(thread.id, { type: "thread-end", status, ...ending });
-    return { id: thread.id, status, report: `## ${task.title} (${status})\n${wrapUntrusted(`thread ${task.title}`, result)}` };
+    return { id: thread.id, status, result, cost, branch, report: `## ${task.title} (${status})\n${wrapUntrusted(`thread ${task.title}`, result)}` };
   }
 
   /** One task, carried on by another agent when the first runs out and the user allowed that. */
@@ -401,6 +412,65 @@ function threadTool(
     }
     return done;
   }
+
+  /** Shows the plan and waits for the user's yes where one is wanted. */
+  async function planned(tasks: PlanTask[], workers: number) {
+    const planId = randomUUID();
+    options.emit(null, { type: "plan", planId, tasks });
+    const { showPlan } = options.agents ?? defaultAgentSettings;
+    const many = (options.permissions ?? defaultPermissions).manyThreads === "ask" && Math.min(tasks.length, workers) > 3;
+    const approved = (!showPlan && !many) || (await options.approve(planId)) !== "deny";
+    options.emit(null, { type: "plan-answer", planId, approved });
+    return approved;
+  }
+
+  const compare: Tool = {
+    name: "compare",
+    description:
+      "Give one brief to two or three outside agents or models and show their work side by side. Only when the user asks for a comparison; otherwise one task goes to one thread. " +
+      'Name them as this tool lists them; call it with "on": [] to see the list. Afterwards, say which you would use and why.',
+    parameters: {
+      type: "object",
+      properties: {
+        title: { type: "string" },
+        brief: { type: "string" },
+        edits: { type: "boolean" },
+        on: { type: "array", maxItems: 3, items: { type: "string" } },
+      },
+      required: ["title", "brief", "on"],
+    },
+    async run(input, signal) {
+      const [task] = planTasks({ tasks: [input] }) as [PlanTask];
+      const { on = [] } = input as { on?: unknown };
+      const all = await options.contenders!();
+      const chosen = (Array.isArray(on) ? [...new Set(on)] : []).flatMap((name) => all.filter((each) => each.name === name));
+      if (chosen.length < 2 || chosen.length > 3) return `Name two or three of these: ${all.map((each) => each.name).join(", ") || "none are set up"}.`;
+      const tasks = chosen.map((each) => ({ ...task, title: `${task.title} on ${each.name}` }));
+      if (!(await planned(tasks, 1))) return "The user rejected the plan. Nothing was started.";
+      const variants: Variant[] = [];
+      const reports: string[] = [];
+      // shortcut: one after another, so their checkouts start from the same commit without racing; run them together if waiting hurts.
+      for (const [index, each] of chosen.entries()) {
+        signal.throwIfAborted();
+        const began = performance.now();
+        const done = await runThread(tasks[index]!, signal, each.runtime?.(), undefined, { apart: true, ...(each.provider ? { model: each.provider() } : {}) });
+        const { id: threadId, status, result, cost, branch } = done;
+        const diff = branch ? await commitSummary({ repo: project!.folders[0]!.path, branch }) : undefined;
+        variants.push({
+          threadId,
+          name: each.name,
+          status,
+          summary: redact(result.split("\n\n")[0]!).slice(0, 300),
+          ms: Math.round(performance.now() - began),
+          ...(cost === undefined ? {} : { cost }),
+          ...(diff ? { diff: { ...diff, snippet: redact(diff.snippet) }, branch: branch! } : {}),
+        });
+        reports.push(done.report);
+      }
+      options.emit(null, { type: "comparison", title: task.title, variants });
+      return reports.join("\n\n");
+    },
+  };
 
   const tool: Tool = {
     name: "start_threads",
@@ -430,14 +500,9 @@ function threadTool(
     },
     async run(input, signal) {
       const tasks = planTasks(input);
-      const planId = randomUUID();
-      options.emit(null, { type: "plan", planId, tasks });
-      const { showPlan, threads } = options.agents ?? defaultAgentSettings;
+      const { threads } = options.agents ?? defaultAgentSettings;
       const workers = tasks.some((task) => task.edits) ? 1 : threads;
-      const many = (options.permissions ?? defaultPermissions).manyThreads === "ask" && Math.min(tasks.length, workers) > 3;
-      const approved = (!showPlan && !many) || (await options.approve(planId)) !== "deny";
-      options.emit(null, { type: "plan-answer", planId, approved });
-      if (!approved) return "The user rejected the plan. Nothing was started.";
+      if (!(await planned(tasks, workers))) return "The user rejected the plan. Nothing was started.";
       signal.throwIfAborted();
       const reports: string[] = [];
       let next = 0;
@@ -452,7 +517,7 @@ function threadTool(
       return reports.join("\n\n");
     },
   };
-  return { tool, resume };
+  return { tools: options.contenders ? [tool, compare] : [tool], resume };
 }
 
 /** One user message handled by the project's coordinator, or the chat coordinator without a project. */
@@ -531,7 +596,7 @@ export async function runTurn(options: TurnOptions): Promise<void> {
     messages,
     tools: [
       ...tools("coordinator", null),
-      threads.tool,
+      ...threads.tools,
       ...(mcp?.coordinator ? mcp.session.tools(asker(null)) : []),
       ...(project ? [rememberTool(options, project, null, "a chat")] : []),
     ],

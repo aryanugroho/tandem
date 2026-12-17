@@ -254,6 +254,12 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
     // The end of what was said waits for what follows, so a value cut in two is still hidden.
     const tail = Math.max(0, ...(runtime.secrets ?? []).map((value) => value.length - 1));
     let waiting = "";
+    function* rest(): Generator<AgentEvent> {
+      if (!waiting) return;
+      text += waiting;
+      yield { type: "text", text: waiting };
+      waiting = "";
+    }
     const calls = new Map<string, { name: string; started: number }>();
     const turn = session.prompt(options.prompt);
     const failed = turn.then(() => new Promise<never>(() => {}));
@@ -261,10 +267,7 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
     for (;;) {
       const message = await Promise.race([session.nextUpdate(), failed]);
       if (message.kind === "stop") {
-        if (waiting) {
-          text += waiting;
-          yield { type: "text", text: waiting };
-        }
+        yield* rest();
         if (message.stopReason === "end_turn") yield { type: "done", text };
         else if (message.stopReason === "cancelled") yield { type: "cancelled" };
         else yield { type: "failed", reason: `${runtime.name} stopped: ${message.stopReason}` };
@@ -290,6 +293,8 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
         const { toolCallId, status } = update;
         let call = calls.get(toolCallId);
         if (!call) {
+          // What was said before the step shows before it.
+          yield* rest();
           call = { name: visible(hidden(update.title ?? "tool")), started: performance.now() };
           calls.set(toolCallId, call);
           yield { type: "tool-start", call: { id: toolCallId, name: call.name, input: {} } };
@@ -298,9 +303,9 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
           const durationMs = Math.round(performance.now() - call.started);
           yield { type: "tool-end", callId: toolCallId, name: call.name, isError: status === "failed", durationMs };
           // Between two steps is where it can stop without cutting one in half.
-          const waiting = hold();
-          if (waiting) {
-            yield waiting;
+          const over = hold();
+          if (over) {
+            yield over;
             return;
           }
         }

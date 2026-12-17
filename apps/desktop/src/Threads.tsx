@@ -23,7 +23,7 @@ const activity = (thread: ThreadView, now: number) => {
   return current ? `${current.call.name.replaceAll("_", " ")} · ${duration(now - thread.startedAt)}` : `working · ${duration(now - thread.startedAt)}`;
 };
 
-const editors = [["cursor", "Cursor"], ["vscode", "VS Code"], ["terminal", "Terminal"], ["finder", "Finder"]];
+export const editors = [["cursor", "Cursor"], ["vscode", "VS Code"], ["terminal", "Terminal"], ["finder", "Finder"]];
 
 function Checkout({ thread, onOpen, onRemove }: { thread: ThreadView } & Pick<Props, "onOpen" | "onRemove">) {
   const { worktree, inPlace, removed } = thread;

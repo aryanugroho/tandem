@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
-import { findInstructions, findProgram, type PreparedRuntime, type Runtime, runtimes as installable, runAcp, signInCommand, runTurn } from "@tandem/agent";
+import { type Contender, findInstructions, findProgram, type PreparedRuntime, type Runtime, runtimes as installable, runAcp, signInCommand, runTurn } from "@tandem/agent";
 import { type AgentEvent, type Answer, type ModelProvider, type ProjectSettings, replyLanguages, type UndoMode } from "@tandem/core";
 import { isModelSpec, type ProviderName, providerNames } from "@tandem/providers";
 import { addMemory, editMemory, listMemory, removeMemory, type Store } from "@tandem/store";
@@ -162,6 +162,7 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
         permissions: permissions.choices(),
         held: quota.held,
         switchTo,
+        contenders,
         resume,
         provider: permissions.guard(chosenModel ?? model(), provider(chosenModel)),
         signal: controller.signal,
@@ -186,6 +187,19 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
     const added = loadCustomAgents(customFile).find((agent) => customId(agent.name) === id);
     return { ...(added ? customRuntime(added, secret) : runtimes()[id]!), profile: path.join(agentHomes, id) };
   };
+
+  /** Who one brief can go to side by side: installed outside agents, and the models of providers that are set up. */
+  async function contenders(): Promise<Contender[]> {
+    const agents = Object.entries(runtimes()).flatMap(([id, runtime]) =>
+      findProgram(runtime.command[0]!) === null ? [] : [{ name: runtime.name, runtime: () => outsideAgent(id) }],
+    );
+    const ready = providers.list().filter((each) => each.key !== null || each.local);
+    const models = await Promise.all(
+      ready.map(async ({ id }) => (await providers.check(id as ProviderName)).models.map((model) => `${id}:${model.id}`)),
+    );
+    // Each model call counts against the spend limit like the coordinator's own.
+    return [...agents, ...models.flat().filter(isModelSpec).map((name) => ({ name, provider: () => permissions.guard(name, provider(name)) }))];
+  }
 
   /** Starts an agent from the form in the sandbox and asks for its modes; no prompt is sent. */
   async function testAgent(agent: CustomAgent) {
