@@ -140,8 +140,8 @@ function Detail({ thread, model, onSelect, onOpen, onRemove }: { thread: ThreadV
           <OutsideAgent thread={thread} name={thread.runtime} />
         ) : (
           <p className="flex items-center gap-space-1 text-ui-meta text-ink-2">
-            <BrandMark model={model} />
-            {modelName(model)} · {thread.edits ? "Coder" : "Researcher"} · This Mac
+            <BrandMark model={thread.model ?? model} />
+            {modelName(thread.model ?? model)} · {thread.edits ? "Coder" : "Researcher"} · This Mac
           </p>
         )}
         <p className="text-ui-meta text-ink-2">

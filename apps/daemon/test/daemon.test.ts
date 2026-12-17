@@ -445,11 +445,14 @@ describe("coordinator settings", () => {
   it("saves what it knows and refuses the rest", async () => {
     expect((await call("/agents")).body).toEqual({ showPlan: true, threads: 3 });
     expect((await call("/agents", { body: { showPlan: false, extra: 1 } })).body).toEqual({ showPlan: false, threads: 3 });
-    for (const body of [{ threads: 0 }, { threads: 6 }, { threads: 1.5 }, { threads: "2" }, { showPlan: "yes" }]) {
+    const routes = { routing: { code: { to: "Claude Code", then: "openai:x" }, research: { to: "ollama:y" } }, useFallback: false };
+    expect((await call("/agents", { body: routes })).body).toMatchObject(routes);
+    const refused = [{ routing: [] }, { routing: { images: { to: "a" } } }, { routing: { code: { to: "" } } }, { routing: { code: { to: "a", then: 1 } } }, { routing: { code: "a" } }, { useFallback: 1 }];
+    for (const body of [{ threads: 0 }, { threads: 6 }, { threads: 1.5 }, { threads: "2" }, { showPlan: "yes" }, ...refused]) {
       expect((await call("/agents", { body })).status).toBe(400);
     }
-    expect((await call("/agents", { body: { showPlan: true, threads: 5 } })).body).toEqual({ showPlan: true, threads: 5 });
-    expect((await call("/agents")).body).toEqual({ showPlan: true, threads: 5 });
+    expect((await call("/agents", { body: { showPlan: true, threads: 5, routing: {} } })).body).toEqual({ showPlan: true, threads: 5, routing: {}, useFallback: false });
+    expect((await call("/agents")).body).toEqual({ showPlan: true, threads: 5, routing: {}, useFallback: false });
   });
 });
 

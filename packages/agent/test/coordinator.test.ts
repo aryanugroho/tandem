@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { AgentEvent, ModelEvent, ModelProvider } from "@tandem/core";
+import type { AgentEvent, AgentSettings, ModelEvent, ModelProvider } from "@tandem/core";
 import { addMemory, ensureStorage, listMemory, openStore } from "@tandem/store";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { type McpSession, type PreparedRuntime, runTurn, type TurnOptions } from "../src/index.ts";
@@ -535,6 +535,34 @@ describe("writing threads in a git project", () => {
     const comparison = cut.events.find((entry) => entry.event.type === "comparison")!.event as Extract<AgentEvent, { type: "comparison" }>;
     expect(comparison.variants.map((variant) => variant.name)).toEqual(["b"]);
     expect(comparison.variants[0]!.branch).toBeUndefined();
+  });
+
+  it("go to whoever the routing names for their kind of work, unless a runtime was chosen", async () => {
+    const provider = () => fakeProvider([say("done"), say("done")]).provider;
+    const contenders = async () => [
+      { name: "a", provider },
+      { name: "b", provider },
+      { name: "Fake", runtime: () => outside },
+    ];
+    const tasks = callTool("start_threads", { tasks: [{ title: "Read", brief: "b", on: "lie" }] });
+    const run = async (routing: AgentSettings["routing"], extra: Partial<TurnOptions> = {}, useFallback?: boolean) => {
+      const made = setup(fakeProvider([tasks, say("ok")]).provider);
+      await runTurn({ ...made.options, contenders, agents: { showPlan: true, threads: 3, ...(routing ? { routing } : {}), ...(useFallback === undefined ? {} : { useFallback }) }, ...extra });
+      const plan = made.events.find((entry) => entry.event.type === "plan")!.event as Extract<AgentEvent, { type: "plan" }>;
+      const { model, runtime } = startOf(made.events) as { model?: string; runtime?: string };
+      return [plan.tasks[0]!.on, model, runtime, made.store.threads(made.session.id)[0]!.status];
+    };
+    const held = { held: (agent: string) => `held back: ${agent}` };
+
+    expect(await run({ research: { to: "b" } })).toEqual(["b", "b", undefined, "completed"]);
+    // Code work has its own rule; a name that is not set up leaves the coordinator's model.
+    expect(await run({ code: { to: "b" } })).toEqual([undefined, undefined, undefined, expect.any(String)]);
+    expect(await run({ research: { to: "gone" } })).toEqual([undefined, undefined, undefined, expect.any(String)]);
+    expect(await run({ research: { to: "gone", then: "a" } })).toEqual(["a", "a", undefined, "completed"]);
+    expect(await run({ research: { to: "Fake", then: "b" } }, held)).toEqual(["b", "b", undefined, "completed"]);
+    expect(await run({ research: { to: "Fake", then: "gone" } }, held)).toEqual(["Fake", undefined, "Fake", "held"]);
+    expect(await run({ research: { to: "Fake", then: "b" } }, held, false)).toEqual(["Fake", undefined, "Fake", "held"]);
+    expect((await run({ research: { to: "b" } }, { runtime: outside })).slice(0, 3)).toEqual([undefined, undefined, "Fake"]);
   });
 
   it("carry held work over to another agent, by themselves when told to or when asked", async () => {

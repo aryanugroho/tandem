@@ -57,6 +57,7 @@ function Plan({ item, view, running, onAnswer, onOpenThread }: PlanProps) {
             <li key={index} className="flex min-h-[26px] items-center gap-space-2">
               <StateIcon state={thread?.needsYou ? "needsYou" : (thread?.status ?? "waiting")} />
               <span className={thread?.status === "completed" ? "text-ink-2 line-through" : ""}>{task.title}</span>
+              {task.on && <span className="shrink-0 text-ui-meta text-ink-2">on {task.on}</span>}
               {task.servers?.length ? (
                 <span className="shrink-0 rounded-radius-full border border-line px-space-2 text-ui-meta text-ink-2">Uses {task.servers.join(", ")}</span>
               ) : null}

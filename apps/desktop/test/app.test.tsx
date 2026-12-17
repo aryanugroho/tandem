@@ -678,6 +678,22 @@ describe("plan windows", () => {
     expect(screen.getByText(/Continued on Codex CLI/)).toBeTruthy();
   });
 
+  it("says in the plan and the thread who a step was routed to", async () => {
+    const { me, fake } = await start([]);
+    await me.type(message(), "go{Enter}");
+    await fake.emit(
+      stored({ type: "user", text: "go" }),
+      stored({ type: "tool-start", call: { id: "1", name: "start_threads", input: {} } }),
+      stored({ type: "plan", planId: "p1", tasks: [{ title: "Read it", brief: "b", on: "ollama:llama" }] }),
+      stored({ type: "thread-start", title: "Read it", brief: "b", model: "ollama:llama" }, "t1"),
+      stored({ type: "thread-end", status: "completed" }, "t1"),
+    );
+    await fake.finish();
+    expect(await screen.findByText("on ollama:llama")).toBeTruthy();
+    await me.click(screen.getByRole("button", { name: "Open thread" }));
+    expect(screen.getByText(/llama · Researcher/)).toBeTruthy();
+  });
+
   it("shows a comparison side by side and leaves merging the chosen one to the user", async () => {
     const { me, fake } = await start([]);
     await me.type(message(), "compare them{Enter}");
@@ -1211,6 +1227,40 @@ describe("coordinator settings", () => {
     await me.selectOptions(screen.getByRole("combobox", { name: "Threads at once" }), "1");
     expect(fake.client.saveAgents).toHaveBeenLastCalledWith({ threads: 1 });
   });
+
+  it("routes code and research to who is chosen, with a second choice", async () => {
+    const me = userEvent.setup();
+    const fake = fakeClient({
+      // A saved choice whose provider is not listed stays shown.
+      agents: vi.fn(async () => ({ showPlan: true, threads: 3, routing: { research: { to: "ollama:gone" } } })),
+      providers: vi.fn(async () => [{ id: "anthropic", name: "Anthropic", local: false, key: "sk-…1", fromEnv: false, models: "" }] as unknown as ProviderInfo[]),
+      checkProvider: vi.fn(async (): Promise<ProviderCheck> => ({ status: "ok", models: [{ id: "small", name: "Small" }] })),
+    });
+    let saved: AgentSettings = { showPlan: true, threads: 3, routing: { research: { to: "ollama:gone" } } };
+    fake.client.saveAgents.mockImplementation(async (change) => (saved = { ...saved, ...change }));
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.click(await screen.findByRole("button", { name: "Settings" }));
+    await me.click(screen.getByRole("button", { name: "Agents" }));
+    const code = await screen.findByRole("combobox", { name: "Code" });
+    await waitFor(() => expect(within(code).getByRole("option", { name: "Small" })).toBeTruthy());
+    expect((screen.getByRole("combobox", { name: "Research" }) as HTMLSelectElement).value).toBe("ollama:gone");
+    // An agent that is not installed cannot be chosen.
+    expect(within(code).queryByRole("option", { name: "Gemini CLI" })).toBeNull();
+
+    expect((screen.getByRole("combobox", { name: "Code, then" }) as HTMLSelectElement).disabled).toBe(true);
+    await me.selectOptions(code, "Codex CLI");
+    expect(fake.client.saveAgents).toHaveBeenLastCalledWith({ routing: { research: { to: "ollama:gone" }, code: { to: "Codex CLI" } } });
+    await waitFor(() => expect((code as HTMLSelectElement).value).toBe("Codex CLI"));
+    await me.selectOptions(screen.getByRole("combobox", { name: "Code, then" }), "anthropic:small");
+    expect(saved.routing!.code).toEqual({ to: "Codex CLI", then: "anthropic:small" });
+    await waitFor(() => expect((screen.getByRole("combobox", { name: "Code, then" }) as HTMLSelectElement).value).toBe("anthropic:small"));
+    await me.selectOptions(code, "anthropic:small");
+    expect(saved.routing!.code).toEqual({ to: "anthropic:small", then: "anthropic:small" });
+    await me.selectOptions(screen.getByRole("combobox", { name: "Research" }), "");
+    expect(saved.routing).toEqual({ code: { to: "anthropic:small", then: "anthropic:small" } });
+    await me.click(screen.getByRole("switch", { name: "Use the fallback when quota runs low" }));
+    expect(fake.client.saveAgents).toHaveBeenLastCalledWith({ useFallback: false });
+  });
 });
 
 describe("MCP servers", () => {
@@ -1628,7 +1678,7 @@ describe("providers and models", () => {
     const { me, fake } = await setup();
     await me.click(await screen.findByRole("button", { name: "Settings" }));
     await me.click(screen.getByRole("button", { name: "Agents" }));
-    await screen.findByRole("option", { name: "Claude Opus" });
+    await within(await screen.findByRole("combobox", { name: "Model" })).findByRole("option", { name: "Claude Opus" });
     await me.selectOptions(screen.getByRole("combobox", { name: "Model" }), "anthropic:claude-opus-5-5");
     expect(fake.client.saveAgents).toHaveBeenLastCalledWith({ model: "anthropic:claude-opus-5-5" });
     await waitFor(() => expect((screen.getByRole("combobox", { name: "Model" }) as HTMLSelectElement).value).toBe("anthropic:claude-opus-5-5"));

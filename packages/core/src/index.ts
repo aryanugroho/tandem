@@ -25,7 +25,8 @@ export interface ModelProvider {
 export type Tool = ToolSpec & { run(input: unknown, signal: AbortSignal): Promise<string> };
 
 /** `edits` lets the thread change files. `servers` are the MCP servers its task needs. */
-export type PlanTask = { title: string; brief: string; edits?: boolean; servers?: string[] };
+/** `on` names who it is routed to, when that is not the coordinator's model. */
+export type PlanTask = { title: string; brief: string; edits?: boolean; servers?: string[]; on?: string };
 
 /** `turn` also allows later changes to the same file until the run ends. */
 export type Answer = "once" | "turn" | "deny";
@@ -48,7 +49,7 @@ export type AgentEvent =
   | { type: "changed"; checkpoint: number; path: string }
   | { type: "undone"; checkpoint: number; restored: string[]; kept: string[] }
   | { type: "redone"; checkpoint: number; restored: string[] }
-  | { type: "thread-start"; title: string; brief: string; edits?: boolean; servers?: string[]; worktree?: ThreadWorktree; inPlace?: string; runtime?: string; /** Who stopped, and in which thread, when this one takes over. */ from?: string; fromThread?: string }
+  | { type: "thread-start"; title: string; brief: string; edits?: boolean; servers?: string[]; worktree?: ThreadWorktree; inPlace?: string; runtime?: string; /** The model it was routed to, when not the coordinator's. */ model?: string; /** Who stopped, and in which thread, when this one takes over. */ from?: string; fromThread?: string }
   | { type: "worktree-removed"; branchKept: boolean }
   /** For a thread with its own checkout: the commit made of its changes, or why there is none. */
   | { type: "thread-end"; status: "completed" | "failed" | "cancelled" | "held"; commit?: string; uncommitted?: string }
@@ -116,7 +117,14 @@ export type AgentSettings = {
   threads: number;
   /** The coordinator's model, as "provider:id". */
   model?: string;
+  /** Who gets a thread when the message did not choose: by whether it edits. */
+  routing?: Partial<Record<TaskKind, Route>>;
+  /** Off: a route's second choice is left unused when the first is out of its plan window. */
+  useFallback?: boolean;
 };
+export type TaskKind = "code" | "research";
+/** An outside agent's name or a "provider:model", and who to use instead. */
+export type Route = { to: string; then?: string };
 export const defaultAgentSettings: AgentSettings = { showPlan: true, threads: 3 };
 export const maxThreadsAtOnce = 5;
 
