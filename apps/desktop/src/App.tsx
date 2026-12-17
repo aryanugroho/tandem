@@ -227,7 +227,13 @@ export function App({ client, pickFolder, start }: { client: Client; pickFolder:
   }, [client, fail, inChat, inSettings, running, brought]);
   // Looking through other tools' folders takes a moment, so only when the project changes or something may have been brought in.
   useEffect(() => {
-    if (projectId) void client.discovered(projectId).then(({ count }) => setFound({ projectId, count }), fail);
+    if (!projectId) return;
+    // A slower answer for the project before this one must not replace this one's.
+    let live = true;
+    void client.discovered(projectId).then(({ count }) => live && setFound({ projectId, count }), fail);
+    return () => {
+      live = false;
+    };
   }, [client, fail, projectId, inSettings, brought]);
 
   const reread = useCallback(() => void catchUp(shown.current!).catch(fail), [catchUp, fail]);
@@ -420,10 +426,9 @@ export function App({ client, pickFolder, start }: { client: Client; pickFolder:
         void client
           .runImport({ "claude-code": mode, antigravity: mode, codex: mode }, project.id)
           .then(({ problems }) => {
-            // What could not be brought in is said once, not offered again and again.
+            // Looked for again below, for whichever project is open by then.
             setFound(undefined);
             if (problems.length) fail(new Error(problems.join("\n")));
-            setArtifacts([]);
             setTab("artifacts");
             setBrought((times) => times + 1);
           }, fail)
