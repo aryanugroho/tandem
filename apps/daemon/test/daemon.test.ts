@@ -177,7 +177,22 @@ describe("turns", () => {
     writeFileSync(at("plain.txt"), "my edit");
     const refused = await call(`/checkpoints/${checkpoint}/undo`, { method: "POST" });
     expect([refused.status, refused.body.error]).toEqual([409, expect.stringContaining("plain.txt")]);
+    const read = (await call(`/checkpoints/${checkpoint}`)).body.files;
+    expect(read.map((file: { changedSince: number | null }) => file.changedSince === null)).toEqual([false, true, true]);
+
+    // Keeping the edit undoes the other files; the edited one can still be discarded on purpose.
+    const kept = await call(`/checkpoints/${checkpoint}/undo`, { body: { mode: "keep" } });
+    expect(kept.body).toEqual({ restored: [at("AGENTS.md"), at("CLAUDE.md")], kept: [at("plain.txt")] });
+    expect((await call(`/checkpoints/${checkpoint}/redo`, { method: "POST" })).body.restored).toEqual([at("AGENTS.md"), at("CLAUDE.md")]);
+    expect((await call(`/checkpoints/${checkpoint}/redo`, { method: "POST" })).status).toBe(404);
+    const one = await call(`/checkpoints/${checkpoint}/undo`, { body: { mode: "discard", path: at("plain.txt") } });
+    expect(one.body).toEqual({ restored: [at("plain.txt")], kept: [] });
+    writeFileSync(at("plain.txt"), "after the undo");
+    expect((await call(`/checkpoints/${checkpoint}/redo`, { method: "POST" })).status).toBe(409);
+    rmSync(at("plain.txt"));
+    expect((await call(`/checkpoints/${checkpoint}/redo`, { method: "POST" })).status).toBe(200);
     writeFileSync(at("plain.txt"), "plain.txt");
+    expect((await call("/checkpoints/999999")).status).toBe(404);
     const undone = await call(`/checkpoints/${checkpoint}/undo`, { method: "POST" });
     expect(undone.body.restored).toEqual([at("plain.txt"), at("AGENTS.md"), at("CLAUDE.md")]);
     expect(existsSync(at("plain.txt"))).toBe(false);

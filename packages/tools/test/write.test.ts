@@ -15,7 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { type Change, type Policy, undoChanges, type ApprovalRequest, writeTools } from "../src/index.ts";
+import { type Change, describeChanges, type Policy, redoChanges, undoChanges, type ApprovalRequest, writeTools } from "../src/index.ts";
 
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "tandem-write-")));
 const project = path.join(root, "project");
@@ -131,7 +131,10 @@ describe("undoChanges", () => {
     await write("a", "second");
     await write("a", "third");
     await write("new", "x");
-    expect(undoChanges(changes)).toEqual({ restored: [at("a"), at("new")], conflicts: [] });
+    expect(undoChanges(changes)).toEqual({
+      restored: [{ path: at("a"), replaced: "third" }, { path: at("new"), replaced: "x" }],
+      conflicts: [],
+    });
     expect(read("a")).toBe("first");
     expect(existsSync(at("new"))).toBe(false);
   });
@@ -154,5 +157,71 @@ describe("undoChanges", () => {
     expect(undoChanges(changes)).toEqual({ restored: [], conflicts });
     expect(read("a")).toBe("a2");
     expect(read("edited")).toBe("my own work");
+  });
+});
+
+describe("partial undo, redo and diffs", () => {
+  it("keeps later edits, or overwrites them only when told to", async () => {
+    writeFileSync(at("a"), "a1");
+    await write("a", "a2");
+    await write("mine", "x");
+    writeFileSync(at("mine"), "my own work");
+
+    const kept = undoChanges(changes, "keep");
+    expect(kept).toEqual({ restored: [{ path: at("a"), replaced: "a2" }], conflicts: [at("mine")] });
+    expect([read("a"), read("mine")]).toEqual(["a1", "my own work"]);
+
+    const gone = undoChanges(changes.slice(1), "discard");
+    expect(gone.restored).toEqual([{ path: at("mine"), replaced: "my own work" }]);
+    expect(existsSync(at("mine"))).toBe(false);
+  });
+
+  it("never writes through a swapped-in link, even when discarding", async () => {
+    writeFileSync(at("a"), "a1");
+    await write("a", "a2");
+    writeFileSync(path.join(outside, "target"), "safe");
+    rmSync(at("a"));
+    symlinkSync(path.join(outside, "target"), at("a"));
+    expect(undoChanges(changes, "discard")).toEqual({ restored: [], conflicts: [at("a")] });
+    expect(undoChanges(changes, "keep")).toEqual({ restored: [], conflicts: [at("a")] });
+    expect(readFileSync(path.join(outside, "target"), "utf8")).toBe("safe");
+  });
+
+  it("redoes only onto what the undo left", async () => {
+    writeFileSync(at("a"), "a1");
+    await write("a", "a2");
+    await write("new", "x");
+    const files = undoChanges(changes).restored.map((file, index) => ({ ...file, before: changes[index]!.before }));
+    writeFileSync(at("a"), "other");
+    expect(redoChanges(files)).toEqual([at("a")]);
+    expect(existsSync(at("new"))).toBe(false);
+    writeFileSync(at("a"), "a1");
+    expect(redoChanges(files)).toEqual([]);
+    expect([read("a"), read("new")]).toEqual(["a2", "x"]);
+  });
+
+  it("describes each file once, and says when it was changed since", async () => {
+    writeFileSync(at("a"), "one\ntwo\n");
+    await write("a", "one\nthree\n");
+    await edit("a", "three", "four");
+    await write("new", "sk-abcdefghijklmnopqrstuvwxyz");
+    const [a, created] = describeChanges(changes.map((change) => ({ ...change, undone: false })));
+    expect(a).toMatchObject({ path: at("a"), added: 1, removed: 1, created: false, changedSince: null });
+    expect(a!.hunks[0]!.lines).toEqual([" one", "-two", "+four"]);
+    expect(created).toMatchObject({ created: true, added: 1 });
+    expect(created!.hunks[0]!.lines).toEqual(["+[redacted]"]);
+
+    writeFileSync(at("a"), "later");
+    rmSync(at("new"));
+    const after = describeChanges(changes.map((change) => ({ ...change, undone: false })));
+    expect(after.map((file) => typeof file.changedSince)).toEqual(["number", "number"]);
+    expect(describeChanges(changes.map((change) => ({ ...change, undone: true })))[0]!.changedSince).toBeNull();
+  });
+
+  it("cuts a very long diff", async () => {
+    await write("long", "line\n".repeat(3000));
+    const [file] = describeChanges(changes.map((change) => ({ ...change, undone: false })));
+    expect(file!.added).toBe(3000);
+    expect(file!.hunks[0]!.lines).toHaveLength(2000);
   });
 });

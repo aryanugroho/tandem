@@ -1,6 +1,6 @@
-import type { AgentEvent } from "@tandem/core";
+import type { AgentEvent, CheckpointFile } from "@tandem/core";
 import type { StoredEvent } from "@tandem/store";
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Client } from "../src/api.ts";
@@ -44,6 +44,9 @@ function fakeClient(overrides: Partial<Client> = {}) {
     createSession: vi.fn(async (projectId: string | null) => ({ id: "s1", projectId })),
     cancel: vi.fn(async () => ({})),
     approve: vi.fn(async () => ({})),
+    checkpoint: vi.fn(async (): Promise<{ files: CheckpointFile[] }> => ({ files: [] })),
+    undo: vi.fn(async (): Promise<unknown> => ({})),
+    redo: vi.fn(async (): Promise<unknown> => ({})),
     send: vi.fn(
       (_id: string, _text: string, onEvent: (event: StoredEvent) => void) =>
         new Promise<void>((resolve) => {
@@ -297,10 +300,108 @@ describe("the app", () => {
     expect(screen.getByText("pnpm test")).toBeTruthy();
     fake.emit(stored({ type: "compacted" }));
     expect(screen.getByText(/were summarized/)).toBeTruthy();
-    fake.emit(stored({ type: "undone", checkpoint: 1, restored: ["/Users/me/a1.md"] }));
-    expect(screen.getByText("Undone: ~/a1.md")).toBeTruthy();
     await fake.finish();
     await waitFor(() => expect(screen.getByText("Not answered: write ~/a2.md")).toBeTruthy());
+  });
+
+  it("shows what a message changed, its diff, and undoes it without losing later edits", async () => {
+    const file = (name: string, more: Partial<CheckpointFile> = {}): CheckpointFile => ({
+      path: `/code/tandem/src/${name}`,
+      added: 2,
+      removed: 0,
+      created: false,
+      undone: false,
+      changedSince: null,
+      hunks: [{ oldStart: 38, newStart: 38, lines: [" const a", "-old", "+new", "+more"] }],
+      ...more,
+    });
+    let files = [file("restore.ts", { removed: 1 }), file("restore.test.ts", { created: true })];
+    const fake = fakeClient({ checkpoint: vi.fn(async () => ({ files })) });
+    const me = userEvent.setup();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await screen.findByRole("option", { name: "tandem" });
+    await me.selectOptions(screen.getByRole("combobox"), "p1");
+    await me.type(message(), "fix it{Enter}");
+    await waitFor(() => expect(fake.client.send).toHaveBeenCalled());
+    const changed = (name: string) => stored({ type: "changed", checkpoint: 7, path: `/code/tandem/src/${name}` });
+    fake.emit(user("fix it"), changed("restore.ts"), changed("restore.test.ts"), say("Fixed."));
+
+    const card = within(await screen.findByRole("region", { name: "Changed files" }));
+    const log = screen.getByRole("log").parentElement!;
+    Object.defineProperty(log, "scrollHeight", { value: 500, configurable: true });
+    fireEvent.scroll(log);
+    fake.emit(say(" More."));
+    expect(card.getByText("Changed 2 files")).toBeTruthy();
+    expect(card.getByText("new")).toBeTruthy();
+    expect(card.getByText("src/restore.ts")).toBeTruthy();
+
+    await me.click(card.getByRole("button", { name: "Review diff" }));
+    const panel = within(screen.getByRole("complementary", { name: "Changes" }));
+    expect(panel.getByText("old")).toBeTruthy();
+    await me.click(panel.getByRole("button", { name: /restore.test.ts/ }));
+    expect(panel.getByRole("heading", { name: "restore.test.ts" })).toBeTruthy();
+
+    // Nothing changed since, so undo goes straight through.
+    await me.click(panel.getByRole("button", { name: "Undo this file" }));
+    await waitFor(() => expect(fake.client.undo).toHaveBeenLastCalledWith(7, "safe", "/code/tandem/src/restore.test.ts"));
+    await me.click(panel.getByRole("button", { name: "Undo all" }));
+    await waitFor(() => expect(fake.client.undo).toHaveBeenLastCalledWith(7, "safe", undefined));
+    await me.click(panel.getByRole("button", { name: "Back to threads" }));
+    await me.click(card.getByRole("button", { name: "Review diff" }));
+    await me.click(screen.getByRole("button", { name: "Close changes" }));
+    expect(screen.queryByRole("complementary", { name: "Changes" })).toBeNull();
+
+    // A later edit of yours is only thrown away when you say so.
+    files = [file("restore.ts", { changedSince: 1_700_000_000_000 }), file("restore.test.ts", { created: true })];
+    const choose = async (name: RegExp) => {
+      await me.click(card.getByRole("button", { name: "Undo" }));
+      await me.click(within(await card.findByRole("region", { name: "Changed since" })).getByRole("button", { name }));
+      expect(card.queryByRole("region", { name: "Changed since" })).toBeNull();
+    };
+    const calls = vi.mocked(fake.client.undo).mock.calls.length;
+    await me.click(card.getByRole("button", { name: "Review diff" }));
+    fake.emit(changed("restore.ts"));
+    expect(await within(screen.getByRole("complementary", { name: "Changes" })).findByText("changed since")).toBeTruthy();
+    await me.click(screen.getByRole("button", { name: "Close changes" }));
+    await choose(/Cancel/);
+    expect(fake.client.undo).toHaveBeenCalledTimes(calls);
+    const read = vi.mocked(fake.client.events).mock.calls.length;
+    await choose(/Undo 1 file, keep my edit/);
+    // The daemon's new event is fetched, as no stream is open for it.
+    await waitFor(() => expect(vi.mocked(fake.client.events).mock.calls.length).toBeGreaterThan(read));
+    expect(fake.client.undo).toHaveBeenLastCalledWith(7, "keep", undefined);
+    await choose(/Undo all, discard my edit/);
+    expect(fake.client.undo).toHaveBeenLastCalledWith(7, "discard", undefined);
+    files = [file("restore.ts", { changedSince: 1 }), file("other.ts", { changedSince: 2 })];
+    await me.click(card.getByRole("button", { name: "Undo" }));
+    expect(await card.findByText("2 files changed after Tandem wrote them")).toBeTruthy();
+    await me.click(card.getByRole("button", { name: "Cancel" }));
+    files = [file("restore.ts", { changedSince: 1 })];
+    await me.click(card.getByRole("button", { name: "Undo" }));
+    expect(await card.findByRole("button", { name: "Undo it, discard my edit" })).toBeTruthy();
+    expect(card.queryByRole("button", { name: /keep my edit/ })).toBeNull();
+    await me.click(card.getByRole("button", { name: "Cancel" }));
+
+    files = [file("restore.ts"), file("restore.test.ts", { created: true, undone: true }), file("gone.ts", { undone: true })];
+    fake.emit(stored({ type: "undone", checkpoint: 7, restored: [], kept: [] }));
+    expect(await card.findByText("Undid 2 of 3 files")).toBeTruthy();
+    for (const state of ["removed", "put back", "kept with your edit"]) expect(card.getByText(state)).toBeTruthy();
+    expect(card.getByRole("button", { name: "Undo the rest" })).toBeTruthy();
+    await me.click(card.getByRole("button", { name: "Redo" }));
+    expect(fake.client.redo).toHaveBeenCalledWith(7);
+
+    await me.click(card.getByRole("button", { name: "Review diff" }));
+    await me.click(screen.getByRole("button", { name: /gone.ts/ }));
+    expect(screen.queryByRole("button", { name: "Undo this file" })).toBeNull();
+
+    files = [file("restore.ts", { undone: true }), file("x", { path: "/elsewhere/x", undone: true })];
+    fake.emit(stored({ type: "redone", checkpoint: 7, restored: [] }), user("next"));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Undo all" })).toBeNull());
+
+    vi.mocked(fake.client.redo).mockRejectedValueOnce(new Error("changed since the undo"));
+    await me.click(await card.findByRole("button", { name: "Redo" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("changed since the undo");
+    await fake.finish();
   });
 
   it("adds a project from a picked folder", async () => {

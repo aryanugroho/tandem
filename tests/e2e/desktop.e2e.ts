@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { chromium, type Browser, type Page } from "playwright-core";
@@ -22,6 +22,10 @@ function reply(request: ModelRequest): ModelEvent[] {
   if (request.messages.findLast((message) => message.role === "user")!.text === "Write down the rule") {
     if (request.messages.at(-1)!.role === "tool") return [{ type: "text", text: "Left it as it was." }, usage];
     return [call("rule", "write_file", { path: "AGENTS.md", content: "Never restore over uncommitted changes." }), usage];
+  }
+  if (request.messages.findLast((message) => message.role === "user")!.text === "Fix it") {
+    if (request.messages.at(-1)!.role === "tool") return [{ type: "text", text: "Fixed. restore() now reads status first." }, usage];
+    return [call("fix", "edit_file", { path: "restore.ts", old_text: "() => checkout()", new_text: "() => {\n  if (dirty()) throw new RestoreConflict();\n  return checkout();\n}" }), usage];
   }
   if (request.system.startsWith("You are the coordinator")) {
     if (results > 0) return [{ type: "text", text: "Both threads are back: restore() overwrites without asking." }, usage];
@@ -113,6 +117,24 @@ describe("the desktop UI, end to end", () => {
     await card.getByRole("button", { name: "Deny" }).click();
     await page.getByText("Left it as it was.").waitFor();
     expect(existsSync(path.join(project, "AGENTS.md"))).toBe(false);
+
+    const original = readFileSync(path.join(project, "restore.ts"), "utf8");
+    await page.getByRole("textbox", { name: "Message" }).fill("Fix it");
+    await page.keyboard.press("Enter");
+    const changed = page.getByRole("region", { name: "Changed files" });
+    await changed.getByRole("button", { name: "Review diff" }).click();
+    await page.getByRole("complementary", { name: "Changes" }).getByText("return checkout();").waitFor();
+    await shot("changes");
+
+    // An edit of the user's own is not thrown away by an undo.
+    writeFileSync(path.join(project, "restore.ts"), "mine");
+    await changed.getByRole("button", { name: "Undo" }).click();
+    await changed.getByRole("button", { name: "Cancel" }).waitFor();
+    await shot("undo-conflict");
+    await changed.getByRole("button", { name: "Undo it, discard my edit" }).click({ timeout: 5000 });
+    await changed.getByText("Undid 1 of 1 file").waitFor();
+    await shot("undone");
+    expect(readFileSync(path.join(project, "restore.ts"), "utf8")).toBe(original);
     expect(problems).toEqual([]);
-  });
+  }, 90_000);
 });

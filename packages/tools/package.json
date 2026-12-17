@@ -3,5 +3,8 @@
   "private": true,
   "type": "module",
   "exports": "./src/index.ts",
-  "dependencies": { "@tandem/core": "workspace:*" }
+  "dependencies": {
+    "@tandem/core": "workspace:*",
+    "diff": "^9.0.0"
+  }
 }

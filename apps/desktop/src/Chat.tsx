@@ -1,11 +1,18 @@
 import type { Answer } from "@tandem/core";
 import { FileText, ListTodo } from "@wonderblok/icons/react";
+import type { Client } from "./api.ts";
 import { Approval } from "./Approval.tsx";
+import { ChangesCard } from "./Changes.tsx";
 import { BrandMark, StateIcon, StepRow, TandemMark } from "./parts.tsx";
 import { clock, type Item, tilde, type ThreadView, type View } from "./view.ts";
 
 type Props = {
   view: View;
+  client: Client;
+  root: string | undefined;
+  onDone(): void;
+  onError(cause: unknown): void;
+  onReview(checkpoint: number): void;
   model: string;
   running: boolean;
   onAnswer(planId: string, approved: boolean): void;
@@ -92,6 +99,11 @@ export function Transcript(props: Props) {
         if (item.kind === "approval") {
           const who = item.threadId ? view.threads.get(item.threadId)!.title : "Coordinator";
           return <Approval key={item.seq} item={item} who={who} running={running} onAnswer={props.onDecide} />;
+        }
+        if (item.kind === "changes") {
+          const { seq, checkpoint, version, at } = item;
+          const card = { checkpoint, version, at, client: props.client, root: props.root, onDone: props.onDone, onError: props.onError };
+          return <ChangesCard key={seq} {...card} onReview={() => props.onReview(checkpoint)} />;
         }
         if (item.kind === "plan") return <Plan key={item.seq} item={item} {...props} />;
         if (item.kind === "finished") {

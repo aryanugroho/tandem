@@ -43,7 +43,7 @@ node apps/cli/src/bin.ts project add demo ~/code/demo
 node apps/cli/src/bin.ts chat demo "what does this project do?"
 ```
 
-When a message changed files, the CLI prints `tandem undo <checkpoint>` to put them back.
+When a message changed files, the app shows what changed, with the diff and Undo; the CLI prints `tandem undo <checkpoint>`.
 
 Set `TANDEM_MODEL` (default `anthropic:claude-sonnet-5-5`) to use `openai:`, `google:` or `openai-compatible:` models; the last one also needs `TANDEM_BASE_URL`.
 

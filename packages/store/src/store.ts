@@ -49,7 +49,12 @@ const migrations = [
   // Older messages stay; the model is given this summary in their place.
   `ALTER TABLE sessions ADD COLUMN summary TEXT;
    ALTER TABLE sessions ADD COLUMN summarized_to INTEGER NOT NULL DEFAULT 0;`,
+  // What was written, for the diff, and what undo replaced, for redo.
+  `ALTER TABLE changes ADD COLUMN written TEXT NOT NULL DEFAULT '';
+   ALTER TABLE changes ADD COLUMN replaced TEXT;`,
 ];
+
+export type StoredChange = Change & { sessionId: string; undone: boolean; replaced: string | null };
 
 export function openStore(file: string) {
   const database = new DatabaseSync(file);
@@ -176,27 +181,33 @@ export function openStore(file: string) {
 
     addChange(sessionId: string, checkpoint: number, change: Change): number {
       const result = run(
-        "INSERT INTO changes (session_id, checkpoint, path, before, after) VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO changes (session_id, checkpoint, path, before, after, written) VALUES (?, ?, ?, ?, ?, ?)",
         sessionId,
         checkpoint,
         change.path,
         change.before,
         change.after,
+        change.written,
       );
       return Number(result.lastInsertRowid);
     },
     removeChange(seq: number): void {
       run("DELETE FROM changes WHERE seq = ?", seq);
     },
-    /** What can still be undone for one checkpoint, oldest first. */
-    checkpoint: (id: number): (Change & { sessionId: string })[] =>
-      all<Change & { sessionId: string }>(
-        `SELECT session_id AS sessionId, path, before, after FROM changes
-         WHERE checkpoint = ? AND undone = 0 ORDER BY seq`,
+    /** Every change of one checkpoint, oldest first. */
+    checkpoint: (id: number): StoredChange[] =>
+      all<Omit<StoredChange, "undone"> & { undone: number }>(
+        `SELECT session_id AS sessionId, path, before, after, written, undone, replaced FROM changes
+         WHERE checkpoint = ? ORDER BY seq`,
         id,
-      ),
-    markUndone(checkpoint: number): void {
-      run("UPDATE changes SET undone = 1 WHERE checkpoint = ?", checkpoint);
+      ).map((row) => ({ ...row, undone: row.undone === 1 })),
+    markUndone(checkpoint: number, files: { path: string; replaced: string | null }[]): void {
+      for (const file of files) {
+        run("UPDATE changes SET undone = 1, replaced = ? WHERE checkpoint = ? AND path = ?", file.replaced, checkpoint, file.path);
+      }
+    },
+    markRedone(checkpoint: number): void {
+      run("UPDATE changes SET undone = 0, replaced = NULL WHERE checkpoint = ?", checkpoint);
     },
 
     addEvent(sessionId: string, threadId: string | null, event: AgentEvent): StoredEvent {

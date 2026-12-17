@@ -41,7 +41,8 @@ export type AgentEvent =
   | { type: "approval-answer"; approvalId: string; answer: Answer }
   /** A file was changed. The checkpoint id undoes everything one user message changed. */
   | { type: "changed"; checkpoint: number; path: string }
-  | { type: "undone"; checkpoint: number; restored: string[] }
+  | { type: "undone"; checkpoint: number; restored: string[]; kept: string[] }
+  | { type: "redone"; checkpoint: number; restored: string[] }
   | { type: "thread-start"; title: string; brief: string; edits?: boolean }
   | { type: "thread-end"; status: "completed" | "failed" | "cancelled" }
   | { type: "text"; text: string }
@@ -51,3 +52,21 @@ export type AgentEvent =
   | { type: "done"; text: string }
   | { type: "cancelled" }
   | { type: "failed"; reason: string };
+
+/** One part of a file's diff. Each line starts with " ", "-" or "+". */
+export type Hunk = { oldStart: number; newStart: number; lines: string[] };
+
+/** What one checkpoint did to one file. */
+export type CheckpointFile = {
+  path: string;
+  added: number;
+  removed: number;
+  created: boolean;
+  undone: boolean;
+  /** When the file was changed again after Tandem wrote it, the time it was last saved. */
+  changedSince: number | null;
+  hunks: Hunk[];
+};
+
+/** `safe` touches nothing when any file was changed again since; `keep` skips those; `discard` overwrites them. */
+export type UndoMode = "safe" | "keep" | "discard";
