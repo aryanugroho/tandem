@@ -44,7 +44,7 @@ Milestones here are a plan, not the PRD's contract.
 | uc7gAt | Links, sources and artifact in chat | M7 | todo |  |
 | KewX1Q | Artifacts from other tools | M7 | todo |  |
 | Sfbgke | Import into storage | M7 | partial | Claude Code, Antigravity and Codex; copy, link or skip. Projects are matched by folder, not chosen per tool. No Move, no time estimate, no Cursor. Codex format unverified on a real install. |
-| 0RoTag | Settings, Storage | M7 | todo |  |
+| 0RoTag | Settings, Storage | M7 | partial | No Change… (moving the folder), no adding never-read rules, no switching access off (both are always on). Housekeeping comes with media (M11). |
 | svhmuv | Onboarding 0, Welcome | M8 | todo |  |
 | Ns5u3u | Onboarding 1, Companion | M8 | todo |  |
 | mkKbxQ | Onboarding 2, Storage folder | M8 | todo |  |

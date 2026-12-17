@@ -61,6 +61,8 @@ describe("the desktop client against a real daemon", () => {
   it("searches and reveals", async () => {
     expect((await client.home()).needs).toEqual([]);
     expect(await client.imports()).toEqual([]);
+    expect((await client.storage()).folders.map((folder) => folder.name)).toContain("projects");
+    await client.revealStorage();
     expect(await client.runImport({})).toMatchObject({ imported: 0 });
     expect((await client.search("", null)).threads).toEqual([]);
     await expect(client.search("x", null, AbortSignal.abort())).rejects.toThrow();

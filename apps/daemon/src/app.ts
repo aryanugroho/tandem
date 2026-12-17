@@ -5,6 +5,7 @@ import path from "node:path";
 import type { ImportMode } from "@tandem/core";
 import type { Roots } from "@tandem/importers";
 import { createImports } from "./imports.ts";
+import { storageUse } from "./storage.ts";
 import { type Contender, findInstructions, findProgram, type PreparedRuntime, type Runtime, runtimes as installable, runAcp, signInCommand, runTurn } from "@tandem/agent";
 import { type AgentEvent, type Answer, type ModelProvider, type ProjectSettings, replyLanguages, type UndoMode } from "@tandem/core";
 import { isModelSpec, type ProviderName, providerNames } from "@tandem/providers";
@@ -441,6 +442,12 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
       }
       case "GET home":
         return sendJson(response, 200, { ...activity.home(store), name: owner });
+      case "GET storage":
+        return sendJson(response, 200, await storageUse(storageRoot));
+      // Always the storage folder, whatever is asked.
+      case "POST reveal-storage":
+        await show(storageRoot);
+        return sendJson(response, 200, {});
       case "GET import":
         return sendJson(response, 200, await imports.found());
       // Which tools, and how: what is read comes from the scan, never from the request.

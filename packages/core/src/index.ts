@@ -215,3 +215,6 @@ export type ImportResult = {
   secrets: { path: string; lines: number[] }[];
   problems: string[];
 };
+
+/** What the storage folder holds. */
+export type StorageUse = { root: string; used: number; free: number; folders: { name: string; bytes: number }[] };

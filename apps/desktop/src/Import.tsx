@@ -3,12 +3,9 @@ import { RefreshCw } from "@wonderblok/icons/react";
 import { useCallback, useEffect, useState } from "react";
 import type { Client } from "./api.ts";
 import { BrandMark, Toggle } from "./parts.tsx";
-import { tilde } from "./view.ts";
+import { byteSize, tilde } from "./view.ts";
 
 const vendors: Record<string, string> = { "claude-code": "anthropic", antigravity: "google", codex: "openai" };
-
-const size = (bytes: number) =>
-  bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : bytes < 1024 ** 3 ? `${Math.round(bytes / 1024 ** 2)} MB` : `${(bytes / 1024 ** 3).toFixed(1)} GB`;
 
 const count = (number: number, word: string) => number > 0 && `${number} ${word}${number === 1 ? "" : "s"}`;
 
@@ -18,7 +15,7 @@ const about = (found: ImportFound) =>
     count(found.plans, "plan"),
     count(found.artifacts, "artifact"),
     count(found.projects.length, "project") ? `${count(found.projects.length, "project")} matched` : "no project matched",
-    size(found.bytes),
+    byteSize(found.bytes),
     found.imported > 0 && `${found.imported} already listed`,
   ]
     .filter(Boolean)
@@ -154,7 +151,7 @@ export function Import({ client, onError }: { client: Client; onError(cause: unk
         </section>
       )}
       <div className="flex items-center justify-between">
-        <p className="text-ui-meta text-ink-2">{size(picked.reduce((sum, each) => sum + each.bytes, 0))}</p>
+        <p className="text-ui-meta text-ink-2">{byteSize(picked.reduce((sum, each) => sum + each.bytes, 0))}</p>
         <button type="button" disabled={!ready} onClick={run} className="flex h-[32px] items-center gap-space-2 rounded-radius-md bg-accent px-space-3 font-semibold text-surface disabled:opacity-40">
           {busy ? "Importing…" : `Import ${picked.length} ${picked.length === 1 ? "source" : "sources"}`}
           <kbd className="font-sans text-ui-meta font-normal">⌘↵</kbd>

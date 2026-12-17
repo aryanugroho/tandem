@@ -1,5 +1,5 @@
 import { type AgentSettings, defaultGuard, defaultPermissions, heldBack, type PermissionSettings, type Quota, type QuotaReading, type ProviderCheck, type ProviderInfo, type Spend } from "@tandem/core";
-import type { AgentEvent, CheckpointFile, Home, ImportFound, ImportResult, Message, SearchResults } from "@tandem/core";
+import type { AgentEvent, CheckpointFile, Home, ImportFound, ImportResult, Message, StorageUse, SearchResults } from "@tandem/core";
 import type { Memory, Rule, StoredEvent } from "@tandem/store";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -82,6 +82,8 @@ function fakeClient(overrides: Partial<Client> = {}) {
     changeMcp: vi.fn(async (): Promise<McpList> => ({ servers: [], errors: [], coordinator: true, askAll: false, askReads: false })),
     search: vi.fn(async (_query: string, _projectId: string | null, _signal?: AbortSignal): Promise<SearchResults> => ({ chats: [], threads: [], files: [], memory: [] })),
     revealFile: vi.fn(async (_projectId: string, _path: string) => ({})),
+    storage: vi.fn(async (): Promise<StorageUse> => ({ root: "/Users/me/Tandem", used: 3 * 1024 ** 3, free: 142 * 1024 ** 3, folders: [{ name: "projects", bytes: 2048 }] })),
+    revealStorage: vi.fn(async () => ({})),
     imports: vi.fn(async (): Promise<ImportFound[]> => []),
     runImport: vi.fn(async (): Promise<ImportResult> => ({ imported: 0, unchanged: 0, secrets: [], problems: [] })),
     home: vi.fn(async (): Promise<Home> => ({ name: "", needs: [], running: [], chats: [], threads: [] })),
@@ -2290,6 +2292,7 @@ describe("import from other tools", () => {
     render(<App client={fake.client} pickFolder={noFolder} />);
     await me.click(await screen.findByRole("button", { name: "Settings" }));
     await me.click(screen.getByRole("button", { name: "Storage" }));
+    await me.click(await screen.findByRole("button", { name: "Import…" }));
     return me;
   };
 
@@ -2347,5 +2350,39 @@ describe("import from other tools", () => {
     cleanup();
     await open(fakeClient());
     await screen.findByText("Nothing from Claude Code, Antigravity or Codex is on this Mac.");
+  });
+});
+
+describe("storage", () => {
+  it("shows the folder, what is in it and how it is shared", async () => {
+    const fake = fakeClient();
+    fake.client.revealStorage.mockRejectedValueOnce(new Error("no Finder"));
+    const me = userEvent.setup();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.click(await screen.findByRole("button", { name: "Settings" }));
+    await me.click(screen.getByRole("button", { name: "Storage" }));
+    await screen.findByText("3.0 GB used · 142.0 GB free on this disk");
+    screen.getByRole("heading", { name: "~/Tandem" });
+    screen.getByText("projects/");
+    screen.getByText("2 KB");
+    for (const each of screen.getAllByRole("switch")) {
+      expect((each as HTMLButtonElement).disabled).toBe(true);
+      expect(each.getAttribute("aria-checked")).toBe("true");
+    }
+    expect(screen.getByRole("list", { name: "Never read" }).textContent).toBe(".env*.pemkeys/id_*");
+    await me.click(screen.getByRole("button", { name: "Reveal in Finder" }));
+    await screen.findByText("no Finder");
+    await me.click(screen.getByRole("button", { name: "Reveal in Finder" }));
+    expect(fake.client.revealStorage).toHaveBeenCalledTimes(2);
+  });
+
+  it("says so when it cannot measure", async () => {
+    const fake = fakeClient();
+    fake.client.storage.mockRejectedValueOnce(new Error("cannot measure"));
+    const me = userEvent.setup();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.click(await screen.findByRole("button", { name: "Settings" }));
+    await me.click(screen.getByRole("button", { name: "Storage" }));
+    await screen.findByText("cannot measure");
   });
 });

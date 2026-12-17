@@ -217,3 +217,6 @@ export function ago(at: number, now: number): string {
   if (days === 1) return "yesterday";
   return new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 }
+
+export const byteSize = (bytes: number) =>
+  bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : bytes < 1024 ** 3 ? `${Math.round(bytes / 1024 ** 2)} MB` : `${(bytes / 1024 ** 3).toFixed(1)} GB`;
