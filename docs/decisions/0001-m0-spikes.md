@@ -28,3 +28,8 @@ Development and tests stay on Node.
 - Codex and Gemini over ACP: neither CLI is installed.
 - Embedded browser overlay and dock icon swap: with the desktop shell.
 - Video provider: not chosen.
+
+## Rules this adds for M4
+
+- Set the mode back to `default` whenever the agent reports a mode or config change, and never offer `bypassPermissions`.
+- Tests use an in-process fake ACP agent, not a real account.

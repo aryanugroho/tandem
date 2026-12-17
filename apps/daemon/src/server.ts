@@ -22,6 +22,8 @@ function refusal(request: IncomingMessage, port: number, options: ServerOptions)
   const { host, origin, authorization } = request.headers;
   if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) return 403;
   if (origin !== undefined && !options.allowedOrigins.includes(origin)) return 403;
+  // A preflight cannot carry the token. It gets headers only, and only for an allowed origin.
+  if (request.method === "OPTIONS" && origin !== undefined) return undefined;
   const given = Buffer.from(authorization ?? "");
   const wanted = Buffer.from(`Bearer ${options.token}`);
   if (given.length !== wanted.length || !timingSafeEqual(given, wanted)) return 401;
@@ -34,6 +36,19 @@ export function createApiServer(options: ServerOptions): Server {
     const address = server.address() as { port: number };
     const refused = refusal(request, address.port, options);
     if (refused) return sendJson(response, refused, { error: "refused" });
+    const { origin } = request.headers;
+    // The desktop webview is another origin than this server.
+    if (origin !== undefined) {
+      response.setHeader("access-control-allow-origin", origin);
+      response.setHeader("vary", "origin");
+      if (request.method === "OPTIONS") {
+        response.writeHead(204, {
+          "access-control-allow-methods": "GET, POST",
+          "access-control-allow-headers": "authorization, content-type",
+        });
+        return void response.end();
+      }
+    }
     options.handle(request, response).catch((error: unknown) => {
       // Only messages we wrote for the caller leave the process.
       const known = error instanceof HttpError;

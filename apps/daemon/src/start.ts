@@ -22,6 +22,8 @@ export type StartOptions = ReturnType<typeof defaultPaths> & {
   provider?: () => ModelProvider;
   /** Where API keys come from; the Keychain when not given. */
   key?: (provider: ProviderName) => string | undefined;
+  /** Web origins allowed besides the desktop app. The token is still required. */
+  origins?: string[];
 };
 
 /** Starts on a free loopback port with a fresh token for this launch. */
@@ -40,7 +42,7 @@ export async function start(options: StartOptions) {
     });
   const token = randomBytes(32).toString("hex");
   const handle = createApp({ store, storageRoot: ensureStorage(storageRoot), denied: [dataDirectory], provider });
-  const server = createApiServer({ token, allowedOrigins: ["tauri://localhost"], handle });
+  const server = createApiServer({ token, allowedOrigins: ["tauri://localhost", ...(options.origins ?? [])], handle });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const { port } = server.address() as { port: number };

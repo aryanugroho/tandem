@@ -73,6 +73,19 @@ describe("access", () => {
     expect((await call("/health", { headers: { authorization: `Bearer ${"0".repeat(64)}` } })).status).toBe(401);
     expect(() => createApiServer({ token: "short", allowedOrigins: [], handle: async () => {} })).toThrow("too short");
   });
+  it("lets only the desktop app's origin preflight and read answers", async () => {
+    const url = `http://127.0.0.1:${daemon.port}/sessions`;
+    const preflight = await fetch(url, { method: "OPTIONS", headers: { origin: "tauri://localhost" } });
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get("access-control-allow-origin")).toBe("tauri://localhost");
+    expect(preflight.headers.get("access-control-allow-headers")).toBe("authorization, content-type");
+    const foreign = await fetch(url, { method: "OPTIONS", headers: { origin: "https://evil.test" } });
+    expect(foreign.status).toBe(403);
+    expect(foreign.headers.get("access-control-allow-origin")).toBeNull();
+    expect((await fetch(url, { method: "OPTIONS" })).status).toBe(401);
+    const answer = await call("/sessions", { headers: { origin: "tauri://localhost" } });
+    expect(answer.status).toBe(200);
+  });
   it("has default locations in the user's home", () => {
     expect(defaultPaths({}).storageRoot).toBe(path.join(homedir(), "Tandem"));
     expect(defaultPaths({}).dataDirectory).toContain("Application Support");
@@ -109,11 +122,12 @@ describe("turns", () => {
     reply([{ type: "text", text: "hello" }]);
     const id = await newSession();
     const stream = await call(`/sessions/${id}/messages`, { body: { text: "hi" } });
-    expect(stream.body.map((line: any) => line.event.type)).toEqual(["context", "text", "done"]);
+    expect(stream.body.map((line: any) => line.event.type)).toEqual(["user", "context", "text", "done"]);
+    expect((await call("/sessions")).body).toContainEqual({ id, projectId: null, title: "hi" });
     const state = (await call(`/sessions/${id}`)).body;
     expect(state.running).toBe(false);
     expect(state.messages).toHaveLength(2);
-    expect((await call(`/sessions/${id}/events?after=${stream.body[0].seq}`)).body).toHaveLength(2);
+    expect((await call(`/sessions/${id}/events?after=${stream.body[0].seq}`)).body).toHaveLength(3);
     expect((await call(`/sessions/${id}/cancel`, { method: "POST" })).status).toBe(200);
   });
 

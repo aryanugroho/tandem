@@ -116,6 +116,8 @@ export function createApp({ store, storageRoot, denied, provider }: AppOptions):
           throw new HttpError(400, (error as Error).message);
         }
       }
+      case "GET sessions":
+        return sendJson(response, 200, store.sessions());
       case "POST sessions": {
         const { projectId = null } = await readBody(request);
         if (projectId !== null && !store.project(String(projectId))) throw new HttpError(404, "unknown project");

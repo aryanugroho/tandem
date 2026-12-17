@@ -15,7 +15,15 @@ export type Thread = {
   status: ThreadStatus;
   result: string;
 };
-export type StoredEvent = { seq: number; sessionId: string; threadId: string | null; event: AgentEvent };
+export type SessionSummary = Session & { title: string };
+export type StoredEvent = {
+  seq: number;
+  sessionId: string;
+  threadId: string | null;
+  /** When it happened, in milliseconds since 1970. */
+  at: number;
+  event: AgentEvent;
+};
 
 // One entry per schema version. Never edit an entry that has shipped; append.
 const migrations = [
@@ -32,6 +40,7 @@ const migrations = [
      result TEXT NOT NULL DEFAULT '');
    CREATE TABLE events (seq INTEGER PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
      thread_id TEXT, body TEXT NOT NULL);`,
+  `ALTER TABLE events ADD COLUMN at INTEGER NOT NULL DEFAULT 0;`,
 ];
 
 export function openStore(file: string) {
@@ -97,6 +106,17 @@ export function openStore(file: string) {
     session: (id: string): Session | undefined =>
       all<Session>("SELECT id, project_id AS projectId FROM sessions WHERE id = ?", id)[0],
 
+    /** Conversations that have at least one message, newest first, named after the first one. */
+    sessions: (): SessionSummary[] =>
+      all<Session & { first: string }>(
+        `SELECT s.id, s.project_id AS projectId, m.body AS first FROM sessions s
+         JOIN messages m ON m.seq = (SELECT MIN(seq) FROM messages WHERE session_id = s.id)
+         ORDER BY s.rowid DESC`,
+      ).map(({ first, ...session }) => ({
+        ...session,
+        title: (JSON.parse(first) as { text: string }).text.split("\n")[0]!.slice(0, 80),
+      })),
+
     addMessage(sessionId: string, message: Message): number {
       const result = run("INSERT INTO messages (session_id, body) VALUES (?, ?)", sessionId, JSON.stringify(message));
       return Number(result.lastInsertRowid);
@@ -130,20 +150,22 @@ export function openStore(file: string) {
       ),
 
     addEvent(sessionId: string, threadId: string | null, event: AgentEvent): StoredEvent {
+      const at = Date.now();
       const result = run(
-        "INSERT INTO events (session_id, thread_id, body) VALUES (?, ?, ?)",
+        "INSERT INTO events (session_id, thread_id, body, at) VALUES (?, ?, ?, ?)",
         sessionId,
         threadId,
         JSON.stringify(event),
+        at,
       );
-      return { seq: Number(result.lastInsertRowid), sessionId, threadId, event };
+      return { seq: Number(result.lastInsertRowid), sessionId, threadId, at, event };
     },
     events: (sessionId: string, after = 0): StoredEvent[] =>
-      all<{ seq: number; threadId: string | null; body: string }>(
-        "SELECT seq, thread_id AS threadId, body FROM events WHERE session_id = ? AND seq > ? ORDER BY seq",
+      all<{ seq: number; threadId: string | null; at: number; body: string }>(
+        "SELECT seq, thread_id AS threadId, at, body FROM events WHERE session_id = ? AND seq > ? ORDER BY seq",
         sessionId,
         after,
-      ).map((row) => ({ seq: row.seq, sessionId, threadId: row.threadId, event: JSON.parse(row.body) as AgentEvent })),
+      ).map(({ body, ...row }) => ({ ...row, sessionId, event: JSON.parse(body) as AgentEvent })),
   };
 }
 
