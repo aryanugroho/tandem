@@ -245,6 +245,8 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
                 onReview={setReviewing}
                 model={model}
                 running={running}
+                onContinue={() => void send("Continue where you stopped at the spend limit.")}
+                onLimit={() => setSettings({ projectId: null })}
                 onAnswer={(planId, approved) => void client.approve(planId, approved).catch(fail)}
                 onDecide={(approvalId, answer) => void client.approve(approvalId, answer).catch(fail)}
                 project={project?.name}

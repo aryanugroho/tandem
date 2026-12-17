@@ -1,7 +1,7 @@
 import type { ThreadWorktree, AgentEvent, Answer, PlanTask, ToolCall } from "@tandem/core";
 import type { StoredEvent } from "@tandem/store";
 
-export type ThreadState = "running" | "completed" | "failed" | "cancelled" | "interrupted";
+export type ThreadState = "running" | "completed" | "failed" | "cancelled" | "interrupted" | "held";
 export type Step = { call: ToolCall; done: boolean; isError: boolean; durationMs: number; output?: string };
 export type ThreadView = {
   id: string;

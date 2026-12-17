@@ -14,9 +14,9 @@ const alwaysAsks = [
 
 const day = (at: number) => new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 
-type Props = { client: Client; projects: Project[]; onError(cause: unknown): void };
+type Props = { client: Client; projects: Project[]; onError(cause: unknown): void; onBack(): void };
 
-export function Rules({ client, projects, onError }: Props) {
+export function Rules({ client, projects, onError, onBack }: Props) {
   const [rules, setRules] = useState<Rule[] | null>(null);
   const [projectId, setProjectId] = useState<string | null>(null);
   const load = useCallback(() => client.rules().then(setRules, onError), [client, onError]);
@@ -37,7 +37,9 @@ export function Rules({ client, projects, onError }: Props) {
     <div className="flex-1 overflow-y-auto px-space-6 pb-space-7">
       <div className="mx-auto flex max-w-[680px] flex-col gap-space-4">
         <div className="flex flex-col gap-space-1">
-          <p className="text-ui-meta text-ink-2">Permissions and quota</p>
+          <button type="button" onClick={onBack} className="self-start text-ui-meta text-accent">
+            Permissions and quota
+          </button>
           <h2 className="text-ui-heading">Saved rules</h2>
           <p className="text-ink-2">What you allowed for good, so agents stop asking. Revoke one and it asks again next time.</p>
         </div>

@@ -5,7 +5,7 @@ import { type Worktree, canonicalPath, type Change, type Folder } from "@tandem/
 
 export type Project = { id: string; name: string; folders: Folder[] };
 export type Session = { id: string; projectId: string | null };
-export type ThreadStatus = "running" | "completed" | "failed" | "cancelled" | "interrupted";
+export type ThreadStatus = "running" | "completed" | "failed" | "cancelled" | "interrupted" | "held";
 export type Thread = {
   id: string;
   sessionId: string;
@@ -58,6 +58,8 @@ const migrations = [
      revision INTEGER NOT NULL, UNIQUE (project_id, argv));`,
   `ALTER TABLE threads ADD COLUMN worktree TEXT;`,
   `ALTER TABLE projects ADD COLUMN settings TEXT NOT NULL DEFAULT '{}';`,
+  // Today's spend is summed before every priced model call.
+  `CREATE INDEX events_at ON events (at);`,
 ];
 
 /** "Allow this exact command" in one project. Stale once files changed after it was last approved. */
@@ -310,6 +312,12 @@ export function openStore(file: string) {
       run("UPDATE changes SET undone = 0, replaced = NULL WHERE checkpoint = ?", checkpoint);
     },
 
+    /** Dollars spent on priced model calls since a time. */
+    spentSince: (at: number): number =>
+      all<{ usd: number }>(
+        "SELECT COALESCE(SUM(json_extract(body, '$.cost')), 0) AS usd FROM events WHERE at >= ? AND json_extract(body, '$.type') = 'usage'",
+        at,
+      )[0]!.usd,
     addEvent(sessionId: string, threadId: string | null, event: AgentEvent): StoredEvent {
       const at = Date.now();
       const result = run(

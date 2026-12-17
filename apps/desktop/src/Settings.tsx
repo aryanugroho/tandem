@@ -5,12 +5,13 @@ import { Agents } from "./Agents.tsx";
 import type { Client } from "./api.ts";
 import { McpServers } from "./Mcp.tsx";
 import { MemoryTab } from "./Memory.tsx";
+import { Permissions } from "./Permissions.tsx";
 import { Providers } from "./Providers.tsx";
 import { ProjectTab } from "./ProjectTab.tsx";
 import { Rules } from "./Rules.tsx";
 
 /** Which settings page is open: one of the app's (saved rules unless `app` says otherwise), or one project. */
-export type SettingsPage = { projectId: string | null; app?: "mcp" | "agents" | "providers" };
+export type SettingsPage = { projectId: string | null; app?: "mcp" | "agents" | "providers" | "rules" };
 
 function Item({ current, onClick, children }: { current: boolean; onClick(): void; children: ReactNode }) {
   return (
@@ -44,7 +45,7 @@ export function SettingsNav({ projects, page, backTo, onPage, onBack }: NavProps
         <KeyRound size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
         Providers
       </Item>
-      <Item current={page.projectId === null && !page.app} onClick={() => onPage({ projectId: null })}>
+      <Item current={page.projectId === null && (!page.app || page.app === "rules")} onClick={() => onPage({ projectId: null })}>
         <Lock size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
         Permissions and quota
       </Item>
@@ -108,13 +109,17 @@ export function SettingsScreen({ client, projects, page, pickFolder, onChanged, 
   if (!project && page.app === "mcp") {
     return appPage("MCP servers", "Use the MCP servers you already set up in Claude Code, Cursor, Codex and Antigravity.", servers(null));
   }
+  if (!project && !page.app) {
+    const rules = () => onPage({ projectId: null, app: "rules" });
+    return appPage("Permissions and quota", "What agents can do without asking, and what happens when spend runs high.", <Permissions client={client} onRules={rules} onError={onError} />);
+  }
   if (!project && page.app === "providers") {
     return appPage("Providers", "Who does the work and how they run.", <Providers client={client} onError={onError} />);
   }
   if (!project && page.app === "agents") {
     return appPage("Agents", "How the coordinator plans and hands work to threads.", <Agents client={client} onError={onError} />);
   }
-  if (!project) return <Rules client={client} projects={projects} onError={onError} />;
+  if (!project) return <Rules client={client} projects={projects} onError={onError} onBack={() => onPage({ projectId: null })} />;
   return (
     <div className="flex-1 overflow-y-auto px-space-6 pb-space-7">
       <div className="mx-auto flex max-w-[680px] flex-col gap-space-4">

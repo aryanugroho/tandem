@@ -1,4 +1,4 @@
-import type { Answer, CheckpointFile, ProjectSettings, UndoMode, AgentSettings, ProviderCheck, ProviderInfo } from "@tandem/core";
+import type { Answer, CheckpointFile, ProjectSettings, UndoMode, AgentSettings, ProviderCheck, ProviderInfo, PermissionSettings, Spend } from "@tandem/core";
 import type { Memory, Project, Rule, Session, SessionSummary, StoredEvent } from "@tandem/store";
 
 export type ProjectDetails = Project & { settings: ProjectSettings; instructions: string[]; memories: number; git: boolean };
@@ -81,6 +81,10 @@ export function createClient({ port, token }: Connection, fetcher: typeof fetch 
     checkpoint: (id: number) => json<{ files: CheckpointFile[] }>(`/checkpoints/${id}`),
     undo: (id: number, mode: UndoMode, path?: string) => json(`/checkpoints/${id}/undo`, { mode, path }),
     redo: (id: number) => json(`/checkpoints/${id}/redo`, {}),
+    permissions: () => json<PermissionSettings>("/permissions"),
+    savePermissions: (change: Partial<PermissionSettings>) => json<PermissionSettings>("/permissions", change),
+    spend: () => json<Spend>("/spend"),
+    allowSpend: () => json<Spend>("/allowance", {}),
     providers: () => json<ProviderInfo[]>("/providers"),
     checkProvider: (id: string) => json<ProviderCheck>(`/providers/${id}/check`),
     saveKey: (id: string, key: string) => json<ProviderCheck>(`/providers/${id}/key`, { key }),

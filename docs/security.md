@@ -23,6 +23,8 @@
 - **Desktop shell** starts the daemon and passes the UI its port and token. The webview may only connect to loopback, move its window and ask for a folder. The daemon stops when the app does.
 - **Adding a folder** in the app or CLI marks it trusted: you picked it.
 - **Untrusted text** is wrapped as data with a random id. This reduces prompt injection; it does not prevent it. The permission check above is the enforcement.
+- **Permissions** in Settings can only make Tandem's own tools stricter, apart from "Start more than 3 threads at once". They live in Tandem's private data, which agents cannot write.
+- **The daily spend limit** ($5, on once an API key exists) stops Claude calls once today's recorded cost reaches it. It can overshoot by the calls already running, and does not count other providers, outside agents or MCP servers.
 
 ## Known limits
 

@@ -1,4 +1,4 @@
-import type { AgentSettings, ProviderCheck, ProviderInfo } from "@tandem/core";
+import { type AgentSettings, defaultPermissions, heldBack, type PermissionSettings, type ProviderCheck, type ProviderInfo, type Spend } from "@tandem/core";
 import type { AgentEvent, CheckpointFile } from "@tandem/core";
 import type { Memory, Rule, StoredEvent } from "@tandem/store";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -61,6 +61,10 @@ function fakeClient(overrides: Partial<Client> = {}) {
     openWorktree: vi.fn(async (): Promise<unknown> => ({})),
     removeWorktree: vi.fn(async (): Promise<unknown> => ({})),
     rules: vi.fn(async (): Promise<Rule[]> => []),
+    permissions: vi.fn(async (): Promise<PermissionSettings> => ({ ...defaultPermissions, limitSpend: false, dailyLimitUsd: 5 })),
+    savePermissions: vi.fn(async (change: Partial<PermissionSettings>): Promise<PermissionSettings> => ({ ...defaultPermissions, limitSpend: false, dailyLimitUsd: 5, ...change })),
+    spend: vi.fn(async (): Promise<Spend> => ({ limited: true, limitUsd: 5, spentUsd: 5.02 })),
+    allowSpend: vi.fn(async (): Promise<Spend> => ({ limited: true, limitUsd: 6, spentUsd: 5.02 })),
     saveRule: vi.fn(async (): Promise<Rule> => ({}) as Rule),
     revokeRule: vi.fn(async (): Promise<unknown> => ({})),
     memory: vi.fn(async (): Promise<Memory[]> => []),
@@ -526,6 +530,80 @@ describe("helpers", () => {
   });
 });
 
+describe("permissions and the spend limit", () => {
+  it("saves a choice and the daily limit, and links to the saved rules", async () => {
+    const me = userEvent.setup();
+    const fake = fakeClient();
+    let settings: PermissionSettings = { ...defaultPermissions, limitSpend: true, dailyLimitUsd: 5 };
+    fake.client.permissions.mockImplementation(async () => settings);
+    fake.client.savePermissions.mockImplementation(async (change) => (settings = { ...settings, ...change }));
+    fake.client.rules.mockResolvedValue([{ id: 1, projectId: "p1", project: "tandem", argv: ["pnpm", "test"], origin: "a chat", createdAt: 0, uses: 0, usedAt: null, stale: false }]);
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.click(screen.getByRole("button", { name: "Settings" }));
+
+    await me.selectOptions(await screen.findByRole("combobox", { name: "Run commands" }), "never");
+    expect(fake.client.savePermissions).toHaveBeenLastCalledWith({ commands: "never" });
+
+    const limit = screen.getByRole("spinbutton", { name: "Daily limit in dollars" });
+    await me.clear(limit);
+    await me.type(limit, "8{Enter}");
+    expect(fake.client.savePermissions).toHaveBeenLastCalledWith({ dailyLimitUsd: 8 });
+    // An emptied or unchanged field saves nothing.
+    fake.client.savePermissions.mockClear();
+    await me.clear(limit);
+    await me.tab();
+    expect((limit as HTMLInputElement).value).toBe("8.00");
+    await me.click(limit);
+    await me.keyboard("a");
+    await me.tab();
+    expect(fake.client.savePermissions).not.toHaveBeenCalled();
+
+    await me.click(screen.getByRole("switch", { name: "Limit spend on API keys" }));
+    expect(fake.client.savePermissions).toHaveBeenLastCalledWith({ limitSpend: false });
+
+    await me.click(screen.getByRole("button", { name: "1 saved rule" }));
+    // The first is the one in the sidebar.
+    await me.click((await screen.findAllByRole("button", { name: "Permissions and quota" }))[1]!);
+    expect(await screen.findByRole("combobox", { name: "Run commands" })).toBeTruthy();
+  });
+
+  const heldRun = [stored({ type: "user", text: "make a clip" }), stored({ type: "failed", reason: heldBack })];
+
+  it("shows a held run, and goes on after one more dollar", async () => {
+    const me = userEvent.setup();
+    const fake = fakeClient();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.type(message(), "make a clip{Enter}");
+    await fake.emit(...heldRun);
+    await fake.finish();
+
+    const card = within(await screen.findByRole("region", { name: "Held back" }));
+    expect(await card.findByText(/\$5\.02 of your \$5\.00 limit/)).toBeTruthy();
+    await me.click(card.getByRole("button", { name: "Change the limit…" }));
+    expect(await screen.findByRole("switch", { name: "Limit spend on API keys" })).toBeTruthy();
+    await me.click(screen.getByRole("button", { name: "Back" }));
+
+    const again = within(await screen.findByRole("region", { name: "Held back" }));
+    await me.click(await again.findByRole("button", { name: "Allow $1 more today" }));
+    expect(fake.client.allowSpend).toHaveBeenCalled();
+    expect(fake.client.send).toHaveBeenLastCalledWith("s1", "Continue where you stopped at the spend limit.", expect.anything(), undefined, undefined);
+  });
+
+  it("keeps no buttons after waiting, or once the conversation has moved on", async () => {
+    const me = userEvent.setup();
+    const fake = fakeClient();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.type(message(), "make a clip{Enter}");
+    await fake.emit(...heldRun);
+    await fake.finish();
+    await me.click(await screen.findByRole("button", { name: "Wait until tomorrow" }));
+    expect(screen.getByText(/starts again tomorrow/)).toBeTruthy();
+    await fake.emit(stored({ type: "user", text: "later" }));
+    await vi.waitFor(() => expect(screen.queryByText(/starts again tomorrow/)).toBeNull());
+    expect(screen.getByText("Held back by the spend limit")).toBeTruthy();
+  });
+});
+
 describe("saved rules", () => {
   const rule = (id: number, over: Partial<Rule> = {}): Rule => ({
     id, projectId: "p1", project: "tandem", argv: ["pnpm", "test", String(id)], origin: "the coordinator",
@@ -563,6 +641,7 @@ describe("saved rules", () => {
     fake.client.projects.mockResolvedValue([project, { ...project, id: "p9", name: "other" }]);
     render(<App client={fake.client} pickFolder={noFolder} />);
     await me.click(screen.getByRole("button", { name: "Settings" }));
+    await me.click(await screen.findByRole("button", { name: "3 saved rules" }));
     const row = async (id: number) => within((await screen.findByText(`pnpm test ${id}`)).closest("tr")!);
     expect((await row(1)).getByText(/^1 time ·/)).toBeTruthy();
     expect((await row(2)).getByText(/^3 times ·/)).toBeTruthy();
@@ -802,6 +881,7 @@ describe("project memory", () => {
     expect(await screen.findByText("entry 0010")).toBeTruthy();
     // The app's own page is one click away.
     await me.click(screen.getByRole("button", { name: "Permissions and quota" }));
+    await me.click(await screen.findByRole("button", { name: "0 saved rules" }));
     expect(await screen.findByText("Saved rules")).toBeTruthy();
     await me.click(within(screen.getByRole("navigation", { name: "Settings" })).getByRole("button", { name: "tandem" }));
     await me.click(screen.getByRole("button", { name: "Memory" }));

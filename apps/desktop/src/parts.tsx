@@ -1,4 +1,4 @@
-import { CircleAlert, CircleCheck, CircleDashed, CircleStop, Copy, FileText, Folder, LoaderCircle, Plug, Search, SquarePen, Terminal } from "@wonderblok/icons/react";
+import { CircleAlert, CircleCheck, CircleDashed, CirclePause, CircleStop, Copy, FileText, Folder, LoaderCircle, Plug, Search, SquarePen, Terminal } from "@wonderblok/icons/react";
 import { brandMarks } from "./brand-marks.ts";
 import { useState } from "react";
 import { commandResult, duration, type Step, type ThreadState } from "./view.ts";
@@ -170,6 +170,7 @@ const states = {
   failed: { Icon: CircleAlert, color: "text-danger", label: "Failed" },
   cancelled: { Icon: CircleStop, color: "text-ink-2", label: "Stopped" },
   interrupted: { Icon: CircleStop, color: "text-warn", label: "Interrupted" },
+  held: { Icon: CirclePause, color: "text-warn", label: "Held back" },
   waiting: { Icon: CircleDashed, color: "text-ink-2", label: "Not started" },
   needsYou: { Icon: CircleAlert, color: "text-warn", label: "Needs you" },
 };

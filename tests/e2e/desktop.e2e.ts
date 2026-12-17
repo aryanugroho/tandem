@@ -286,6 +286,9 @@ describe("the desktop UI, end to end", () => {
     await shot("memory");
 
     await page.getByRole("button", { name: "Permissions and quota" }).click();
+    await page.getByRole("combobox", { name: "Run commands" }).waitFor();
+    await shot("permissions");
+    await page.getByRole("button", { name: /saved rule/ }).click();
     await page.getByText("1 time ·").waitFor();
     await page.getByText(/Asks once more/).waitFor();
     await shot("saved-rules");
