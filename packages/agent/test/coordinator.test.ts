@@ -3,10 +3,11 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import type { AgentEvent, ModelEvent, ModelProvider } from "@tandem/core";
 import { addMemory, ensureStorage, listMemory, openStore } from "@tandem/store";
 import { afterAll, describe, expect, it } from "vitest";
-import { runTurn, type TurnOptions } from "../src/index.ts";
+import { type Runtime, runTurn, type TurnOptions } from "../src/index.ts";
 import { callTool, fakeProvider, say } from "./fake.ts";
 
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "tandem-turn-")));
@@ -342,6 +343,65 @@ describe("writing threads in a git project", () => {
       expect(events.find((entry) => entry.event.type === "thread-start")!.event).toMatchObject({ inPlace: reason });
     }
   });
+
+  const outside: Runtime = {
+    name: "Fake",
+    command: [process.execPath, fileURLToPath(new URL("./fake-acp.ts", import.meta.url)), "default default"],
+    install: "add it",
+    modes: ["default"],
+    access: { state: [], config: [], securityTool: false },
+  };
+  const brief = (steps: unknown, writes: boolean) =>
+    callTool("start_threads", { tasks: [{ title: "Outside", brief: `Do it.\n@@${JSON.stringify(steps)}`, edits: writes }] });
+  const startOf = (events: { event: AgentEvent }[]) =>
+    events.find((entry) => entry.event.type === "thread-start")!.event as Extract<AgentEvent, { type: "thread-start" }>;
+
+  it("run on an outside agent inside their own checkout, asking the user", async () => {
+    const repo = repository("outside");
+    const steps = [{ ask: { toolCallId: "1", title: "Run tests", kind: "execute" } }, { write: { path: "a.txt", text: "two" } }];
+    const fake = fakeProvider([brief(steps, true), say("summary")]);
+    const { store, events, options } = setup(fake.provider);
+    const app = store.createProject("outside", [{ path: repo, access: "rw", trusted: true }]);
+    const own = store.createSession(app.id);
+    store.saveRule(app.id, ["/usr/bin/true"], "the coordinator", 0);
+    await runTurn({ ...options, sessionId: own.id, runtime: outside });
+
+    const started = startOf(events);
+    expect(started.runtime).toBe("Fake");
+    expect(readFileSync(path.join(started.worktree!.path, "a.txt"), "utf8")).toBe("two");
+    expect(readFileSync(path.join(repo, "a.txt"), "utf8")).toBe("one");
+    const asked = events.find((entry) => entry.event.type === "approval")!.event;
+    expect(asked).toMatchObject({ tool: "agent", reason: "Fake asks before it acts", preview: "Run tests" });
+    expect(events.map((entry) => entry.event.type)).toContain("approval-answer");
+    expect(store.threads(own.id)[0]).toMatchObject({ status: "completed" });
+    // It may have changed things without asking.
+    expect(store.rules()[0]).toMatchObject({ stale: true });
+  });
+
+  it("do not let an outside agent write without a checkout, or at all for research", async () => {
+    const writing = fakeProvider([brief([], true), say("summary")]);
+    const first = setup(writing.provider);
+    await runTurn({ ...first.options, runtime: outside });
+    expect(startOf(first.events).inPlace).toBeUndefined();
+    expect(first.events.find((entry) => entry.event.type === "failed")!.event).toMatchObject({
+      reason: expect.stringContaining("Fake edits only in its own worktree"),
+    });
+
+    const chat = fakeProvider([brief([], true), say("summary")]);
+    const second = setup(chat.provider, true);
+    await runTurn({ ...second.options, runtime: outside });
+    expect(second.events.find((entry) => entry.event.type === "failed")!.event).toMatchObject({
+      reason: "Fake edits only in its own worktree, and there is none here: there is no project.",
+    });
+
+    const steps = [{ write: { path: "new.txt", text: "x" } }];
+    const research = fakeProvider([brief(steps, false), say("summary")]);
+    const third = setup(research.provider);
+    await runTurn({ ...third.options, runtime: outside });
+    expect(third.events.flatMap((entry) => (entry.event.type === "text" && entry.threadId ? [entry.event.text] : []))).toEqual(["refused EPERM "]);
+    expect(existsSync(path.join(project, "new.txt"))).toBe(false);
+  });
+
 });
 
 describe("a writing thread that stops early", () => {
@@ -512,5 +572,5 @@ describe("project settings in a turn", () => {
     const started = events.find((entry) => entry.event.type === "thread-start")!.event;
     expect(started).toMatchObject({ inPlace: "worktrees are off for this project" });
   });
-});
 
+});

@@ -111,8 +111,10 @@ describe("write_file and edit_file", () => {
 
     answer = () => true;
     await write(target, `sk-abcdefghijklmnopqrstuvwxyz ${"y".repeat(3000)}`);
-    expect(requests[1]!.preview).toHaveLength(2000);
     expect(requests[1]!.preview).toContain("[redacted]");
+    // What cannot be shown whole is not asked about.
+    await expect(write(target, "y".repeat(30_000))).rejects.toThrow("too long to show");
+    expect(requests).toHaveLength(2);
 
     // A link swapped in while the user was deciding is not followed.
     writeFileSync(at("CLAUDE.md"), "old");

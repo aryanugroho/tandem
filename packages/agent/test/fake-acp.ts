@@ -1,0 +1,69 @@
+// A stand-in agent for tests. It does what the line starting with "@@" in the prompt says.
+import { writeFileSync } from "node:fs";
+import { Readable, Writable } from "node:stream";
+import { agent, ndJsonStream, PROTOCOL_VERSION, type RequestPermissionResponse, type SessionUpdate } from "@agentclientprotocol/sdk";
+
+type Step = {
+  say?: string;
+  update?: SessionUpdate;
+  /** A request for permission; the answer is said back. */
+  ask?: { toolCallId: string; title?: string; kind?: string; locations?: { path: string }[]; rawInput?: unknown; content?: unknown[] };
+  offer?: string[];
+  write?: { path: string; text: string };
+  env?: string;
+  stop?: string;
+  crash?: string;
+  hang?: boolean;
+};
+
+const [modes, current] = (process.argv[2] ?? "default,yolo yolo").split(" ");
+let meta: unknown;
+
+agent({ name: "fake" })
+  .onRequest("initialize", () => ({ protocolVersion: PROTOCOL_VERSION, agentCapabilities: {} }))
+  .onRequest("session/new", ({ params }) => {
+    meta = params._meta;
+    const state = modes === "none" ? {} : { modes: { currentModeId: current!, availableModes: modes!.split(",").map((id) => ({ id, name: id })) } };
+    return { sessionId: "s1", ...state };
+  })
+  .onRequest("session/set_mode", () => ({}))
+  .onRequest("session/prompt", async ({ params, client }) => {
+    const prompt = params.prompt.map((block) => (block.type === "text" ? block.text : "")).join("");
+    const line = prompt.split("\n").find((candidate) => candidate.startsWith("@@"));
+    const send = (update: SessionUpdate) => client.notify("session/update", { sessionId: params.sessionId, update });
+    const say = (text: string) => send({ sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
+    if (!line) {
+      await say(`prompt: ${prompt}`);
+      return { stopReason: "end_turn" };
+    }
+    for (const step of JSON.parse(line.slice(2)) as Step[]) {
+      if (step.say !== undefined) await say(step.say);
+      if (step.update) await send(step.update);
+      if (step.env !== undefined) await say(`${step.env}=${process.env[step.env] ?? ""} meta=${JSON.stringify(meta)}`);
+      if (step.write) {
+        try {
+          writeFileSync(step.write.path, step.write.text);
+          await say("written ");
+        } catch (error) {
+          await say(`refused ${(error as NodeJS.ErrnoException).code} `);
+        }
+      }
+      if (step.ask) {
+        const offer = step.offer ?? ["allow_always", "allow_once", "reject_once"];
+        const { outcome } = await client.request<RequestPermissionResponse>("session/request_permission", {
+          sessionId: params.sessionId,
+          toolCall: step.ask as never,
+          options: offer.map((kind) => ({ optionId: kind, kind: kind as never, name: kind })),
+        });
+        await say(`${outcome.outcome === "selected" ? outcome.optionId : outcome.outcome} `);
+      }
+      if (step.crash) {
+        process.stderr.write(step.crash);
+        process.exit(1);
+      }
+      if (step.hang) await new Promise(() => {});
+      if (step.stop) return { stopReason: step.stop as "refusal" };
+    }
+    return { stopReason: "end_turn" };
+  })
+  .connect(ndJsonStream(Writable.toWeb(process.stdout), Readable.toWeb(process.stdin) as ReadableStream<Uint8Array>));

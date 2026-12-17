@@ -25,7 +25,7 @@ export type WriteHooks = {
   record(change: Change): (written: boolean) => void;
 };
 
-const maxPreview = 2000;
+const maxPreview = 20_000;
 
 export const fingerprint = (content: string): string => createHash("sha256").update(content).digest("hex");
 
@@ -66,7 +66,10 @@ export function writeTools(role: Role, policy: Policy, cwd: string, hooks: Write
     const first = check();
     const file = first.path!;
     if (first.kind === "ask") {
-      const request = { tool, path: file, reason: first.reason, preview: redact(preview).slice(0, maxPreview) };
+      const shown = redact(preview);
+      // The user approves what they can read, so a longer change is refused, not cut off.
+      if (shown.length > maxPreview) throw new Error(`too long to show for approval (${maxPreview} characters); change it in smaller pieces`);
+      const request = { tool, path: file, reason: first.reason, preview: shown };
       if (!(await hooks.approve(request))) throw new Error("the user did not allow this change");
       // The wait can be long; what was approved must still be where the write goes.
       if (check().path !== file) throw new Error("the path changed while waiting for approval");

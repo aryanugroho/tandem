@@ -1,11 +1,19 @@
 import { ArrowUp, Check, Cpu, GitBranch, Laptop, Moon, Square } from "@wonderblok/icons/react";
 import { useState } from "react";
+import type { RuntimeChoice } from "./api.ts";
 import { BrandMark, modelName, vendorName } from "./parts.tsx";
 
-type Props = { model: string; running: boolean; onSend(text: string): void; onStop(): void };
+type Runtimes = {
+  runtimes: RuntimeChoice[];
+  /** Empty for the native loop. */
+  runtime: string;
+  onRuntime(id: string): void;
+};
+type Props = Runtimes & { model: string; running: boolean; onSend(text: string): void; onStop(): void };
 
-function WhereThreadsRun() {
+function WhereThreadsRun({ runtimes, runtime, onRuntime }: Runtimes) {
   const [open, setOpen] = useState(false);
+  const chosen = runtimes.find((candidate) => candidate.id === runtime);
   const facts = [
     [GitBranch, "Worktree in ~/Tandem/.worktrees"],
     [Moon, "Pauses when the Mac sleeps"],
@@ -14,7 +22,7 @@ function WhereThreadsRun() {
     <span className="relative" onKeyDown={(event) => event.key === "Escape" && setOpen(false)}>
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex items-center gap-space-1 text-ui-meta text-ink-2">
         <Laptop size={12} aria-hidden="true" />
-        This Mac
+        {chosen ? `This Mac · ${chosen.name}` : "This Mac"}
       </button>
       {open && (
         <div
@@ -37,18 +45,35 @@ function WhereThreadsRun() {
               </p>
             ))}
           </div>
-          <p className="flex items-center gap-space-2">
+          <label className="flex items-center gap-space-2">
             <Cpu size={14} className="text-ink-2" aria-hidden="true" />
             Runtime
-            <span className="ml-auto text-ink-2">Native</span>
-          </p>
+            <select
+              value={runtime}
+              onChange={(event) => onRuntime(event.target.value)}
+              className="ml-auto h-[26px] rounded-radius-md border border-line bg-surface px-space-2"
+            >
+              <option value="">Native</option>
+              {runtimes.map((each) => (
+                <option key={each.id} value={each.id} disabled={!each.installed}>
+                  {each.installed ? each.name : `${each.name} (not installed)`}
+                </option>
+              ))}
+            </select>
+          </label>
+          {chosen && <p className="text-ui-meta text-ink-2">Threads use {chosen.name}'s own tools and sign-in. The coordinator stays native.</p>}
+          {runtimes.some((each) => !each.installed) && (
+            <p className="selectable text-ui-meta text-ink-2">
+              To add one: {runtimes.filter((each) => !each.installed).map((each) => each.install).join("; ")}
+            </p>
+          )}
         </div>
       )}
     </span>
   );
 }
 
-export function Composer({ model, running, onSend, onStop }: Props) {
+export function Composer({ model, running, onSend, onStop, ...where }: Props) {
   const [text, setText] = useState("");
   const send = () => {
     if (running || text.trim() === "") return;
@@ -78,7 +103,7 @@ export function Composer({ model, running, onSend, onStop }: Props) {
             {modelName(model)}
             <span className="text-ui-meta text-ink-2">{vendorName(model)}</span>
           </span>
-          <WhereThreadsRun />
+          <WhereThreadsRun {...where} />
         </div>
         <button
           type="button"

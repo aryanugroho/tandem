@@ -1,5 +1,5 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import {
@@ -9,6 +9,7 @@ import {
   commandTool,
   type Policy,
   type Role,
+  agentProfile,
   sandboxProfile,
   showCommand,
 } from "../src/index.ts";
@@ -65,6 +66,19 @@ describe("sandboxProfile", () => {
     // A folder that cannot be resolved keeps the name it was given.
     writeFileSync(at("file"), "");
     expect(sandboxProfile({ ...bare, denied: [at("file", "below")] }, root, true)).toContain(at("file", "below"));
+  });
+});
+
+describe("agentProfile", () => {
+  it("keeps the agent's sign-in and nothing else of the user's secrets", () => {
+    const bare = { folders: [], rules: [], allowedHosts: [] };
+    const access = { state: [".aws", ".agent"], config: [".agent/hooks"], securityTool: false };
+    const closed = agentProfile(bare, root, access);
+    expect(closed).toContain("(deny file-write*)");
+    expect(closed).toContain("/usr/bin/security");
+    expect(closed).toContain(`${realpathSync(homedir())}/.ssh`);
+    expect(closed.split("\n").at(-1)).not.toContain("/.aws\"");
+    expect(agentProfile(bare, root, { ...access, securityTool: true })).not.toContain("/usr/bin/security");
   });
 });
 

@@ -3,5 +3,10 @@
   "private": true,
   "type": "module",
   "exports": "./src/index.ts",
-  "dependencies": { "@tandem/core": "workspace:*", "@tandem/store": "workspace:*", "@tandem/tools": "workspace:*" }
+  "dependencies": {
+    "@agentclientprotocol/sdk": "2.15.0",
+    "@tandem/core": "workspace:*",
+    "@tandem/store": "workspace:*",
+    "@tandem/tools": "workspace:*"
+  }
 }

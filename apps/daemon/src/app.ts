@@ -2,7 +2,7 @@ import { existsSync, statSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
 import { homedir } from "node:os";
 import path from "node:path";
-import { findInstructions, runTurn } from "@tandem/agent";
+import { findInstructions, findProgram, type Runtime, runtimes as installable, runTurn } from "@tandem/agent";
 import { type AgentEvent, type Answer, type ModelProvider, type ProjectSettings, replyLanguages, type UndoMode } from "@tandem/core";
 import { addMemory, editMemory, listMemory, removeMemory, type Store } from "@tandem/store";
 import {
@@ -30,6 +30,8 @@ export type AppOptions = {
   model: () => string;
   /** Opens a worktree in the user's editor. Only tests replace it. */
   open?: typeof openWith;
+  /** The outside agents threads can run on. Only tests replace them. */
+  runtimes?: Record<string, Runtime>;
 };
 
 const maxBodyBytes = 1024 * 1024;
@@ -80,7 +82,7 @@ function projectFolder(value: unknown, own: string[]): Folder {
   return { path: real, access: input["access"] === "ro" ? "ro" : "rw", trusted: input["trusted"] === true };
 }
 
-export function createApp({ store, storageRoot, denied, provider, model, open = openWith }: AppOptions): Handler {
+export function createApp({ store, storageRoot, denied, provider, model, open = openWith, runtimes = installable }: AppOptions): Handler {
   const running = new Map<string, AbortController>();
   // Keyed by plan or approval id. A client that reconnects finds what is still waiting on its session.
   const approvals = new Map<string, { sessionId: string; answer: (answer: Answer) => void }>();
@@ -107,7 +109,7 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
   };
 
   /** Runs one turn to the end. It keeps going if the client leaves; only cancel stops it. */
-  async function turn(sessionId: string, message: string, write: (line: string) => void): Promise<void> {
+  async function turn(sessionId: string, message: string, runtime: Runtime | undefined, write: (line: string) => void): Promise<void> {
     const controller = new AbortController();
     running.set(sessionId, controller);
     const emit = (threadId: string | null, event: AgentEvent) =>
@@ -128,6 +130,7 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
         denied,
         sessionId,
         text: message,
+        ...(runtime ? { runtime } : {}),
         provider: provider(),
         signal: controller.signal,
         approve,
@@ -215,6 +218,17 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
           throw new HttpError(400, (error as Error).message);
         }
       }
+      case "GET runtimes":
+        return sendJson(
+          response,
+          200,
+          Object.entries(runtimes).map(([name, runtime]) => ({
+            id: name,
+            name: runtime.name,
+            installed: findProgram(runtime.command[0]!) !== null,
+            install: runtime.install,
+          })),
+        );
       case "GET projects/:id":
         projectNamed(id!);
         return sendJson(response, 200, described(id!));
@@ -278,10 +292,14 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
         return sendJson(response, 200, store.events(id!, Number(url.searchParams.get("after")) || 0));
       case "POST sessions/:id/messages": {
         session(id!);
-        const message = text((await readBody(request))["text"], "text");
+        const body = await readBody(request);
+        const message = text(body["text"], "text");
+        const chosen = body["runtime"];
+        const runtime = typeof chosen === "string" && Object.hasOwn(runtimes, chosen) ? runtimes[chosen] : undefined;
+        if (chosen !== undefined && !runtime) throw new HttpError(400, "unknown runtime");
         if (running.has(id!)) throw new HttpError(409, "this conversation is already working");
         response.writeHead(200, { "content-type": "application/x-ndjson" });
-        await turn(id!, message, (line) => void (response.destroyed || response.write(line)));
+        await turn(id!, message, runtime, (line) => void (response.destroyed || response.write(line)));
         response.end();
         return;
       }

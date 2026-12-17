@@ -15,7 +15,9 @@ import {
   type Role,
   wrapUntrusted,
   writeTools,
+  isInside,
 } from "@tandem/tools";
+import { runAcp, type Runtime } from "./acp.ts";
 import { history } from "./compact.ts";
 import { buildContext, projectSections } from "./context.ts";
 import { runAgent } from "./loop.ts";
@@ -34,6 +36,8 @@ export type TurnOptions = {
   signal: AbortSignal;
   /** Overrides how long history may grow before it is summarized. */
   compactAfter?: number;
+  /** The outside agent that runs this turn's threads, instead of the native loop. */
+  runtime?: Runtime;
   /** Waits for the user's answer to a plan or an action. `deny` is also the answer after a cancel. */
   approve(id: string): Promise<Answer>;
   emit(threadId: string | null, event: AgentEvent): void;
@@ -182,7 +186,33 @@ async function isolate(policy: Policy, project: Project, storageRoot: string, ti
 function threadTool(options: TurnOptions, policy: Policy, tools: FileTools, origin: number, project: Project | undefined): Tool {
   // Read when each thread starts, so it includes what was saved earlier in this turn.
   const known = () => (project ? { memory: listMemory(options.storageRoot, project.name), settings: store.projectSettings(project.id) } : {});
-  const { store, provider, sessionId } = options;
+  const { store, provider, sessionId, runtime } = options;
+
+  /** A thread on an outside agent: its own tools, held to the thread's checkout by the sandbox. */
+  function outside(agent: Runtime, scope: Policy, own: boolean, thread: string, edits: boolean, prompt: string, signal: AbortSignal) {
+    // Only its own checkout is writable, not the rest of what a native thread may write.
+    // A folder around the checkout (Tandem's own storage) is left out: making it read-only would close the checkout too.
+    const around = (folder: Folder) => own && isInside(folder.path, scope.folders[0]!.path);
+    const folders = scope.folders.flatMap((folder, index): Folder[] =>
+      own && index === 0 ? [folder] : around(folder) ? [] : [{ ...folder, access: "ro" }],
+    );
+    return runAcp({
+      runtime: agent,
+      policy: { ...scope, folders },
+      cwd: folders[0]!.path,
+      prompt,
+      edits,
+      signal,
+      async approve({ path: at, preview }) {
+        const approvalId = randomUUID();
+        const reason = `${agent.name} asks before it acts`;
+        options.emit(thread, { type: "approval", approvalId, tool: "agent", path: at, reason, preview });
+        const answer = await options.approve(approvalId);
+        options.emit(thread, { type: "approval-answer", approvalId, answer });
+        return answer;
+      },
+    });
+  }
 
   async function runThread(task: PlanTask, signal: AbortSignal): Promise<string> {
     const thread = store.createThread({ sessionId, originMessage: origin, ...task });
@@ -192,7 +222,7 @@ function threadTool(options: TurnOptions, policy: Policy, tools: FileTools, orig
     let started = false;
     const start = (shown: { worktree?: ThreadWorktree; inPlace?: string }) => {
       started = true;
-      options.emit(thread.id, { type: "thread-start", ...task, ...shown });
+      options.emit(thread.id, { type: "thread-start", ...task, ...shown, ...(runtime ? { runtime: runtime.name } : {}) });
     };
     try {
       // Writing threads get their own checkout in a git project; otherwise they edit in place.
@@ -208,8 +238,13 @@ function threadTool(options: TurnOptions, policy: Policy, tools: FileTools, orig
         store.setWorktree(thread.id, isolated.worktree);
         start({ worktree: { path: at, branch, commit } });
       } else {
-        start(place && "reason" in place ? { inPlace: place.reason } : {});
+        // An outside agent's edits are not checkpointed, so it gets a checkout or nothing.
+        start(!runtime && place && "reason" in place ? { inPlace: place.reason } : {});
       }
+      const blocked =
+        runtime && task.edits && !isolated
+          ? `${runtime.name} edits only in its own worktree, and there is none here: ${place && "reason" in place ? place.reason : "there is no project"}.`
+          : null;
       const system = task.edits
           ? "You are a thread that may change files. Do the brief, change no more than it asks, and report what you changed." +
             (isolated
@@ -221,9 +256,10 @@ function threadTool(options: TurnOptions, policy: Policy, tools: FileTools, orig
       const own = isolated?.policy ?? policy;
       // Its own checkout stands in for the main one, so instructions are not repeated.
       const { sections } = projectSections(own, { ...known(), ...(isolated ? { replaced: project!.folders[0]!.path } : {}) });
-      const events = runAgent({
+      const told = [system, ...sections].join("\n\n");
+      const native = () => runAgent({
         provider,
-        system: [system, ...sections].join("\n\n"),
+        system: told,
         messages: [{ role: "user", text: task.brief }],
         // Threads get no thread tool, so they cannot delegate further.
         tools: [
@@ -232,12 +268,19 @@ function threadTool(options: TurnOptions, policy: Policy, tools: FileTools, orig
         ],
         signal,
       });
+      const events: AsyncIterable<AgentEvent> | AgentEvent[] = blocked
+        ? [{ type: "failed", reason: blocked }]
+        : runtime
+          ? outside(runtime, own, isolated !== null, thread.id, task.edits === true, `${told}\n\nYour brief:\n${task.brief}`, signal)
+          : native();
       for await (const event of events) {
         options.emit(thread.id, event);
         if (event.type === "done") [status, result] = ["completed", event.text];
         if (event.type === "failed") result = event.reason;
         if (event.type === "cancelled") status = "cancelled";
       }
+      // It may have changed things without asking, so saved rules ask again.
+      if (runtime && isolated) store.touch([isolated.worktree.path], project!.id);
       if (isolated) {
         ending = await commitWorktree(isolated.worktree, task.title).then(
           (commit) => (commit ? { commit } : {}),

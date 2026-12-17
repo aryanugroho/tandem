@@ -75,21 +75,15 @@ const fullNetwork = [
   `(allow mach-lookup ${["trustd.agent", "TrustEvaluationAgent", "networkd", "SystemConfiguration.DNSConfiguration", "SystemConfiguration.configd"].map((name) => `(global-name "com.apple.${name}")`).join(" ")})`,
 ];
 
-/**
- * A macOS Seatbelt profile for one command. It can read the system, write in the writable project
- * folders and its own temporary folder, and reach only this machine unless `network` was approved.
- * Later rules win.
- */
-export function sandboxProfile(policy: Policy, temporary: string, network: boolean): string {
+/** Who may write what inside the project: the rules commands and agent processes share. */
+function folderRules(policy: Policy, extra: string[]): string[] {
   const folders = policy.folders.map((folder) => folder.path);
   const writable = policy.folders.filter((folder) => folder.access === "rw").map((folder) => folder.path);
   const readOnly = policy.folders.filter((folder) => folder.access === "ro").map((folder) => folder.path);
-  const secrets = homeSecrets.map((name) => under(path.join(homedir(), name)));
   const closed = (policy.closed ?? []).map(resolved);
   const open = (list: string[]) => list.filter((folder) => closed.some((outer) => isInside(outer, resolved(folder))));
-  const rules = [
-    ...base,
-    `(allow file-write* ${[...writable, temporary].map(under).join(" ")})`,
+  return [
+    `(allow file-write* ${[...writable.map(under), ...extra].join(" ")})`,
     '(allow file-write* (literal "/dev/null") (literal "/dev/zero") (literal "/dev/dtracehelper"))',
     ...closed.map((folder) => `(deny file-read* file-write* ${under(folder)})`),
     ...open(folders).map((folder) => `(allow file-read* ${under(folder)})`),
@@ -100,9 +94,66 @@ export function sandboxProfile(policy: Policy, temporary: string, network: boole
       ...secretFiles.map((pattern) => `(deny file-read* file-write* ${matching(folder, pattern)})`),
       `(allow file-read* ${matching(folder, templates)})`,
     ]),
+  ];
+}
+
+/**
+ * A macOS Seatbelt profile for one command. It can read the system, write in the writable project
+ * folders and its own temporary folder, and reach only this machine unless `network` was approved.
+ * Later rules win.
+ */
+export function sandboxProfile(policy: Policy, temporary: string, network: boolean): string {
+  const secrets = homeSecrets.map((name) => under(path.join(homedir(), name)));
+  const rules = [
+    ...base,
+    ...folderRules(policy, [under(temporary)]),
     // Tandem's own data holds the launch token; with it a command could approve itself.
     `(deny file-read* file-write* ${[...secrets, ...(policy.denied ?? []).map(under)].join(" ")})`,
     ...(network ? fullNetwork : localNetwork),
+  ];
+  return rules.join("\n");
+}
+
+/** What an agent's own process needs under the home folder. */
+export type AgentAccess = {
+  /** Where it keeps its sign-in and sessions. */
+  state: string[];
+  /** Hooks, settings and instructions that also steer it outside Tandem, so it may not rewrite them. */
+  config: string[];
+  /** Whether it reads its sign-in with `/usr/bin/security`, which can read other keychain items too. */
+  securityTool: boolean;
+};
+
+const literally = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * The profile an agent with its own tools runs under, together with everything it starts. It needs the
+ * network and its own sign-in, so unlike a command's it is open except for writes, secrets and ways out
+ * of the sandbox. This is the only limit on what such an agent does without asking.
+ */
+export function agentProfile(policy: Policy, temporary: string, access: AgentAccess, home = homedir()): string {
+  const inHome = (name: string) => under(path.join(home, name));
+  // A state entry that is a file is also rewritten through siblings such as `name.tmp`.
+  const state = access.state.flatMap((name) => [inHome(name), `(regex #"^${literally(path.join(resolved(home), name))}\\.")`]);
+  const secrets = homeSecrets
+    .filter((name) => name !== "Library/Keychains" && !access.state.some((own) => name === own || name.startsWith(`${own}/`)))
+    .map(inHome);
+  const rules = [
+    "(version 1)",
+    "(allow default)",
+    // Ways to have something outside the sandbox act for it.
+    "(deny appleevent-send)",
+    "(deny lsopen)",
+    "(deny job-creation)",
+    "(deny signal (target others))",
+    "(deny network-outbound (remote unix-socket))",
+    '(allow network-outbound (literal "/private/var/run/mDNSResponder"))',
+    ...(access.securityTool ? [] : ['(deny process-exec (literal "/usr/bin/security"))']),
+    "(deny file-write*)",
+    ...folderRules(policy, [under(temporary), ...state]),
+    '(allow file-write* (regex #"^/dev/(tty|fd/)"))',
+    ...access.config.map((name) => `(deny file-write* ${inHome(name)})`),
+    `(deny file-read* file-write* ${[...secrets, ...(policy.denied ?? []).map(under)].join(" ")})`,
   ];
   return rules.join("\n");
 }

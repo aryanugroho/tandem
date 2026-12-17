@@ -3,6 +3,8 @@ import type { Memory, Project, Rule, Session, SessionSummary, StoredEvent } from
 
 export type ProjectDetails = Project & { settings: ProjectSettings; instructions: string[]; memories: number; git: boolean };
 
+export type RuntimeChoice = { id: string; name: string; installed: boolean; install: string };
+
 export type Connection = { port: number; token: string };
 
 /** The daemon's HTTP API on loopback. */
@@ -37,6 +39,7 @@ export function createClient({ port, token }: Connection, fetcher: typeof fetch 
     project: (projectId: string) => json<ProjectDetails>(`/projects/${projectId}`),
     updateProject: (projectId: string, change: Partial<ProjectSettings> & { folders?: Project["folders"] }) =>
       json<ProjectDetails>(`/projects/${projectId}`, change),
+    runtimes: () => json<RuntimeChoice[]>("/runtimes"),
     memory: (projectId: string) => json<Memory[]>(`/projects/${projectId}/memory`),
     addMemory: (projectId: string, text: string) => json<Memory>(`/projects/${projectId}/memory`, { text }),
     editMemory: (projectId: string, entry: string, text: string) => json(`/projects/${projectId}/memory`, { entry, text }),
@@ -48,8 +51,8 @@ export function createClient({ port, token }: Connection, fetcher: typeof fetch 
     undo: (id: number, mode: UndoMode, path?: string) => json(`/checkpoints/${id}/undo`, { mode, path }),
     redo: (id: number) => json(`/checkpoints/${id}/redo`, {}),
     /** Sends a message and reports each event of the turn until it ends. */
-    async send(id: string, text: string, onEvent: (event: StoredEvent) => void): Promise<void> {
-      const reader = (await request(`/sessions/${id}/messages`, { text })).body!.getReader();
+    async send(id: string, text: string, onEvent: (event: StoredEvent) => void, runtime?: string): Promise<void> {
+      const reader = (await request(`/sessions/${id}/messages`, { text, runtime })).body!.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
       for (;;) {
