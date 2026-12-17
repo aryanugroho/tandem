@@ -352,6 +352,7 @@ describe("writing threads in a git project", () => {
     moveWith: { variable: "FAKE_HOME" },
     signIn: "fake login",
     securityTool: false,
+    locked: [],
     profile: path.join(root, "agents", "fake"),
   };
   const brief = (steps: unknown, writes: boolean) =>

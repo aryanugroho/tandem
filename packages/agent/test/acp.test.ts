@@ -25,6 +25,7 @@ const runtime = (modes = "default,yolo yolo", over: Partial<PreparedRuntime> = {
   moveWith: { variable: "FAKE_HOME" },
   signIn: "fake login",
   securityTool: false,
+  locked: ["nested/config.toml", "hooks"],
   profile: at("agents", "fake"),
   ...over,
 });
@@ -162,6 +163,21 @@ describe("runAcp", () => {
     setTimeout(() => controller.abort(), 300);
     expect((await run([{ hang: true }], { signal: controller.signal })).last).toEqual({ type: "cancelled" });
     expect((await run([], { signal: AbortSignal.abort() })).last).toEqual({ type: "cancelled" });
+  });
+
+  it("cannot rewrite what configures it, in this thread or for later ones", async () => {
+    const own = at("agents", "fake");
+    const { said } = await run(
+      [
+        { write: { path: path.join(own, "nested", "config.toml"), text: "x" } },
+        { write: { path: path.join(own, "hooks"), text: "x" } },
+        { move: { from: path.join(own, "nested"), to: path.join(own, "aside") } },
+        { move: { from: own, to: at("agents", "gone") } },
+        { write: { path: path.join(own, "nested", "session"), text: "x" } },
+      ],
+      { sandbox: "/usr/bin/sandbox-exec" },
+    );
+    expect(said).toBe("refused EPERM refused EPERM refused EPERM refused EPERM written ");
   });
 
   it("tells an agent where its profile is, by variable or flag", async () => {

@@ -123,6 +123,8 @@ export type AgentAccess = {
   profile: string;
   /** Whether it reads its sign-in from the Keychain, which can give it other items too. */
   securityTool: boolean;
+  /** Settings, hooks and instructions in the profile: what one thread wrote there would steer later ones. */
+  locked: string[];
 };
 
 // Without these no Keychain item can be looked up, whichever program asks.
@@ -137,6 +139,13 @@ const noKeychain = [
  * of the sandbox. This is the only limit on what such an agent does without asking.
  */
 export function agentProfile(policy: Policy, temporary: string, access: AgentAccess, home = homedir()): string {
+  const own = resolved(access.profile);
+  const locked = access.locked.map((name) => path.join(own, name));
+  // The folders around them, which could otherwise be moved aside and replaced.
+  const around = new Set([own]);
+  for (const entry of locked) {
+    for (let folder = path.dirname(entry); folder.startsWith(`${own}${path.sep}`); folder = path.dirname(folder)) around.add(folder);
+  }
   const secrets = [...homeSecrets, ".claude", ".claude.json"]
     .filter((name) => name !== "Library/Keychains" || !access.securityTool)
     .map((name) => under(path.join(home, name)));
@@ -156,7 +165,9 @@ export function agentProfile(policy: Policy, temporary: string, access: AgentAcc
     '(allow file-write* (regex #"^/dev/(tty|fd/)"))',
     `(deny file-read* file-write* ${[...secrets, ...(policy.denied ?? []).map(under)].join(" ")})`,
     // Its own profile, which sits among the folders just denied.
-    `(allow file-read* file-write* ${under(access.profile)})`,
+    `(allow file-read* file-write* ${under(own)})`,
+    ...locked.map((entry) => `(deny file-write* (subpath ${quoted(entry)}))`),
+    ...[...around].map((folder) => `(deny file-write-unlink (literal ${quoted(folder)}))`),
   ];
   return rules.join("\n");
 }

@@ -26,6 +26,8 @@ export type Runtime = {
   signIn: string;
   /** Whether it reads its sign-in from the Keychain. */
   securityTool: boolean;
+  /** What in its profile configures or instructs it, so no thread may write it. */
+  locked: string[];
 };
 
 /** A runtime with the folder of Tandem's that holds its profile. */
@@ -38,6 +40,9 @@ export function signInCommand(runtime: Runtime, profile: string): string {
   return "variable" in moveWith ? `${moveWith.variable}=${quoted} ${runtime.signIn}` : `${runtime.signIn} ${moveWith.flag} ${quoted}`;
 }
 
+// Under GEMINI_CLI_HOME the files are one level down, in .gemini.
+const geminiLocked = ["settings.json", "GEMINI.md", "commands", "extensions", "policies", "hooks", "skills", "agents", "trustedFolders.json"];
+
 export const runtimes = {
   claude: {
     name: "Claude Code",
@@ -45,8 +50,10 @@ export const runtimes = {
     install: "npm install -g @agentclientprotocol/claude-agent-acp",
     modes: ["default"],
     cli: { variable: "CLAUDE_CODE_EXECUTABLE", command: "claude" },
-    // No settings files: a repository's could allow its own commands. Tandem sends the instructions itself.
-    meta: { claudeCode: { options: { settingSources: [], allowDangerouslySkipPermissions: false } } },
+    // No settings files or MCP config: a repository's could allow its own commands. Tandem sends the instructions itself.
+    meta: { claudeCode: { options: { settingSources: [], strictMcpConfig: true, allowDangerouslySkipPermissions: false } } },
+    env: { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" },
+    locked: ["settings.json", "settings.local.json", "CLAUDE.md", "hooks", "agents", "commands", "skills", "plugins", "rules", "output-styles"],
     moveWith: { variable: "CLAUDE_CONFIG_DIR" },
     signIn: "claude auth login",
     securityTool: true,
@@ -62,6 +69,7 @@ export const runtimes = {
     moveWith: { variable: "CODEX_HOME" },
     signIn: "codex login",
     securityTool: false,
+    locked: ["config.toml", "AGENTS.md", "AGENTS.override.md", "hooks.json", "rules", "skills", "prompts"],
   },
   gemini: {
     name: "Gemini CLI",
@@ -73,16 +81,17 @@ export const runtimes = {
     moveWith: { variable: "GEMINI_CLI_HOME" },
     signIn: "gemini",
     securityTool: false,
+    locked: geminiLocked.map((name) => `.gemini/${name}`),
   },
   agy: {
     name: "Antigravity",
     command: ["agy", "acp"],
     install: "install the Antigravity CLI",
     modes: ["default", "ask"],
-    env: { GEMINI_CLI_TRUST_WORKSPACE: "false" },
     moveWith: { flag: "--gemini-dir" },
     signIn: "agy acp --login",
     securityTool: false,
+    locked: ["config", "antigravity-cli/settings.json", "antigravity-cli/bin", "GEMINI.md", "AGENTS.md"],
   },
 } satisfies Record<string, Runtime>;
 
@@ -169,6 +178,8 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
     yield { type: "failed", reason: `${runtime.name}: ${runtime.profile} is not a folder` };
     return;
   }
+  // The folders around locked files exist first, so the agent never needs to make or move them.
+  for (const name of runtime.locked) mkdirSync(path.join(runtime.profile, path.dirname(name)), { recursive: true });
   const temporary = mkdtempSync(path.join(tmpdir(), "tandem-agent-"));
   const environment: NodeJS.ProcessEnv = { ...commandEnvironment(env, temporary), ...runtime.env };
   environment["PATH"] = `${environment["PATH"]}:${path.join(env["HOME"] ?? homedir(), ".local/bin")}`;

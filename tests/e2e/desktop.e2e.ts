@@ -90,6 +90,7 @@ beforeAll(async () => {
         moveWith: { variable: "FAKE_HOME" },
         signIn: "fake login",
         securityTool: false,
+        locked: [],
       },
     },
     provider: () => ({

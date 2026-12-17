@@ -522,6 +522,7 @@ describe("outside agents", () => {
       moveWith: { variable: "FAKE_HOME" },
       signIn: "fake login",
       securityTool: false,
+      locked: [],
     };
     const before = daemon;
     daemon = await start({ dataDirectory: path.join(root, "data2"), storageRoot: path.join(root, "Tandem2"), provider, runtimes: { fake: runtime } });

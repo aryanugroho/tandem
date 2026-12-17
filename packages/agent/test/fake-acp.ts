@@ -1,6 +1,6 @@
 // A stand-in agent for tests. It does what the line starting with "@@" in the prompt says.
 import { spawn } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { renameSync, writeFileSync } from "node:fs";
 import { Readable, Writable } from "node:stream";
 import { agent, ndJsonStream, PROTOCOL_VERSION, type RequestPermissionResponse, type SessionUpdate } from "@agentclientprotocol/sdk";
 
@@ -12,6 +12,7 @@ type Step = {
   offer?: string[];
   write?: { path: string; text: string };
   env?: string;
+  move?: { from: string; to: string };
   stop?: string;
   crash?: string;
   hang?: boolean;
@@ -47,6 +48,14 @@ agent({ name: "fake" })
         try {
           writeFileSync(step.write.path, step.write.text);
           await say("written ");
+        } catch (error) {
+          await say(`refused ${(error as NodeJS.ErrnoException).code} `);
+        }
+      }
+      if (step.move) {
+        try {
+          renameSync(step.move.from, step.move.to);
+          await say("moved ");
         } catch (error) {
           await say(`refused ${(error as NodeJS.ErrnoException).code} `);
         }
