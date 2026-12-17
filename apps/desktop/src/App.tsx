@@ -193,7 +193,14 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
         {settings ? (
           <>
             {alert && <div className="px-space-6">{alert}</div>}
-            <SettingsScreen client={client} projects={projects} page={settings} onError={fail} />
+            <SettingsScreen
+              client={client}
+              projects={projects}
+              page={settings}
+              pickFolder={pickFolder}
+              onChanged={() => void client.projects().then(setProjects, fail)}
+              onError={fail}
+            />
           </>
         ) : sessionId ? (
           <>

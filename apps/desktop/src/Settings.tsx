@@ -1,8 +1,9 @@
 import type { Project } from "@tandem/store";
 import { ChevronLeft, Folder, Lock } from "@wonderblok/icons/react";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import type { Client } from "./api.ts";
 import { MemoryTab } from "./Memory.tsx";
+import { ProjectTab } from "./ProjectTab.tsx";
 import { Rules } from "./Rules.tsx";
 
 /** Which settings page is open: the app's saved rules, or one project. */
@@ -47,9 +48,24 @@ export function SettingsNav({ projects, page, backTo, onPage, onBack }: NavProps
   );
 }
 
-type Props = { client: Client; projects: Project[]; page: SettingsPage; onError(cause: unknown): void };
+type Props = {
+  client: Client;
+  projects: Project[];
+  page: SettingsPage;
+  pickFolder(): Promise<string | null>;
+  onChanged(): void;
+  onError(cause: unknown): void;
+};
 
-export function SettingsScreen({ client, projects, page, onError }: Props) {
+const tabs = {
+  general: ["General", "Settings for this project only. Anything not set here uses the app setting."],
+  folders: ["Folders", "Threads in this project can work in these folders. Your storage folder is always one of them."],
+  memory: ["Memory", "What Tandem remembers about this project. Threads read it before they start."],
+} as const;
+type Tab = keyof typeof tabs;
+
+export function SettingsScreen({ client, projects, page, pickFolder, onChanged, onError }: Props) {
+  const [tab, setTab] = useState<Tab>("general");
   const project = projects.find((candidate) => candidate.id === page.projectId);
   if (!project) return <Rules client={client} projects={projects} onError={onError} />;
   return (
@@ -57,9 +73,26 @@ export function SettingsScreen({ client, projects, page, onError }: Props) {
       <div className="mx-auto flex max-w-[680px] flex-col gap-space-4">
         <div className="flex flex-col gap-space-1">
           <h2 className="text-ui-heading">{project.name}</h2>
-          <p className="text-ink-2">What Tandem remembers about this project. Threads read it before they start.</p>
+          <p className="text-ink-2">{tabs[tab][1]}</p>
         </div>
-        <MemoryTab key={project.id} client={client} project={project} onError={onError} />
+        <div className="flex gap-space-1">
+          {(Object.keys(tabs) as Tab[]).map((value) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={tab === value}
+              onClick={() => setTab(value)}
+              className={`h-[28px] rounded-radius-md px-space-3 ${tab === value ? "bg-bg font-semibold" : "text-ink-2"}`}
+            >
+              {tabs[value][0]}
+            </button>
+          ))}
+        </div>
+        {tab === "memory" ? (
+          <MemoryTab key={project.id} client={client} project={project} onError={onError} />
+        ) : (
+          <ProjectTab key={project.id} tab={tab} client={client} projectId={project.id} pickFolder={pickFolder} onChanged={onChanged} onError={onError} />
+        )}
       </div>
     </div>
   );

@@ -89,4 +89,9 @@ describe("the desktop client against a real daemon", () => {
     await client.removeMemory(app!.id, added.id);
     expect(await client.memory(app!.id)).toEqual([]);
   });
+  it("shows and changes a project", async () => {
+    const [app] = await client.projects();
+    expect((await client.project(app!.id)).settings.worktrees).toBe(true);
+    expect((await client.updateProject(app!.id, { language: "English" })).settings.language).toBe("English");
+  });
 });

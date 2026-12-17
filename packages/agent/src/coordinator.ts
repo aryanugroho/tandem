@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import type { AgentEvent, Answer, ModelProvider, PlanTask, ThreadWorktree, Tool } from "@tandem/core";
-import { addMemory, listMemory, maxMemoryText, type Memory, memoryFolder, memoryKinds, type Project, type Store } from "@tandem/store";
+import { addMemory, listMemory, maxMemoryText, memoryFolder, memoryKinds, type Project, type Store } from "@tandem/store";
 import {
   addWorktree,
   commitWorktree,
@@ -17,7 +17,7 @@ import {
   writeTools,
 } from "@tandem/tools";
 import { history } from "./compact.ts";
-import { buildContext, rememberedSection } from "./context.ts";
+import { buildContext, projectSections } from "./context.ts";
 import { runAgent } from "./loop.ts";
 
 export const maxTasksPerPlan = 5;
@@ -175,7 +175,7 @@ async function isolate(policy: Policy, project: Project, storageRoot: string, ti
 
 function threadTool(options: TurnOptions, policy: Policy, tools: FileTools, origin: number, project: Project | undefined): Tool {
   // Read when each thread starts, so it includes what was saved earlier in this turn.
-  const memory = (): Memory[] => (project ? listMemory(options.storageRoot, project.name) : []);
+  const known = () => (project ? { memory: listMemory(options.storageRoot, project.name), settings: store.projectSettings(project.id) } : {});
   const { store, provider, sessionId } = options;
 
   async function runThread(task: PlanTask, signal: AbortSignal): Promise<string> {
@@ -190,7 +190,12 @@ function threadTool(options: TurnOptions, policy: Policy, tools: FileTools, orig
     };
     try {
       // Writing threads get their own checkout in a git project; otherwise they edit in place.
-      const place = task.edits && project ? await isolate(policy, project, options.storageRoot, task.title, thread.id) : null;
+      const place =
+        !task.edits || !project
+          ? null
+          : store.projectSettings(project.id).worktrees
+            ? await isolate(policy, project, options.storageRoot, task.title, thread.id)
+            : { reason: "worktrees are off for this project" };
       const isolated = place && "policy" in place ? place : null;
       if (isolated) {
         const { path: at, branch, commit } = isolated.worktree;
@@ -206,9 +211,14 @@ function threadTool(options: TurnOptions, policy: Policy, tools: FileTools, orig
                 "Your changes are committed to that branch for you when you finish, so do not commit."
               : "")
           : "You are a read-only research thread. Do the brief and report what you found, with file references.";
+      // The thread's own checkout, or the project folders.
+      const own = isolated?.policy ?? policy;
+      // Its own checkout stands in for the main one, so instructions are not repeated.
+      const read = isolated ? own.folders.filter((folder) => folder.path !== project!.folders[0]!.path) : own.folders;
+      const { sections } = projectSections({ ...own, folders: read }, known());
       const events = runAgent({
         provider,
-        system: [system, ...rememberedSection(memory())].join("\n\n"),
+        system: [system, ...sections].join("\n\n"),
         messages: [{ role: "user", text: task.brief }],
         // Threads get no thread tool, so they cannot delegate further.
         tools: [
@@ -334,7 +344,7 @@ export async function runTurn(options: TurnOptions): Promise<void> {
   };
 
   const memory = project ? listMemory(options.storageRoot, project.name) : [];
-  const { system, files } = buildContext(policy, memory);
+  const { system, files } = buildContext(policy, { memory, ...(project ? { settings: store.projectSettings(project.id) } : {}) });
   if (project && memory.length) files.push(memoryFolder(options.storageRoot, project.name));
   emit(null, { type: "context", files });
   const tools = fileTools(options, policy, cwd, origin, projectId);

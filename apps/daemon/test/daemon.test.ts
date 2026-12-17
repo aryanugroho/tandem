@@ -11,6 +11,7 @@ import { defaultPaths, start } from "../src/start.ts";
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "tandem-daemon-")));
 const project = path.join(root, "app");
 mkdirSync(project);
+mkdirSync(path.join(root, "ro"));
 symlinkSync(path.join(root, "gone"), path.join(root, "dangling"));
 
 let script: () => AsyncIterable<ModelEvent>;
@@ -422,3 +423,73 @@ describe("project memory", () => {
     expect((await call("/projects", { body: { name: "Remembering", folders: [] } })).status).toBe(400);
   });
 });
+
+describe("project settings", () => {
+  it("shows a project and changes its folders, language, worktrees and pinned files", async () => {
+    const own = path.join(root, "settings-app");
+    const other = path.join(root, "settings-other");
+    mkdirSync(path.join(own, ".git"), { recursive: true });
+    mkdirSync(path.join(own, "docs"), { recursive: true });
+    mkdirSync(other);
+    writeFileSync(path.join(own, "AGENTS.md"), "rules");
+    writeFileSync(path.join(own, "docs", "prd.md"), "prd");
+    writeFileSync(path.join(own, ".env"), "TOKEN=1");
+    const made = await call("/projects", { body: { name: "settled", folders: [{ path: own, access: "rw", trusted: true }] } });
+    const route = `/projects/${made.body.id}`;
+    const shown = (await call(route)).body;
+    expect(shown).toMatchObject({ git: true, memories: 0, settings: { language: null, worktrees: true, context: [] } });
+    expect(shown.instructions).toEqual([path.join(own, "AGENTS.md")]);
+
+    const changed = await call(route, {
+      body: {
+        folders: [{ path: own, access: "rw", trusted: true }, { path: other, access: "ro" }],
+        language: "English",
+        worktrees: false,
+        context: [{ path: "docs/prd.md" }, { path: "docs", mode: "always" }, { path: path.join(other), mode: "relevant" }],
+      },
+    });
+    expect(changed.status).toBe(200);
+    expect(changed.body.folders).toHaveLength(2);
+    expect(changed.body.settings).toEqual({
+      language: "English",
+      worktrees: false,
+      context: [
+        { path: path.join(own, "docs", "prd.md"), mode: "always" },
+        { path: path.join(own, "docs"), mode: "relevant" },
+        { path: other, mode: "relevant" },
+      ],
+    });
+    expect((await call(route, { body: { language: null } })).body.settings.language).toBeNull();
+
+    const storage = path.join(root, "Tandem");
+    for (const [body, reason] of [
+      [{ folders: [] }, "needs a folder"],
+      [{ folders: "x" }, "needs a folder"],
+      [{ folders: [{ path: own }, { path: own }] }, "twice"],
+      [{ folders: [{ path: storage }] }, "Tandem's own"],
+      [{ folders: [{ path: path.join(storage, ".worktrees") }] }, "Tandem's own"],
+      [{ folders: [{ path: path.join(root, "data") }] }, "Tandem's own"],
+      [{ folders: [{ path: root }] }, "Tandem's own"],
+      [{ folders: [{ path: path.dirname(homedir()) }] }, "home directory"],
+      [{ folders: [{ path: path.join(own, "AGENTS.md") }] }, "cannot be resolved"],
+      [{ language: "Klingon" }, "unknown language"],
+      [{ context: "x" }, "short list"],
+      [{ context: [{ path: "nope.md" }] }, "does not exist"],
+      [{ context: [{ path: "/etc/hosts" }] }, "not in a project folder"],
+      [{ context: [{ path: ".env" }] }, "never read"],
+      [{ context: [null] }, "path"],
+    ] as const) {
+      const answer = await call(route, { body });
+      expect([answer.status, answer.body.error], JSON.stringify(body)).toEqual([400, expect.stringContaining(reason)]);
+    }
+    const bare = await call("/projects", { body: { name: "bare" } });
+    expect((await call(`/projects/${bare.body.id}`, { body: { context: [{ path: own }] } })).body.error).toContain("not in a project folder");
+    expect((await call(`/projects/${bare.body.id}`)).body).toMatchObject({ git: false, instructions: [] });
+    expect((await call("/projects/none")).status).toBe(404);
+    expect((await call("/projects/none", { body: {} })).status).toBe(404);
+    // A folder removed from disk does not break the page.
+    rmSync(other, { recursive: true });
+    expect((await call(route)).status).toBe(200);
+  });
+});
+

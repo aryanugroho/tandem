@@ -117,3 +117,28 @@ describe("saved rules", () => {
     rmSync(base, { recursive: true, force: true });
   });
 });
+
+describe("project settings", () => {
+  it("start as defaults, are kept, and changing folders makes saved rules ask again", () => {
+    const store = openStore(":memory:");
+    const directory = realpathSync(mkdtempSync(path.join(tmpdir(), "tandem-folders-")));
+    const app = store.createProject("app", [{ path: directory, access: "rw", trusted: true }]);
+    expect(store.projectSettings(app.id)).toEqual({ language: null, worktrees: true, context: [] });
+    expect(store.projectSettings("none").worktrees).toBe(true);
+    store.saveProjectSettings(app.id, { language: "English", worktrees: false, context: [] });
+    expect(store.projectSettings(app.id)).toMatchObject({ language: "English", worktrees: false });
+
+    store.saveRule(app.id, ["ls"], "you", store.revision(app.id));
+    expect(store.rules()[0]!.stale).toBe(false);
+    store.setFolders(app.id, [{ path: directory, access: "ro", trusted: false }]);
+    expect(store.project(app.id)!.folders).toEqual([{ path: directory, access: "ro", trusted: false }]);
+    expect(store.rules()[0]!.stale).toBe(true);
+    // A list that cannot be saved changes nothing.
+    const twice = { path: directory, access: "rw" as const, trusted: true };
+    expect(() => store.setFolders(app.id, [twice, twice])).toThrow("UNIQUE");
+    expect(store.project(app.id)!.folders).toHaveLength(1);
+    rmSync(directory, { recursive: true, force: true });
+    store.close();
+  });
+});
+

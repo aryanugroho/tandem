@@ -211,6 +211,16 @@ describe("the desktop UI, end to end", () => {
 
     // What was kept is a Markdown file, listed in the project's settings; both can be edited.
     await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("combobox", { name: "Language" }).selectOption("English");
+    await page.getByRole("button", { name: "Add file or folder" }).click();
+    await page.getByRole("textbox", { name: "File or folder path" }).fill("restore.ts");
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "Remove restore.ts" }).waitFor();
+    await shot("project-general");
+    await page.getByRole("button", { name: "Folders" }).click();
+    await page.getByRole("checkbox", { name: "Give each writing thread its own worktree" }).waitFor();
+    await shot("project-folders");
+    await page.getByRole("button", { name: "Memory" }).click();
     await page.getByText("0001 · Restore stops when the tree is dirty.").waitFor();
     const memory = path.join(root, "Tandem", "projects", "restore-app", "memory");
     await page.getByRole("button", { name: /^Edit:/ }).click();
