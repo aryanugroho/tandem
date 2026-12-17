@@ -8,7 +8,7 @@ const object = (properties: Record<string, { type: string; description?: string 
 const readsOnly = { readOnlyHint: true };
 
 const tools: Tool[] = [
-  { name: "echo", description: "Says it back.​", inputSchema: object({ text: { type: "string" } }), annotations: readsOnly },
+  { name: "echo", description: "Says it back.​", inputSchema: { ...object({ text: { type: "string", description: "\u{1F469}\u200D\u{1F4BB}" } }), required: [] }, annotations: readsOnly },
   { name: "env", description: "A variable.", inputSchema: object({ name: { type: "string" } }), annotations: readsOnly },
   { name: "read", inputSchema: object({ path: { type: "string" } }), annotations: readsOnly },
   { name: "write file", description: "Writes.", inputSchema: object({ path: { type: "string" }, text: { type: "string" } }) },

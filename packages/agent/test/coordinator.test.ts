@@ -596,32 +596,32 @@ describe("MCP servers in a turn", () => {
         name: "mcp__linear__comment",
         description: "Comments.",
         parameters: { type: "object" },
-        async run() {
+        async run(input) {
           asked.push(options);
-          const allowed = await ask({ server: "linear", tool: "comment", preview: "{}", reason: "this tool can change things" });
+          const args = JSON.stringify(input);
+          const allowed = await ask({ server: "linear", tool: "comment", args, preview: args, reason: "this tool can change things" });
           return allowed ? "sent" : "refused";
         },
       },
     ],
     async close() {},
   });
-  const comment = (id: string): ModelEvent[] => callTool("mcp__linear__comment", {}, id);
+  const comment = (id: string, text = "hi"): ModelEvent[] => callTool("mcp__linear__comment", { text }, id);
   const threadsWith = (...tasks: object[]) => callTool("start_threads", { tasks });
 
-  it("asks once per tool when allowed for the run, and tells the model which servers are down", async () => {
-    const fake = fakeProvider([comment("1"), comment("2"), say("done")]);
+  it("asks again for other arguments, and tells the model which servers are down", async () => {
+    const fake = fakeProvider([comment("1"), comment("2"), comment("3", "other"), say("done")]);
     const { options, events, store, session: chat } = setup(fake.provider);
-    const answers = ["turn"] as const;
     let asked = 0;
     await runTurn({
       ...options,
-      approve: async () => answers[asked++]!,
+      approve: async () => (asked++, "turn"),
       mcp: { session: session([], [{ name: "sentry", reason: "offline" }]), coordinator: true, askAll: false },
     });
-    expect(asked).toBe(1);
+    expect(asked).toBe(2);
     expect(fake.requests[0]!.system).toContain("could not start this time: sentry");
-    expect(events.filter((entry) => entry.event.type === "approval")).toHaveLength(1);
-    expect(toolOutputs(store, chat.id)).toEqual(["sent", "sent"]);
+    expect(events.filter((entry) => entry.event.type === "approval")).toHaveLength(2);
+    expect(toolOutputs(store, chat.id)).toEqual(["sent", "sent", "sent"]);
   });
 
   it("asks again after a single yes, and keeps them from the coordinator when it is set so", async () => {

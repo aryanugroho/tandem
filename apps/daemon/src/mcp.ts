@@ -106,7 +106,7 @@ export function createMcpService({ file, host, store, storageRoot }: { file: str
 
   function item(server: McpServer, settings: McpSettings, projectId: string | null): McpItem {
     const on = isServerOn(server, settings, projectId);
-    const { missing } = resolveServer(server, (name) => host.secret(name) ?? (server.scope === "repo" ? undefined : host.env[name]));
+    const { missing, secrets } = resolveServer(server, (name) => host.secret(name) ?? (server.scope === "repo" ? undefined : host.env[name]));
     const last = seen.get(keyOf(server));
     const before = projectId === null ? undefined : settings.repoOn[projectId]?.[server.id];
     return {
@@ -114,7 +114,7 @@ export function createMcpService({ file, host, store, storageRoot }: { file: str
       name: server.name,
       from: server.from,
       scope: server.scope,
-      line: redact(server.command ? showCommand(server.command) : shownUrl(server.url!)),
+      line: redact(server.command ? showCommand(server.command) : shownUrl(server.url!), secrets),
       on,
       offEverywhere: server.scope !== "repo" && settings.off.includes(server.id),
       offIn: Object.entries(settings.projectOff).flatMap(([id, off]) => (off.includes(server.id) ? [id] : [])),

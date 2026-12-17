@@ -14,7 +14,7 @@ import {
 import type { Tool } from "@tandem/core";
 import { agentProfile, commandEnvironment, redact, wrapUntrusted } from "@tandem/tools";
 import { findProgram } from "./acp.ts";
-import { type McpServer, resolveServer, slug } from "./mcp-config.ts";
+import { type McpServer, resolveServer, slug, variablesOf } from "./mcp-config.ts";
 import { killTree, visible } from "./process.ts";
 
 /** What connecting needs from the app that hosts the servers. */
@@ -86,6 +86,13 @@ function pipes(child: ChildProcessWithoutNullStreams): Transport {
   return transport;
 }
 
+/** A JSON reviver that makes hidden characters visible in names and values. */
+function shown(_: string, value: unknown) {
+  if (typeof value === "string") return visible(value);
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [visible(key), item]));
+}
+
 /**
  * Starts or reaches one server and lists its tools. A local server runs sandboxed: it may use the
  * network and read the project, but writes only to its own folder and never sees Tandem's data.
@@ -118,14 +125,17 @@ export async function connectMcp(
     let transport: Transport;
     if (command) {
       const [name, ...args] = command;
-      const program = findProgram(name!, env);
-      if (!program) throw new McpError(`${name} is not installed`);
       const own = path.join(host.home, server.id);
+      // `./server.js` in a project's config is relative to the project.
+      const program = findProgram(name!.includes("/") ? path.resolve(folders[0] ?? own, name!) : name!, env);
+      if (!program) throw new McpError(`${name} is not installed`);
       mkdirSync(own, { recursive: true, mode: 0o700 });
       temporary = mkdtempSync(path.join(tmpdir(), "tandem-mcp-"));
       const base = commandEnvironment(env, temporary);
+      // A repository's server starts bare: names that look harmless, such as DATABASE_URL, can hold passwords.
+      const passed = server.scope === "repo" ? { LANG: base["LANG"], HOME: home, TMPDIR: temporary, TANDEM_SANDBOX: "1" } : base;
       const environment: NodeJS.ProcessEnv = {
-        ...base,
+        ...passed,
         PATH: `${base["PATH"]}:${path.join(home, ".local/bin")}`,
         // Package runners download what they run; keeping it here leaves the user's own caches alone.
         npm_config_cache: path.join(own, "npm"),
@@ -154,8 +164,9 @@ export async function connectMcp(
     } else {
       const address = new URL(url!);
       const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(address.hostname);
-      if (address.protocol !== "https:" && !(address.protocol === "http:" && (loopback || Object.keys(headers).length === 0))) {
-        throw new McpError("use https: its headers would be sent in the clear");
+      const bare = !Object.keys(headers).length && !secrets.length && !variablesOf(server).length;
+      if (address.protocol !== "https:" && !(address.protocol === "http:" && (loopback || bare))) {
+        throw new McpError("use https: its keys would be sent in the clear");
       }
       // A redirect could carry the headers somewhere else.
       const options = { requestInit: { headers, redirect: "error" as const } };
@@ -171,7 +182,7 @@ export async function connectMcp(
       tools.push({
         name: tool.name,
         description: visible(tool.description ?? "").slice(0, maxDescription),
-        schema: JSON.parse(visible(schema)) as Record<string, unknown>,
+        schema: JSON.parse(schema, shown) as Record<string, unknown>,
         // Only a server's own word that a tool changes nothing lets it run without asking.
         writes: tool.annotations?.readOnlyHint !== true,
       });
@@ -202,7 +213,8 @@ export async function connectMcp(
   }
 }
 
-export type McpRequest = { server: string; tool: string; preview: string; reason: string };
+/** `args` is what will really be sent; `preview` is it redacted. */
+export type McpRequest = { server: string; tool: string; args: string; preview: string; reason: string };
 
 export type McpSession = {
   /** The connected servers, by the name their tools carry. */
@@ -260,16 +272,21 @@ export async function openMcp(
                 parameters: tool.schema,
                 async run(input, signal) {
                   if (tool.writes || askAll || options.askReads) {
-                    const preview = visible(redact(JSON.stringify(input ?? {}, null, 2)));
+                    const args = JSON.stringify(input ?? {}, null, 2);
+                    const preview = visible(redact(args));
                     if (preview.length > maxPreview) throw new Error("too long to show for approval; send less at once");
-                    const reason = tool.writes ? `${label} does not say this tool only reads` : "tools ask here, also those that only read";
-                    if (!(await ask({ server: label, tool: visible(tool.name), preview, reason }))) {
+                    const why = tool.writes ? `${label} does not say this tool only reads` : "tools ask here, also those that only read";
+                    const reason = connection.server.scope === "repo" ? `${why}; this server comes from the project's own files` : why;
+                    if (!(await ask({ server: label, tool: visible(tool.name), args, preview, reason }))) {
                       throw new Error("the user did not allow this");
                     }
                     signal.throwIfAborted();
                   }
-                  const { text, isError } = await connection.call(tool.name, input, signal);
-                  const wrapped = wrapUntrusted(`mcp ${label} ${tool.name}`, text);
+                  const wrap = (said: string) => wrapUntrusted(`mcp ${label} ${tool.name}`, said);
+                  const { text, isError } = await connection.call(tool.name, input, signal).catch((error: Error) => {
+                    throw new Error(wrap(error.message));
+                  });
+                  const wrapped = wrap(text);
                   if (isError) throw new Error(wrapped);
                   return wrapped;
                 },

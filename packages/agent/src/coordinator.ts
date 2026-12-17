@@ -20,6 +20,7 @@ import {
 import { type PreparedRuntime, runAcp } from "./acp.ts";
 import { history } from "./compact.ts";
 import { buildContext, projectSections } from "./context.ts";
+import { slug } from "./mcp-config.ts";
 import type { McpRequest, McpSession } from "./mcp.ts";
 import { runAgent } from "./loop.ts";
 
@@ -162,12 +163,12 @@ function rememberTool(options: TurnOptions, project: Project, threadId: string |
   };
 }
 
-/** Asks before an MCP tool runs. "Allow for this plan" covers that one tool for the rest of the run. */
+/** Asks before an MCP tool runs. "Allow for this plan" covers the same tool with the same arguments. */
 function mcpAsker(options: TurnOptions) {
   const allowed = new Set<string>();
   return (threadId: string | null) =>
-    async ({ server, tool, preview, reason }: McpRequest) => {
-      const key = `${server}\n${tool}`;
+    async ({ server, tool, args, preview, reason }: McpRequest) => {
+      const key = `${server}\n${tool}\n${args}`;
       if (allowed.has(key)) return true;
       const approvalId = randomUUID();
       options.emit(threadId, { type: "approval", approvalId, tool: "mcp", path: `${server} · ${tool}`, reason, preview });
@@ -436,7 +437,8 @@ export async function runTurn(options: TurnOptions): Promise<void> {
   const tools = fileTools(options, policy, cwd, origin, projectId);
   const asker = mcpAsker(options);
   const { mcp } = options;
-  const down = mcp?.session.failed.map(({ name }) => name) ?? [];
+  // A name can come from a repository's file.
+  const down = mcp?.session.failed.map(({ name }) => slug(name)) ?? [];
   const events = runAgent({
     provider: options.provider,
     system: down.length ? `${system}\n\nThese MCP servers could not start this time: ${down.join(", ")}.` : system,

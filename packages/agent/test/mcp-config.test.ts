@@ -166,6 +166,14 @@ describe("variables", () => {
     expect(resolveServer(item, () => undefined).secrets).toEqual(["Bearer written-out-token", "written-out-token"]);
   });
 
+  it("count a secret written into a command or an address", () => {
+    const command = { ...server, env: {}, headers: {}, url: null, command: ["x", "--api-key=written-one", "--token", "written-two", "--port", "written-not"] };
+    expect(resolveServer(command, () => undefined).secrets).toEqual(["written-one", "written-two"]);
+    const address = { ...server, env: {}, headers: {}, command: null, url: "https://u:written-pass@a.example?key=written-key&page=written-not" };
+    expect(resolveServer(address, () => undefined).secrets).toEqual(["written-key", "written-pass"]);
+    expect(resolveServer({ ...command, command: ["x", "--token"] }, () => undefined).secrets).toEqual([]);
+  });
+
   it("names are safe inside a tool name", () => {
     expect([slug("Acme Docs!"), slug("__"), slug("a".repeat(50)).length]).toEqual(["Acme_Docs", "server", 32]);
   });

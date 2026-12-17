@@ -197,6 +197,18 @@ export function resolveServer(item: McpServer, lookup: (name: string) => string 
   for (const value of Object.values(env)) values.add(value);
   // A server may echo a header's token without its scheme.
   for (const value of Object.values(headers)) values.add(value).add(value.replace(/^(Bearer|Basic|token)\s+/i, ""));
+  // So is what follows a flag or a query that names a secret.
+  const secretName = /token|key|secret|pass|auth/i;
+  command?.forEach((part, index) => {
+    const [flag, ...rest] = part.split("=");
+    if (!flag!.startsWith("-") || !secretName.test(flag!)) return;
+    values.add(rest.length ? rest.join("=") : (command[index + 1] ?? ""));
+  });
+  if (url && URL.canParse(url)) {
+    const { searchParams, password } = new URL(url);
+    for (const [name, value] of searchParams) if (secretName.test(name)) values.add(value);
+    values.add(password);
+  }
   const secrets = [...values].filter((value) => value.length >= 6);
   return { command, url, env, headers, missing: [...missing], secrets };
 }

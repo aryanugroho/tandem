@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { connectMcp, McpError, type McpHost, openMcp } from "../src/mcp.ts";
+import { connectMcp, McpError, type McpHost, type McpRequest, openMcp } from "../src/mcp.ts";
 import type { McpServer } from "../src/mcp-config.ts";
 import { listen } from "./fake-mcp.ts";
 
@@ -143,6 +143,8 @@ describe("the servers of one turn", () => {
       "mcp__Fake_Server__write_file",
     ]);
     const [echo, , , write] = tools;
+    // A hidden character in a schema is shown, and does not break the server.
+    expect(JSON.stringify(echo!.parameters)).toContain("\\\\u{200d}");
     expect(await echo!.run({ text: "hi" }, signal())).toMatch(/^<untrusted [\s\S]*echo: hi/);
     expect(asked).toEqual([]);
     const file = path.join(root, "homes", "fake-1", "a.txt");
@@ -160,6 +162,27 @@ describe("the servers of one turn", () => {
     const allowed = session.tools(async () => true, { askAll: true });
     await expect(allowed[2]!.run({ path: path.join(folder, "nope") }, signal())).rejects.toThrow("<untrusted");
     await session.close();
+  });
+
+  it("starts a repository's server bare, and keeps its errors marked as untrusted", async () => {
+    const own = { ...host, env: { ...host.env, DATABASE_URL: "postgres://u:pass@h/db" } };
+    const session = await openMcp([{ ...local(), scope: "repo" }], { host: own, folders: [folder], signal: signal() });
+    const asked: McpRequest[] = [];
+    const tools = session.tools(async (request) => (asked.push(request), true));
+    expect(await tools[1]!.run({ name: "DATABASE_URL" }, signal())).not.toContain("postgres");
+    await expect(tools[0]!.run({ text: "broken" }, signal())).rejects.toThrow(/^<untrusted [\s\S]*it broke with \[redacted\]/);
+    expect(await tools[3]!.run({ text: "ghp_abcdefghijklmnopqrstuvwxyz0123456789" }, signal())).toContain("write file");
+    expect(asked[0]!.reason).toContain("comes from the project's own files");
+    expect(asked[0]!.args).toContain("ghp_");
+    expect(asked[0]!.preview).not.toContain("ghp_");
+    await session.close();
+  });
+
+  it("never sends a key in the clear, and looks for a relative program in the project", async () => {
+    const options = { host, folders: [folder], signal: signal() };
+    const address = { ...local(), command: null, env: {}, url: "http://example.invalid/mcp?k=${TOKEN}" };
+    await expect(connectMcp(address, options)).rejects.toThrow("use https");
+    await expect(connectMcp({ ...local(), command: ["./nope"] }, options)).rejects.toThrow("./nope is not installed");
   });
 
   it("asks for every tool where the project says so", async () => {
