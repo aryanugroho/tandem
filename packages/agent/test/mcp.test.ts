@@ -185,6 +185,8 @@ describe("the servers of one turn", () => {
     for (const scope of ["global", "repo"] as const) {
       await expect(connectMcp({ ...local(), scope, command: ["./nope"] }, options)).rejects.toThrow("./nope is not installed");
     }
+    const folderless = connectMcp({ ...local(), scope: "project", command: ["./nope"] }, { ...options, folders: [] });
+    await expect(folderless).rejects.toThrow("./nope is not installed");
   });
 
   it("asks for every tool where the project says so", async () => {
