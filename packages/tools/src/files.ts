@@ -6,17 +6,17 @@ import { decide, isDenied, type Policy, type Role } from "./policy.ts";
 import { redact } from "./redact.ts";
 import { wrapUntrusted } from "./untrusted.ts";
 
-const maxFileBytes = 1024 * 1024;
+export const maxFileBytes = 1024 * 1024;
 const maxResults = 200;
 const skippedDirectories = new Set([".git", "node_modules", ".worktrees", "target", "dist"]);
 
-function stringInput(input: unknown, key: string): string {
+export function stringInput(input: unknown, key: string): string {
   const value = (input as Record<string, unknown> | null)?.[key];
   if (typeof value !== "string" || value === "") throw new Error(`"${key}" must be a non-empty string`);
   return value;
 }
 
-function readText(file: string): string {
+export function readText(file: string): string {
   // The policy resolved every link, so a link here appeared after the check.
   const handle = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW);
   try {
@@ -39,7 +39,7 @@ function* walk(directory: string, policy: Policy): Generator<string> {
   }
 }
 
-const object = (properties: Record<string, string>) => ({
+export const object = (properties: Record<string, string>) => ({
   type: "object",
   properties: Object.fromEntries(Object.entries(properties).map(([k, d]) => [k, { type: "string", description: d }])),
   required: Object.keys(properties),

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import type { AgentEvent, ModelProvider, PlanTask, Tool } from "@tandem/core";
+import type { AgentEvent, Answer, ModelProvider, PlanTask, Tool } from "@tandem/core";
 import type { Store } from "@tandem/store";
-import { type Folder, type Policy, readTools, wrapUntrusted } from "@tandem/tools";
+import { type Folder, type Policy, readTools, type Role, wrapUntrusted, writeTools } from "@tandem/tools";
 import { buildContext } from "./context.ts";
 import { runAgent } from "./loop.ts";
 
@@ -17,16 +17,16 @@ export type TurnOptions = {
   sessionId: string;
   text: string;
   signal: AbortSignal;
-  /** Resolves false when the user rejects; nothing starts then. */
-  approvePlan(planId: string, tasks: PlanTask[]): Promise<boolean>;
+  /** Waits for the user's answer to a plan or an action. `deny` is also the answer after a cancel. */
+  approve(id: string): Promise<Answer>;
   emit(threadId: string | null, event: AgentEvent): void;
 };
 
 function planTasks(input: unknown): PlanTask[] {
   const tasks = (input as { tasks?: unknown } | null)?.tasks;
   const valid = (task: unknown) => {
-    const { title, brief } = (task ?? {}) as Partial<PlanTask>;
-    return typeof title === "string" && typeof brief === "string" && title !== "" && brief !== "";
+    const { title, brief, edits = false } = (task ?? {}) as Partial<PlanTask>;
+    return typeof title === "string" && typeof brief === "string" && title !== "" && brief !== "" && typeof edits === "boolean";
   };
   if (!Array.isArray(tasks) || tasks.length < 1 || tasks.length > maxTasksPerPlan || !tasks.every(valid)) {
     throw new Error(`"tasks" must be 1 to ${maxTasksPerPlan} items, each with a title and a brief`);
@@ -34,7 +34,33 @@ function planTasks(input: unknown): PlanTask[] {
   return tasks as PlanTask[];
 }
 
-function threadTool(options: TurnOptions, policy: Policy, cwd: string, origin: number): Tool {
+/** The file tools of one agent. `checkpoint` is the user message that all its changes belong to. */
+type FileTools = (role: Role, threadId: string | null) => Tool[];
+
+function fileTools(options: TurnOptions, policy: Policy, cwd: string, checkpoint: number): FileTools {
+  // Files the user allowed for the rest of this run.
+  const allowed = new Set<string>();
+  return (role, threadId) => [
+    ...readTools(role, policy, cwd),
+    ...writeTools(role, policy, cwd, {
+      async approve(request) {
+        if (allowed.has(request.path)) return true;
+        const approvalId = randomUUID();
+        options.emit(threadId, { type: "approval", approvalId, ...request });
+        const answer = await options.approve(approvalId);
+        options.emit(threadId, { type: "approval-answer", approvalId, answer });
+        if (answer === "turn") allowed.add(request.path);
+        return answer !== "deny";
+      },
+      record(change) {
+        options.store.addChange(options.sessionId, checkpoint, change);
+        options.emit(threadId, { type: "changed", checkpoint, path: change.path });
+      },
+    }),
+  ];
+}
+
+function threadTool(options: TurnOptions, policy: Policy, tools: FileTools, origin: number): Tool {
   const { store, provider, sessionId } = options;
 
   async function runThread(task: PlanTask, signal: AbortSignal): Promise<string> {
@@ -44,10 +70,12 @@ function threadTool(options: TurnOptions, policy: Policy, cwd: string, origin: n
     options.emit(thread.id, { type: "thread-start", ...task });
     const events = runAgent({
       provider,
-      system: "You are a read-only research thread. Do the brief and report what you found, with file references.",
+      system: task.edits
+        ? "You are a thread that may change files. Do the brief, change no more than it asks, and report what you changed."
+        : "You are a read-only research thread. Do the brief and report what you found, with file references.",
       messages: [{ role: "user", text: task.brief }],
       // Threads get no thread tool, so they cannot delegate further.
-      tools: readTools("researcher", policy, cwd),
+      tools: task.edits ? tools("executor", thread.id) : readTools("researcher", policy, policy.folders[0]!.path),
       signal,
     });
     for await (const event of events) {
@@ -63,7 +91,7 @@ function threadTool(options: TurnOptions, policy: Policy, cwd: string, origin: n
 
   return {
     name: "start_threads",
-    description: "Run read-only research threads in parallel and get their reports.",
+    description: "Run threads and get their reports. Set edits on a thread that has to change files.",
     parameters: {
       type: "object",
       properties: {
@@ -73,7 +101,7 @@ function threadTool(options: TurnOptions, policy: Policy, cwd: string, origin: n
           maxItems: maxTasksPerPlan,
           items: {
             type: "object",
-            properties: { title: { type: "string" }, brief: { type: "string" } },
+            properties: { title: { type: "string" }, brief: { type: "string" }, edits: { type: "boolean" } },
             required: ["title", "brief"],
           },
         },
@@ -84,7 +112,7 @@ function threadTool(options: TurnOptions, policy: Policy, cwd: string, origin: n
       const tasks = planTasks(input);
       const planId = randomUUID();
       options.emit(null, { type: "plan", planId, tasks });
-      const approved = await options.approvePlan(planId, tasks);
+      const approved = (await options.approve(planId)) !== "deny";
       options.emit(null, { type: "plan-answer", planId, approved });
       if (!approved) return "The user rejected the plan. Nothing was started.";
       signal.throwIfAborted();
@@ -96,7 +124,9 @@ function threadTool(options: TurnOptions, policy: Policy, cwd: string, origin: n
           reports[index] = await runThread(tasks[index]!, signal);
         }
       };
-      await Promise.all(Array.from({ length: maxConcurrentThreads }, worker));
+      // shortcut: threads that edit run one at a time so they cannot clash; worktrees will let them run together.
+      const workers = tasks.some((task) => task.edits) ? 1 : maxConcurrentThreads;
+      await Promise.all(Array.from({ length: workers }, worker));
       return reports.join("\n\n");
     },
   };
@@ -124,11 +154,12 @@ export async function runTurn(options: TurnOptions): Promise<void> {
   emit(null, { type: "user", text: options.text });
   const { system, files } = buildContext(policy);
   emit(null, { type: "context", files });
+  const tools = fileTools(options, policy, cwd, origin);
   const events = runAgent({
     provider: options.provider,
     system,
     messages,
-    tools: [...readTools("coordinator", policy, cwd), threadTool(options, policy, cwd, origin)],
+    tools: [...tools("coordinator", null), threadTool(options, policy, tools, origin)],
     signal: options.signal,
   });
   for await (const event of events) {

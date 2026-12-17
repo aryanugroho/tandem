@@ -30,6 +30,11 @@ const kind = (action: Action, role: Role = "executor") => decide(role, action, p
 const command = (argv: string[], cwd = at("project")) => kind({ type: "command", argv, cwd });
 
 describe("files", () => {
+  it("asks before changing a file that tells agents how to behave", () => {
+    for (const name of ["AGENTS.md", "pkg/claude.md", "GEMINI.md"]) {
+      expect(kind({ type: "write", path: at("project", name) })).toBe("ask");
+    }
+  });
   it("reads inside listed folders only", () => {
     expect(kind({ type: "read", path: at("project", "a.ts") })).toBe("allow");
     expect(kind({ type: "read", path: at("outside", "a.ts") })).toBe("deny");

@@ -13,6 +13,7 @@ export type Terminal = {
 export const usage = `tandem projects
 tandem project add <name> <folder>...
 tandem chat <project|-> <message>
+tandem undo <checkpoint>
 tandem key set <${providerNames.join("|")}>
 `;
 
@@ -56,12 +57,20 @@ export async function runCli(argv: string[], terminal: Terminal, dataDirectory: 
 
   const addProject = command === "project" && first === "add" && rest.length >= 2;
   const chat = command === "chat" && first !== undefined && rest.length > 0;
-  if (command !== "projects" && !addProject && !chat) {
+  const undo = command === "undo" && first !== undefined;
+  if (command !== "projects" && !addProject && !chat && !undo) {
     terminal.write(usage);
     return;
   }
 
   const call = client(dataDirectory);
+  if (undo) {
+    const { restored } = (await (await call(`/checkpoints/${encodeURIComponent(first)}/undo`, {})).json()) as {
+      restored: string[];
+    };
+    terminal.write(`restored ${restored.join(", ")}\n`);
+    return;
+  }
   if (addProject) {
     const [name, ...folders] = rest;
     // Adding a folder by hand is the act of trusting it.
@@ -82,6 +91,7 @@ export async function runCli(argv: string[], terminal: Terminal, dataDirectory: 
   if (first !== "-" && !project) throw new Error(`no project called ${first}`);
   const session = (await (await call("/sessions", { projectId: project?.id ?? null })).json()) as { id: string };
   const response = await call(`/sessions/${session.id}/messages`, { text: rest.join(" ") });
+  let checkpoint: number | undefined;
   for await (const line of lines(response.body!)) {
     const { threadId, event } = JSON.parse(line) as { threadId: string | null; event: AgentEvent };
     if (event.type === "plan") {
@@ -91,6 +101,12 @@ export async function runCli(argv: string[], terminal: Terminal, dataDirectory: 
       continue;
     }
     const who = threadId ? `[${threadId.slice(0, 4)}] ` : "";
+    if (event.type === "approval") {
+      terminal.write(`\n${who}${event.path}: ${event.reason}\n${event.preview}\n`);
+      const approved = await terminal.confirm(`Allow ${event.tool}?`);
+      await call(`/approvals/${event.approvalId}`, { approved });
+    }
+    if (event.type === "changed") checkpoint = event.checkpoint;
     if (event.type === "context" && event.files.length) terminal.write(`instructions: ${event.files.join(", ")}\n`);
     if (event.type === "text" && !threadId) terminal.write(event.text);
     if (event.type === "tool-end") {
@@ -102,4 +118,5 @@ export async function runCli(argv: string[], terminal: Terminal, dataDirectory: 
     if (event.type === "cancelled") terminal.write(`\n${who}cancelled\n`);
   }
   terminal.write("\n");
+  if (checkpoint !== undefined) terminal.write(`files changed. To undo: tandem undo ${checkpoint}\n`);
 }

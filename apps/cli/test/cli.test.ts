@@ -92,6 +92,14 @@ describe("tandem", () => {
     expect(text).toMatch(/< read_file ok \d+ ms/);
     expect(text).toMatch(/< read_file failed \d+ ms/);
   });
+  it("asks on the terminal before a risky write, and undoes it", async () => {
+    turns.push(toolCall("write_file", { path: "CLAUDE.md", content: "rules" }), say("ok"));
+    const io = await cli(["chat", "app", "write it"]);
+    expect(io.text()).toContain("this file tells agents how to behave\nrules");
+    const checkpoint = /tandem undo (\d+)/.exec(io.text())![1]!;
+    expect((await cli(["undo", checkpoint])).text()).toBe(`restored ${path.join(project, "CLAUDE.md")}\n`);
+    await expect(cli(["undo", checkpoint])).rejects.toThrow("nothing to undo");
+  });
   it("shows failures and cancellation", async () => {
     turns.push("fail");
     expect((await cli(["chat", "-", "hi"])).text()).toContain("failed: rate limited");

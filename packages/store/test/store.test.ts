@@ -20,6 +20,19 @@ describe("ensureStorage", () => {
 });
 
 describe("store", () => {
+  it("keeps checkpoints until they are undone", () => {
+    const store = openStore(":memory:");
+    const session = store.createSession(null);
+    store.addChange(session.id, 7, { path: "/a", before: null, after: "h1" });
+    store.addChange(session.id, 7, { path: "/b", before: "old", after: "h2" });
+    expect(store.checkpoint(7)).toEqual([
+      { sessionId: session.id, path: "/a", before: null, after: "h1" },
+      { sessionId: session.id, path: "/b", before: "old", after: "h2" },
+    ]);
+    store.markUndone(7);
+    expect(store.checkpoint(7)).toEqual([]);
+    store.close();
+  });
   it("keeps projects, sessions, messages, threads and events across restarts", () => {
     const file = path.join(root, "state.db");
     let store = openStore(file);

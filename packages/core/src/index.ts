@@ -23,13 +23,23 @@ export interface ModelProvider {
 
 export type Tool = ToolSpec & { run(input: unknown, signal: AbortSignal): Promise<string> };
 
-export type PlanTask = { title: string; brief: string };
+/** `edits` lets the thread change files. */
+export type PlanTask = { title: string; brief: string; edits?: boolean };
+
+/** `turn` also allows later changes to the same file until the run ends. */
+export type Answer = "once" | "turn" | "deny";
 
 export type AgentEvent =
   | { type: "user"; text: string }
   | { type: "context"; files: string[] }
   | { type: "plan"; planId: string; tasks: PlanTask[] }
   | { type: "plan-answer"; planId: string; approved: boolean }
+  /** An action the policy will not take on its own; the run waits for the user. */
+  | { type: "approval"; approvalId: string; tool: string; path: string; reason: string; preview: string }
+  | { type: "approval-answer"; approvalId: string; answer: Answer }
+  /** A file was changed. The checkpoint id undoes everything one user message changed. */
+  | { type: "changed"; checkpoint: number; path: string }
+  | { type: "undone"; checkpoint: number; restored: string[] }
   | { type: "thread-start"; title: string; brief: string }
   | { type: "thread-end"; status: "completed" | "failed" | "cancelled" }
   | { type: "text"; text: string }

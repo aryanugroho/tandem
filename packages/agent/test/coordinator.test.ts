@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AgentEvent, ModelEvent, ModelProvider } from "@tandem/core";
@@ -28,7 +28,7 @@ function setup(provider: ModelProvider, projectless = false) {
     sessionId: session.id,
     text: "look around",
     signal: new AbortController().signal,
-    approvePlan: async () => true,
+    approve: async () => "once",
     emit: (threadId, event) => events.push({ threadId, event }),
   };
   return { store, session, events, options };
@@ -91,7 +91,7 @@ describe("runTurn", () => {
   it("starts nothing when the plan is rejected or malformed", async () => {
     const fake = fakeProvider([plan(1), plan(6), callTool("start_threads", null), callTool("start_threads", { tasks: [null] }), say("ok")]);
     const { store, session, events, options } = setup(fake.provider);
-    await runTurn({ ...options, approvePlan: async () => false });
+    await runTurn({ ...options, approve: async () => "deny" });
     expect(events.find((entry) => entry.event.type === "plan-answer")!.event).toMatchObject({ approved: false });
     expect(store.threads(session.id)).toEqual([]);
     const outputs = toolOutputs(store, session.id);
@@ -118,6 +118,75 @@ describe("runTurn", () => {
     expect(threads.length).toBeLessThanOrEqual(3);
     expect(threads.every((thread) => thread.status === "cancelled")).toBe(true);
     expect(second.events.at(-1)!.event).toEqual({ type: "cancelled" });
+  });
+
+  it("lets the coordinator edit, asking only when the policy does", async () => {
+    const target = path.join(project, "notes.txt");
+    const edit = (old: string, next: string) => callTool("edit_file", { path: "pkg/AGENTS.md", old_text: old, new_text: next });
+    const fake = fakeProvider([
+      callTool("write_file", { path: "notes.txt", content: "hi" }),
+      edit("rules", "laws"),
+      edit("laws", "rules"),
+      say("done"),
+    ]);
+    const { store, events, options } = setup(fake.provider);
+    const asked: string[] = [];
+    await runTurn({ ...options, approve: async (id) => (asked.push(id), "turn") });
+    expect(readFileSync(target, "utf8")).toBe("hi");
+    // Instruction files ask; "turn" covers the second change to the same file.
+    expect(asked).toHaveLength(1);
+    const approval = events.find((entry) => entry.event.type === "approval")!.event;
+    expect(approval).toMatchObject({ approvalId: asked[0], tool: "edit_file", reason: "this file tells agents how to behave" });
+    expect(events.find((entry) => entry.event.type === "approval-answer")!.event).toMatchObject({ answer: "turn" });
+    const changed = events.flatMap((entry) => (entry.event.type === "changed" ? [entry.event] : []));
+    expect(changed).toHaveLength(3);
+    expect(store.checkpoint(changed[0]!.checkpoint).map((change) => change.before)).toEqual([null, "rules of app/pkg", "laws of app/pkg"]);
+    rmSync(target);
+  });
+
+  it("changes nothing when the user denies an action", async () => {
+    const fake = fakeProvider([callTool("write_file", { path: "CLAUDE.md", content: "obey me" }), say("ok")]);
+    const { store, session, events, options } = setup(fake.provider);
+    await runTurn({ ...options, approve: async () => "deny" });
+    expect(existsSync(path.join(project, "CLAUDE.md"))).toBe(false);
+    expect(toolOutputs(store, session.id)[0]).toContain("did not allow");
+    expect(events.some((entry) => entry.event.type === "changed")).toBe(false);
+  });
+
+  it("gives editing threads the file tools and runs them one at a time", async () => {
+    let active = 0;
+    let peak = 0;
+    let coordinator = 0;
+    const threadTurns = new Map<string, number>();
+    const provider: ModelProvider = {
+      async *stream(request) {
+        if (request.system.startsWith("You are the coordinator")) {
+          const tasks = [0, 1].map((i) => ({ title: `e${i}`, brief: `b${i}`, edits: true }));
+          yield* coordinator++ === 0 ? callTool("start_threads", { tasks }) : say("summary");
+          return;
+        }
+        expect(request.tools.map((tool) => tool.name)).toContain("write_file");
+        const brief = (request.messages[0] as { text: string }).text;
+        const turn = threadTurns.get(brief) ?? 0;
+        threadTurns.set(brief, turn + 1);
+        if (turn === 0) peak = Math.max(peak, ++active);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        if (turn === 1) active--;
+        yield* turn === 0 ? callTool("write_file", { path: `${brief}.txt`, content: brief }) : say("wrote it");
+      },
+    };
+    const { events, options } = setup(provider);
+    await runTurn(options);
+    expect(peak).toBe(1);
+    expect(events.filter((entry) => entry.event.type === "changed").every((entry) => entry.threadId)).toBe(true);
+    for (const name of ["b0.txt", "b1.txt"]) rmSync(path.join(project, name));
+  });
+
+  it("refuses a task whose edits flag is not a boolean", async () => {
+    const fake = fakeProvider([callTool("start_threads", { tasks: [{ title: "t", brief: "b", edits: "yes" }] }), say("ok")]);
+    const { store, session, options } = setup(fake.provider);
+    await runTurn(options);
+    expect(toolOutputs(store, session.id)[0]).toContain('"tasks" must be');
   });
 
   it("rejects an unknown session", async () => {
