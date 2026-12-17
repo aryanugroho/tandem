@@ -1,5 +1,5 @@
 import { type AgentSettings, defaultGuard, defaultPermissions, heldBack, type PermissionSettings, type Quota, type QuotaReading, type ProviderCheck, type ProviderInfo, type Spend } from "@tandem/core";
-import type { AgentEvent, CheckpointFile, Home, SearchResults } from "@tandem/core";
+import type { AgentEvent, CheckpointFile, Home, Message, SearchResults } from "@tandem/core";
 import type { Memory, Rule, StoredEvent } from "@tandem/store";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -51,7 +51,7 @@ function fakeClient(overrides: Partial<Client> = {}) {
     addProject: vi.fn(async (name: string, path: string) => ({ id: "p2", name, folders: [{ path, access: "rw" as const, trusted: true }] })),
     projects: vi.fn(async () => [project]),
     sessions: vi.fn(async () => [...sessions]),
-    session: vi.fn(async () => ({ running: state.running })),
+    session: vi.fn(async (): Promise<{ running: boolean; messages: Message[] }> => ({ running: state.running, messages: [] })),
     events: vi.fn(async () => [...log]),
     createSession: vi.fn(async (projectId: string | null) => ({ id: "s1", projectId })),
     cancel: vi.fn(async () => ({})),
@@ -2053,5 +2053,86 @@ describe("home", () => {
 describe("greeting", () => {
   it("follows the time of day", () => {
     expect([8, 13, 20].map(greeting)).toEqual(["morning", "afternoon", "evening"]);
+  });
+});
+
+describe("minimized sidebar", () => {
+  const needs = [{ id: "a1", sessionId: "s1", projectId: "p1", threadId: null, title: "Coordinator wants to write a", reason: "", command: "", at: 0 }];
+  const start = async () => {
+    const me = userEvent.setup();
+    const fake = fakeClient();
+    fake.client.home.mockImplementation(async () => ({ name: "", needs, running: [], chats: [], threads: [] }));
+    fake.client.sessions.mockImplementation(async () => [
+      { id: "s1", projectId: "p1", title: "In a project" },
+      { id: "s2", projectId: null, title: "Explain the ACP spec" },
+    ]);
+    render(<App start="home" client={fake.client} pickFolder={noFolder} />);
+    await screen.findByRole("button", { name: "Home, 1 waiting" });
+    const nav = () => within(screen.getByRole("navigation", { name: "Conversations" }));
+    return { me, fake, nav };
+  };
+
+  it("keeps every way in, stays minimized and expands again", async () => {
+    localStorage.clear();
+    const { me, nav } = await start();
+    await me.click(nav().getByRole("button", { name: "Minimize sidebar" }));
+    expect(localStorage.getItem("tandem.miniSidebar")).toBe("1");
+    await me.click(nav().getByRole("button", { name: "tandem" }));
+    screen.getByRole("heading", { name: "New chat", level: 1 });
+    expect(nav().getByRole("button", { name: "tandem" }).getAttribute("aria-current")).toBe("page");
+    await me.click(nav().getByRole("button", { name: "New chat" }));
+    await me.click(nav().getByRole("button", { name: "Add project folder" }));
+    await me.click(nav().getByRole("button", { name: "Search" }));
+    screen.getByRole("dialog", { name: "Search" });
+    await me.keyboard("{Escape}");
+    await me.click(nav().getByRole("button", { name: "Home, 1 waiting" }));
+    screen.getByRole("heading", { name: "Home", level: 1 });
+    await me.click(nav().getByRole("button", { name: "Settings" }));
+    screen.getByRole("heading", { name: "Settings", level: 1 });
+    await me.click(screen.getByRole("button", { name: /^Back/ }));
+    await me.click(nav().getByRole("button", { name: "Expand sidebar" }));
+    expect(localStorage.getItem("tandem.miniSidebar")).toBe("");
+    nav().getByRole("button", { name: "Minimize sidebar" });
+    localStorage.clear();
+  });
+
+  it("says what a chat is about when its icon is pointed at", async () => {
+    localStorage.setItem("tandem.miniSidebar", "1");
+    const { me, fake, nav } = await start();
+    const said = [
+      { role: "user" as const, text: "Which one?" },
+      { role: "assistant" as const, text: "Bun for the daemon.", toolCalls: [] },
+      { role: "tool" as const, callId: "1", name: "read_file", output: "x", isError: false },
+    ];
+    const usual = await fake.client.session("s2");
+    fake.client.session.mockImplementation(async () => ({ ...usual, messages: said }));
+    const icon = () => nav().getByRole("button", { name: "Explain the ACP spec" });
+    await me.hover(icon());
+    const card = await screen.findByRole("tooltip");
+    await waitFor(() => expect(card.textContent).toContain("Bun for the daemon.2 messages"));
+    await me.unhover(icon());
+    expect(screen.queryByRole("tooltip")).toBeNull();
+
+    fake.client.session.mockImplementation(async () => ({ ...usual, messages: said.slice(0, 1) }));
+    act(() => icon().focus());
+    await waitFor(() => expect(screen.getByRole("tooltip").textContent).toBe("Explain the ACP spec1 message"));
+    act(() => icon().blur());
+
+    // A card that cannot be filled still names the chat, and a late answer brings none back.
+    fake.client.session.mockRejectedValueOnce(new Error("gone"));
+    await me.hover(icon());
+    expect(screen.getByRole("tooltip").textContent).toBe("Explain the ACP spec");
+    await me.unhover(icon());
+    let answer!: (value: typeof usual) => void;
+    fake.client.session.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    await me.hover(icon());
+    await me.unhover(icon());
+    await act(async () => answer(usual));
+    expect(screen.queryByRole("tooltip")).toBeNull();
+
+    await me.click(icon());
+    await waitFor(() => expect(fake.client.events).toHaveBeenCalledWith("s2"));
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    localStorage.clear();
   });
 });

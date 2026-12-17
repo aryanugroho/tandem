@@ -19,6 +19,7 @@ import { filled, open, openWindows, resetText, usedText } from "./windows.ts";
 export const pollMilliseconds = 1000;
 
 const leftKey = "tandem.leftAt";
+const miniKey = "tandem.miniSidebar";
 
 /** The fullest plan window that is still running, for Home's summary line. */
 function windowLine(windows: QuotaReading[]): string {
@@ -53,6 +54,7 @@ export function App({ client, pickFolder, start }: { client: Client; pickFolder:
   const [reviewing, setReviewing] = useState<number | null>(null);
   const [settings, setSettings] = useState<SettingsPage | null>(null);
   const [searching, setSearching] = useState(false);
+  const [mini, setMini] = useState(() => localStorage.getItem(miniKey) === "1");
   const [atHome, setAtHome] = useState(start === "home");
   const [home, setHome] = useState<Home>();
   // When this window was last left: Home says what happened since.
@@ -310,7 +312,16 @@ export function App({ client, pickFolder, start }: { client: Client; pickFolder:
           onAddProject={() => void addProject().catch(fail)}
           onSearch={() => setSearching(true)}
           atHome={atHome && !settings}
-          needs={home?.needs.length ?? 0}
+          waiting={home?.needs.map((need) => need.projectId) ?? []}
+          mini={mini}
+          onMini={(next) => {
+            localStorage.setItem(miniKey, next ? "1" : "");
+            setMini(next);
+          }}
+          onPreview={async (id) => {
+            const said = (await client.session(id)).messages.flatMap((message) => (message.role === "tool" ? [] : [message]));
+            return { text: said.findLast((message) => message.role === "assistant" && message.text)?.text.slice(0, 200) ?? "", count: said.length };
+          }}
           onHome={openHome}
           onNewChat={newChat}
           onOpen={(session) => openChat(session.id, session.projectId)}

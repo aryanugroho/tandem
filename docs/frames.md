@@ -37,7 +37,7 @@ Milestones here are a plan, not the PRD's contract.
 | WF59LK | Settings, Providers, API key states | M5 | partial | No last-worked time, rejected-at time or "Open billing" |
 | B3fUFh | Home | M6 | partial | Greeting with what happened since the window was left, Needs you (only a short plain command can be allowed from here), Recent chats, Timeline and Running now, with the all-caught-up state. Missing: companion (M8), Tandem Bot block and Jobs today (M9), media in Recent (M11), profile row in the sidebar (M8) |
 | eKpP69 | Global search | M6 | partial | ⌘K search over chats, threads, files and memory with filters, keyboard and "Start threads on". A file result is shown in Finder, not opened. Missing: artifacts (M7), "Switch model" ⌘M, agent mark on thread rows |
-| 36iAmp | Sidebar minimized | M6 | todo |  |
+| 36iAmp | Sidebar minimized | M6 | partial | Icon rail with Home, search, new chat, project tiles with waiting counts, plain chats with a hover card, expand, quota and settings; stays minimized. Missing: Tandem Bot (M9), profile (M8), model and date on the card |
 | RwSKJo | Small window, Chat | M6 | todo |  |
 | bGpqtB | Small window, Jump to | M6 | partial | The list itself (empty search) with ⌘1 to ⌘9. Missing: small window layout, ⌃Tab, ⌘[ ⌘] back and forward, agent mark on thread rows |
 | AHbBZU | Small window, Threads | M6 | todo |  |
