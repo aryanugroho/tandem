@@ -26,7 +26,7 @@ function checked(value: Record<string, unknown>): Saved | null {
   if (typeof limit !== "number" || !(limit >= 0 && limit <= maxDailyLimit)) return null;
   if (limitSpend !== undefined && typeof limitSpend !== "boolean") return null;
   const bonus = extra as Saved["extra"];
-  if (bonus !== undefined && !(typeof bonus.day === "string" && Number.isFinite(bonus.usd))) return null;
+  if (bonus !== undefined && !(typeof bonus?.day === "string" && Number.isFinite(bonus.usd))) return null;
   return { ...(result as typeof defaultPermissions), dailyLimitUsd: limit, ...(limitSpend === undefined ? {} : { limitSpend }), ...(bonus ? { extra: bonus } : {}) };
 }
 
@@ -37,8 +37,13 @@ export function createPermissions({ file, store, hasKey }: PermissionOptions) {
   const load = (): Saved => {
     if (!existsSync(file)) return defaults;
     // A broken file is an error: defaults could be more permissive than what was saved.
-    const saved = checked({ ...defaults, ...(JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>) });
-    if (!saved) throw new Error(`${file} holds a setting that is not allowed`);
+    let saved: Saved | null = null;
+    try {
+      saved = checked({ ...defaults, ...(JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>) });
+    } catch {
+      // Not JSON: the same error, so the file to fix is named.
+    }
+    if (!saved) throw new Error(`${file} holds a setting that is not allowed; fix or remove it`);
     return saved;
   };
   const write = (next: Saved) => {
@@ -56,11 +61,19 @@ export function createPermissions({ file, store, hasKey }: PermissionOptions) {
     const saved = load();
     return { limited: settings().limitSpend, limitUsd: saved.dailyLimitUsd + extraToday(saved), spentUsd: spentUsd() };
   };
+  // Read at each use, so a choice made stricter reaches a turn already running.
+  const live = Object.defineProperties(
+    {},
+    Object.fromEntries(Object.keys(defaultPermissions).map((name) => [name, { get: () => load()[name as keyof Permissions] }])),
+  ) as Permissions;
   return {
     settings,
     spend,
     /** What a turn needs: read from the file alone, without asking the Keychain for keys. */
-    choices: (): Permissions => load(),
+    choices(): Permissions {
+      load(); // A broken file stops the turn before it starts.
+      return live;
+    },
     save(body: Record<string, unknown>): PermissionSettings | null {
       const { extra: _, ...change } = body;
       const next = checked({ ...load(), ...change });
@@ -68,10 +81,11 @@ export function createPermissions({ file, store, hasKey }: PermissionOptions) {
       write(next);
       return settings();
     },
-    /** One more dollar, for today only. */
+    /** Room for one more dollar, for today only: spend can already be past the limit. */
     allow(): Spend {
       const saved = load();
-      write({ ...saved, extra: { day: today(), usd: extraToday(saved) + 1 } });
+      const limit = Math.max(saved.dailyLimitUsd + extraToday(saved), spentUsd());
+      write({ ...saved, extra: { day: today(), usd: limit + 1 - saved.dailyLimitUsd } });
       return spend();
     },
     /** A model whose calls are priced stops once the day's limit is reached. */

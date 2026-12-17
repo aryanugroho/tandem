@@ -43,12 +43,10 @@ describe("permissions", () => {
 
   it("fails on a broken file rather than falling back to the defaults", () => {
     const { service, file } = setup();
-    for (const content of ['{"commands":"always"}', '{"extra":{"day":1,"usd":2}}']) {
+    for (const content of ['{"commands":"always"}', '{"extra":{"day":1,"usd":2}}', '{"extra":null}', "{"]) {
       writeFileSync(file, content);
       expect(() => service.choices()).toThrow("not allowed");
     }
-    writeFileSync(file, "{");
-    expect(() => service.choices()).toThrow();
   });
 
   it("holds priced calls at the limit, until a dollar is allowed for today", () => {
@@ -57,16 +55,24 @@ describe("permissions", () => {
     expect(() => call("anthropic:claude-test")).toThrow(heldBack);
     // Other prices are unknown, so nothing is counted or held there.
     call("openai-compatible:local");
-    expect(service.allow()).toEqual({ limited: true, limitUsd: 6, spentUsd: 5.01 });
+    // Room is a dollar past what was already spent, not past the old limit.
+    expect(service.allow()).toEqual({ limited: true, limitUsd: expect.closeTo(6.01), spentUsd: 5.01 });
     call("anthropic:claude-test");
-    spend(1);
+    spend(1.5);
     expect(() => call("anthropic:claude-test")).toThrow(heldBack);
-    expect(service.allow().limitUsd).toBe(7);
+    expect(service.allow().limitUsd).toBeCloseTo(7.51);
     service.save({ dailyLimitUsd: 1 });
-    expect(service.spend().limitUsd).toBe(3);
+    expect(service.spend().limitUsd).toBeCloseTo(3.51);
     service.save({ limitSpend: false });
     call("anthropic:claude-test");
     expect(stream).toHaveBeenCalledTimes(3);
+  });
+
+  it("applies a choice made stricter to a turn already running", () => {
+    const { service } = setup();
+    const running = service.choices();
+    service.save({ trustedWrites: "ask" });
+    expect(running.trustedWrites).toBe("ask");
   });
 
   it("forgets yesterday's allowance", () => {

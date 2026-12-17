@@ -276,12 +276,15 @@ describe("runTurn", () => {
   });
 
   it("says when it summarized a long conversation", async () => {
-    const fake = fakeProvider([say("one"), say("two"), say("the summary"), say("three")]);
+    const used = { type: "usage", inputTokens: 1, outputTokens: 1, cost: 0.5 } as const;
+    const fake = fakeProvider([say("one"), say("two"), [...say("the summary"), used], say("three")]);
     const { events, options } = setup(fake.provider);
     await runTurn(options);
     await runTurn(options);
     await runTurn({ ...options, compactAfter: 10 });
     expect(events.filter((entry) => entry.event.type === "compacted")).toHaveLength(1);
+    // The summary call costs money too.
+    expect(events.map((entry) => entry.event)).toContainEqual(used);
     expect(fake.requests.at(-1)!.messages[0]).toMatchObject({ text: expect.stringContaining("the summary") });
   });
 

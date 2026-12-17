@@ -429,6 +429,7 @@ export async function runTurn(options: TurnOptions): Promise<void> {
     provider: options.provider,
     sessionId,
     signal: options.signal,
+    onUsage: (event) => emit(null, event),
     ...(options.compactAfter === undefined ? {} : { limit: options.compactAfter }),
   });
   if (compacted) emit(null, { type: "compacted", ...compacted });
