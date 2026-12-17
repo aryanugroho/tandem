@@ -599,3 +599,39 @@ describe("thread worktrees", () => {
     expect(screen.getByText("Worktree removed.", { exact: false }).textContent).toBe("Worktree removed. ");
   });
 });
+
+describe("reading back", () => {
+  it("offers a way back to the newest message, and copies one", async () => {
+    const me = userEvent.setup();
+    const copy = vi.fn(async () => {});
+    vi.spyOn(navigator.clipboard, "writeText").mockImplementation(copy);
+    const fake = fakeClient();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.type(message(), "hi{Enter}");
+    const scroller = screen.getByRole("log").parentElement!;
+    Object.defineProperty(scroller, "scrollHeight", { value: 900, configurable: true });
+    Object.defineProperty(scroller, "clientHeight", { value: 300, configurable: true });
+    // Nothing has arrived yet.
+    scroller.scrollTop = 0;
+    fireEvent.scroll(scroller);
+    scroller.scrollTop = 600;
+    fireEvent.scroll(scroller);
+    fake.emit(user("hi"), say("hello"));
+    await me.click(screen.getAllByRole("button", { name: "Copy message" })[1]!);
+    expect(copy).toHaveBeenCalledWith("hello");
+
+    scroller.scrollTop = 0;
+    fireEvent.scroll(scroller);
+    const jump = () => screen.getByRole("button", { name: /Jump to latest/ });
+    expect(jump().textContent).toBe("Jump to latest");
+    fake.emit(user("more"));
+    fireEvent.scroll(scroller);
+    expect(jump().textContent).toBe("Jump to latest1 new");
+    await me.click(jump());
+    expect(scroller.scrollTop).toBe(900);
+    expect(screen.queryByRole("button", { name: /Jump to latest/ })).toBeNull();
+    scroller.scrollTop = 600;
+    fireEvent.scroll(scroller);
+    expect(screen.queryByRole("button", { name: /Jump to latest/ })).toBeNull();
+  });
+});

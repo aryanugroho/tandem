@@ -1,5 +1,5 @@
 import type { Project, SessionSummary, StoredEvent } from "@tandem/store";
-import { LoaderCircle, PanelRight } from "@wonderblok/icons/react";
+import { ArrowDown, LoaderCircle, PanelRight } from "@wonderblok/icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Client } from "./api.ts";
 import { ChangesPanel } from "./Changes.tsx";
@@ -55,6 +55,8 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
     setSettings(false);
     setSessionId(id);
     setEvents([]);
+    atEnd.current = true;
+    setReadUpTo(null);
     setRunning(false);
     setStreaming(false);
     setThreadId(null);
@@ -118,9 +120,20 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
   // New messages scroll into view, unless the user has scrolled up to read.
   const chat = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
+  /** The newest event the user had seen when they scrolled up to read, or null at the end. */
+  const [readUpTo, setReadUpTo] = useState<number | null>(null);
   useEffect(() => {
     if (atEnd.current && chat.current) chat.current.scrollTop = chat.current.scrollHeight;
   }, [events]);
+  const scrolled = (at: HTMLDivElement) => {
+    atEnd.current = at.scrollHeight - at.scrollTop - at.clientHeight < 80;
+    setReadUpTo((seen) => (atEnd.current ? null : (seen ?? events.at(-1)?.seq ?? 0)));
+  };
+  const jumpToLatest = () => {
+    atEnd.current = true;
+    chat.current!.scrollTop = chat.current!.scrollHeight;
+    setReadUpTo(null);
+  };
 
   const reread = useCallback(() => void catchUp(shown.current!).catch(fail), [catchUp, fail]);
 
@@ -128,6 +141,7 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
   const project = projects.find((candidate) => candidate.id === projectId);
   const threads = [...view.threads.values()];
   const review = view.items.flatMap((item) => (item.kind === "changes" && item.checkpoint === reviewing ? [item] : []))[0];
+  const unread = readUpTo === null ? 0 : view.items.filter((item) => item.seq > readUpTo).length;
   const composer = (
     <Composer
       model={model}
@@ -179,7 +193,7 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
           <>
             <div
               ref={chat}
-              onScroll={({ currentTarget: at }) => (atEnd.current = at.scrollHeight - at.scrollTop - at.clientHeight < 80)}
+              onScroll={({ currentTarget }) => scrolled(currentTarget)}
               className="flex-1 overflow-y-auto px-space-6 pt-space-2 pb-space-4"
             >
               <Transcript
@@ -207,7 +221,18 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
                 }}
               />
             </div>
-            <div className="flex flex-col items-start gap-space-2 px-space-6 pb-space-4">
+            <div className="relative flex flex-col items-start gap-space-2 px-space-6 pb-space-4">
+              {readUpTo !== null && (
+                <button
+                  type="button"
+                  onClick={jumpToLatest}
+                  className="absolute -top-[40px] left-1/2 flex h-[32px] -translate-x-1/2 items-center gap-space-2 rounded-radius-full border border-line bg-surface px-space-3 text-ui-strong shadow"
+                >
+                  <ArrowDown size={14} aria-hidden="true" />
+                  Jump to latest
+                  {unread > 0 && <span className="text-ui-meta font-normal text-ink-2">{unread} new</span>}
+                </button>
+              )}
               {alert}
               {running && (
                 <p role="status" className="flex h-[26px] items-center gap-space-2 rounded-radius-full bg-bg px-space-3 text-ui-small">

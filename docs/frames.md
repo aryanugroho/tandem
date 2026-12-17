@@ -15,8 +15,8 @@ Milestones here are a plan, not the PRD's contract.
 | bbBCYr | Undo, a file changed since | M2 | partial | Who changed it and which lines, the banner in the panel |
 | BUpqp6 | Undo done, redo | M2 | built |  |
 | pS5j4z | Where threads run | M2 | todo | Without Cloud sandbox |
-| 7EUauw | Message hover actions | M2 | todo |  |
-| 1q0hy6 | Scrolled up, jump to latest | M2 | todo |  |
+| 7EUauw | Message hover actions | M2 | partial | Reactions, edit, forward, the more menu |
+| 1q0hy6 | Scrolled up, jump to latest | M2 | partial | Day and time separators |
 | DMPnAm | Attachments become mentions | M2 | todo |  |
 | S2v7Se | Project memory | M3 | todo |  |
 | EymOCM | Project settings, Folders | M3 | todo |  |
@@ -76,4 +76,4 @@ The notice that older messages were summarized is a plain line until it has a de
 
 ## Screens the canvas does not have yet
 
-These need a design before they are built: context manifest tab, diff review, an undo control in the app (undo works from the CLI), how a plan marks a thread that edits, saved permission rules, compaction notice, restart recovery, relink a moved folder, ACP trust badge, add a custom ACP agent, API key states, spend limit held back, Shortcuts and Companion settings, new job editor, add MCP server form, empty states.
+Dark variants of the frames drawn for changes, rules, terminal and compaction, and of the later ones (context tab, restart recovery, moved folder, ACP, API keys, spend limit, jobs, MCP, empty states).
