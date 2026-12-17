@@ -10,6 +10,7 @@
 - **Every write is checkpointed** first, in Tandem's private data. Undo restores everything one message changed, or nothing if a file was changed again since.
 - **Writes** replace the file by rename, so a link at the target is never followed. Binary files, hard-linked files and files over 1 MB are not changed, and a file holding secrets is never rewritten whole.
 - **Commands run inside the macOS sandbox** (`sandbox-exec`). They can write only in writable project folders and a temporary folder of their own; not to git hooks or config, editor, agent or instruction files, or saved memory. They cannot read credential files, never-read files in the project, Tandem's data (so they cannot approve themselves) or the Keychain, cannot signal other processes or send Apple events, and reach only this machine unless you approve network for that command. Secret-looking environment variables are removed.
+- **Summaries of older messages** are redacted and given to the model as untrusted data, since they are made partly from files and tool output.
 - **Every command asks first**, showing each argument exactly; a command too long to show is refused.
 - **Tandem's own data directory** (database and launch token) is denied to every agent file tool.
 - **Provider keys** go only to the vendor's fixed API host; base URL environment variables are ignored. Errors are redacted.

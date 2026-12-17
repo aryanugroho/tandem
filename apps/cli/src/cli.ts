@@ -108,6 +108,7 @@ export async function runCli(argv: string[], terminal: Terminal, dataDirectory: 
     }
     if (event.type === "changed") checkpoint = event.checkpoint;
     if (event.type === "context" && event.files.length) terminal.write(`instructions: ${event.files.join(", ")}\n`);
+    if (event.type === "compacted") terminal.write("earlier messages were summarized to save context\n");
     if (event.type === "text" && !threadId) terminal.write(event.text);
     if (event.type === "tool-end") {
       terminal.write(`${who}< ${event.name} ${event.isError ? "failed" : "ok"} ${event.durationMs} ms\n`);

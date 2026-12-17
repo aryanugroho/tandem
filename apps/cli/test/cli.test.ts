@@ -100,6 +100,25 @@ describe("tandem", () => {
     expect((await cli(["undo", checkpoint])).text()).toBe(`restored ${path.join(project, "CLAUDE.md")}\n`);
     await expect(cli(["undo", checkpoint])).rejects.toThrow("nothing to undo");
   });
+  it("says when a long conversation was summarized", async () => {
+    // Each chat command starts its own conversation, so one is kept by answering every message in it.
+    const original = globalThis.fetch;
+    let session: string | undefined;
+    globalThis.fetch = async (input, init) => {
+      if (String(input).endsWith("/sessions") && init?.method === "POST" && session) return new Response(session, { status: 201 });
+      const response = await original(input, init);
+      if (String(input).endsWith("/sessions") && init?.method === "POST") session = await response.clone().text();
+      return response;
+    };
+    try {
+      turns.push(say("one"), say("two"), say("the summary"), say("three"));
+      await cli(["chat", "-", "x".repeat(500_000)]);
+      await cli(["chat", "-", "again"]);
+      expect((await cli(["chat", "-", "and again"])).text()).toContain("earlier messages were summarized");
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
   it("shows failures and cancellation", async () => {
     turns.push("fail");
     expect((await cli(["chat", "-", "hi"])).text()).toContain("failed: rate limited");
