@@ -1,0 +1,101 @@
+import path from "node:path";
+import { isNeverRead } from "./never-read.ts";
+import { canonicalPath, isInside } from "./paths.ts";
+
+export type Role = "coordinator" | "executor" | "researcher" | "analyst" | "reviewer";
+
+export type Folder = { path: string; access: "rw" | "ro"; trusted: boolean };
+
+/** A saved "allow this exact command" rule. */
+export type CommandRule = { argv: string[] };
+
+export type Policy = { folders: Folder[]; rules: CommandRule[]; allowedHosts: string[] };
+
+export type Action =
+  | { type: "read"; path: string }
+  | { type: "write"; path: string }
+  | { type: "delete"; path: string; checkpointed: boolean }
+  | { type: "command"; argv: string[]; cwd: string }
+  | { type: "network"; host: string };
+
+export type Decision =
+  | { kind: "allow"; path?: string }
+  | { kind: "ask"; reason: string; path?: string }
+  | { kind: "deny"; reason: string };
+
+const readOnlyRoles = new Set<Role>(["researcher", "analyst", "reviewer"]);
+
+// No saved rule covers these: they delete, escalate, move data off the machine or wrap another command.
+const alwaysAskPrograms = new Set([
+  "rm", "rmdir", "dd", "sudo", "su", "doas", "env", "xargs", "eval",
+  "sh", "bash", "zsh", "fish", "osascript", "security",
+  "curl", "wget", "ssh", "scp", "sftp", "rsync", "nc",
+]);
+
+// git subcommands that neither rewrite history nor push.
+const ruleSafeGit = new Set(["status", "diff", "log", "show", "rev-parse", "ls-files", "blame", "add", "commit"]);
+
+// Writing these can make git, an editor or an agent run a command later, so it is never silent.
+const executableConfig = new Set([".git", ".husky", ".vscode", ".claude", ".cursor", ".codex", ".gemini", ".agents", ".mcp.json"]);
+
+function folderFor(folders: Folder[], target: string): Folder | undefined {
+  // The deepest folder wins, so a read-only folder nested in a writable one stays read-only.
+  return folders
+    .map((folder) => ({ ...folder, path: canonicalPath(folder.path) }))
+    .filter((folder) => isInside(folder.path, target))
+    .sort((a, b) => b.path.length - a.path.length)[0];
+}
+
+function decideCommand(argv: string[], cwd: string, policy: Policy): Decision {
+  const [program, ...args] = argv;
+  if (!program) return { kind: "deny", reason: "empty command" };
+  const directory = canonicalPath(cwd);
+  if (!folderFor(policy.folders, directory)) {
+    return { kind: "deny", reason: "working directory is outside the project folders" };
+  }
+  const ask = (reason: string): Decision => ({ kind: "ask", reason, path: directory });
+  const name = path.basename(program);
+  if (alwaysAskPrograms.has(name)) return ask(`${name} always needs approval`);
+  if (name === "git" && (!ruleSafeGit.has(args[0] ?? "") || args.includes("--amend"))) return ask("this git command always needs approval");
+  if (args.some(isNeverRead)) return ask("the command names a file that is never read");
+  const saved = policy.rules.some(
+    (rule) => rule.argv.length === argv.length && rule.argv.every((part, index) => part === argv[index]),
+  );
+  return saved ? { kind: "allow", path: directory } : ask("running commands needs approval");
+}
+
+/**
+ * What one tool call may do. Commands are argument vectors and must be spawned without a shell.
+ * For file actions, do the I/O on the returned `path`.
+ */
+export function decide(role: Role, action: Action, policy: Policy): Decision {
+  if (readOnlyRoles.has(role) && action.type !== "read" && action.type !== "network") {
+    return { kind: "deny", reason: `${role} is read-only` };
+  }
+  if (action.type === "network") {
+    return policy.allowedHosts.includes(action.host.toLowerCase())
+      ? { kind: "allow" }
+      : { kind: "ask", reason: `${action.host} is not an allowed host` };
+  }
+  if (action.type === "command") return decideCommand(action.argv, action.cwd, policy);
+
+  const target = canonicalPath(action.path);
+  if (isNeverRead(target) || isNeverRead(action.path)) {
+    return { kind: "deny", reason: "this file is never read or changed" };
+  }
+  const folder = folderFor(policy.folders, target);
+  if (action.type === "read") {
+    return folder ? { kind: "allow", path: target } : { kind: "deny", reason: "outside the project folders" };
+  }
+  if (!folder) return { kind: "ask", reason: "writing outside the project folders", path: target };
+  if (folder.access === "ro") return { kind: "deny", reason: "this folder is read-only" };
+  if (!folder.trusted) return { kind: "ask", reason: "this folder is not trusted", path: target };
+  const inside = path.relative(folder.path, target).toLowerCase().split(path.sep);
+  if (inside.some((segment) => executableConfig.has(segment))) {
+    return { kind: "ask", reason: "this file can run commands", path: target };
+  }
+  if (action.type === "delete" && !action.checkpointed) {
+    return { kind: "ask", reason: "deleting without a checkpoint", path: target };
+  }
+  return { kind: "allow", path: target };
+}
