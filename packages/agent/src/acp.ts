@@ -4,7 +4,7 @@ import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { Readable, Writable } from "node:stream";
 import { client, ndJsonStream, PROTOCOL_VERSION, type RequestPermissionRequest, type RequestPermissionResponse } from "@agentclientprotocol/sdk";
-import type { AgentEvent } from "@tandem/core";
+import type { Answer, AgentEvent } from "@tandem/core";
 import { agentProfile, commandEnvironment, isDenied, isNeverRead, type Policy, redact } from "@tandem/tools";
 import { killTree, visible } from "./process.ts";
 import { quotaWindows } from "./quota.ts";
@@ -130,7 +130,7 @@ export type AcpOptions = {
   edits: boolean;
   signal: AbortSignal;
   /** Asks the user about one action the agent wants to take. Without it every action is refused. */
-  approve?(request: AcpRequest): Promise<"once" | "turn" | "deny">;
+  approve?(request: AcpRequest): Promise<Answer>;
   /** Why a thread on this agent waits for its plan window, or null. */
   held?(): string | null;
   env?: NodeJS.ProcessEnv;

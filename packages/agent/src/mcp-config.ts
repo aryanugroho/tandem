@@ -43,9 +43,11 @@ export type McpSettings = {
   askAll: boolean;
   /** Projects where tools that only read ask too. */
   askReads: string[];
+  /** Per project, the servers allowed for good, by definition. */
+  always: Record<string, Record<string, { name: string; origin: string; at: number }>>;
 };
 
-const defaults = (): McpSettings => ({ added: [], off: [], projectOff: {}, repoOn: {}, coordinator: true, askAll: false, askReads: [] });
+const defaults = (): McpSettings => ({ added: [], off: [], projectOff: {}, repoOn: {}, coordinator: true, askAll: false, askReads: [], always: {} });
 
 /** Tandem's own file. A broken one is an error: defaults would turn servers the user switched off back on. */
 export function loadMcpSettings(file: string): McpSettings {

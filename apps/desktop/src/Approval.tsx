@@ -14,7 +14,7 @@ type Props = {
   onSaveRule(id: string): Promise<boolean>;
 };
 
-const outcomes = { once: "Allowed", turn: "Allowed for this plan", deny: "Denied" };
+const outcomes = { once: "Allowed", turn: "Allowed for this plan", always: "Allowed for good", deny: "Denied" };
 
 export function Approval({ item, who, running, onAnswer, project, onSaveRule }: Props) {
   const [saved, setSaved] = useState(false);
@@ -73,6 +73,11 @@ export function Approval({ item, who, running, onAnswer, project, onSaveRule }: 
         <button type="button" onClick={() => onAnswer(item.approvalId, "once")} className="h-[26px] rounded-radius-md bg-accent px-space-3 text-ui-strong text-surface">
           Allow once
         </button>
+        {item.remember && (
+          <button type="button" onClick={() => onAnswer(item.approvalId, "always")} className="h-[26px] rounded-radius-md border border-line bg-surface px-space-3">
+            Always for {item.path.split(" · ")[0]}
+          </button>
+        )}
         {/* Every memory is asked about on its own. */}
         {!memory && (
           <button type="button" onClick={() => onAnswer(item.approvalId, "turn")} className="h-[26px] rounded-radius-md border border-line bg-surface px-space-3">

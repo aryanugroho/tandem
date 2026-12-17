@@ -185,14 +185,15 @@ function rememberTool(options: TurnOptions, project: Project, threadId: string |
 function mcpAsker(options: TurnOptions) {
   const allowed = new Set<string>();
   return (threadId: string | null) =>
-    async ({ server, tool, args, preview, reason }: McpRequest) => {
+    async ({ server, tool, args, preview, reason, remember }: McpRequest) => {
       const key = `${server}\n${tool}\n${args}`;
       if (allowed.has(key)) return true;
       const approvalId = randomUUID();
-      options.emit(threadId, { type: "approval", approvalId, tool: "mcp", path: `${server} · ${tool}`, reason, preview });
+      options.emit(threadId, { type: "approval", approvalId, tool: "mcp", path: `${server} · ${tool}`, reason, preview, ...(remember ? { remember: true } : {}) });
       const answer = await options.approve(approvalId);
       options.emit(threadId, { type: "approval-answer", approvalId, answer });
       if (answer === "turn") allowed.add(key);
+      if (answer === "always") remember?.(options.store.threads(options.sessionId).find((thread) => thread.id === threadId)?.title ?? "the coordinator");
       return answer !== "deny";
     };
 }
@@ -429,6 +430,7 @@ function threadTool(
       .filter((thread) => thread.status === "held")
       .map((thread) => ({ origin: thread.originMessage, ...handoff(store, sessionId, thread.id) }))
       .filter((earlier) => !options.from || earlier.from === options.from);
+    if (held.length === 0) return [];
     const last = Math.max(...held.map((earlier) => earlier.origin));
     const waiting = held.filter((earlier) => earlier.origin === last);
     const planId = randomUUID();
@@ -500,7 +502,7 @@ function threadTool(
         });
         reports.push(done.report);
       }
-      options.emit(null, { type: "comparison", title: task.title, variants });
+      if (variants.length) options.emit(null, { type: "comparison", title: task.title, variants });
       return reports.join("\n\n");
     },
   };
@@ -599,7 +601,7 @@ export async function runTurn(options: TurnOptions): Promise<void> {
     // The user chose what runs, so the coordinator is not asked. It reads the reports on the next message.
     const done = await threads.resume(options.signal);
     const summary = done.map((each) => `"${each.title}" ${each.status}`).join(", ");
-    const reply = `Carried on: ${summary}.`;
+    const reply = done.length ? `Carried on: ${summary}.` : `Nothing is held on ${options.from} any more.`;
     store.addMessage(sessionId, { role: "assistant", text: [reply, ...done.map((each) => each.report)].join("\n\n"), toolCalls: [] });
     emit(null, { type: "text", text: reply });
     return;

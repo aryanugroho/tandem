@@ -9,9 +9,11 @@ import {
   type McpHost,
   type McpServer,
   type McpSettings,
+  type McpToolInfo,
   openMcp,
   resolveServer,
   saveMcpSettings,
+  serverKey,
   variablesOf,
 } from "@tandem/agent";
 import type { Store } from "@tandem/store";
@@ -91,7 +93,8 @@ function fromForm(body: Record<string, unknown>): McpAdded {
 export function createMcpService({ file, host, store, storageRoot }: { file: string; host: McpHost; store: Store; storageRoot: string }) {
   // What the last connection to each definition showed. Gone with the daemon.
   const seen = new Map<string, Seen>();
-  const keyOf = (server: McpServer) => `${server.id}:${definitionHash(server)}`;
+  // Tool lists kept so a server starts only when it is used.
+  const cache = new Map<string, McpToolInfo[]>();
   const load = () => loadMcpSettings(file);
   const projectOf = (projectId: string | null) => {
     if (projectId === null) return null;
@@ -107,7 +110,7 @@ export function createMcpService({ file, host, store, storageRoot }: { file: str
   function item(server: McpServer, settings: McpSettings, projectId: string | null): McpItem {
     const on = isServerOn(server, settings, projectId);
     const { missing, secrets } = resolveServer(server, (name) => host.secret(name) ?? (server.scope === "repo" ? undefined : host.env[name]));
-    const last = seen.get(keyOf(server));
+    const last = seen.get(serverKey(server));
     const before = projectId === null ? undefined : settings.repoOn[projectId]?.[server.id];
     return {
       id: server.id,
@@ -154,8 +157,10 @@ export function createMcpService({ file, host, store, storageRoot }: { file: str
     try {
       const connection = await connectMcp(server, { host, folders: foldersOf(projectId), signal });
       await connection.close();
+      cache.set(serverKey(server), connection.tools);
       return { status: "connected", tools: tools(connection.tools), error: "" };
     } catch (error) {
+      cache.delete(serverKey(server));
       const failed = error as Error & { signIn?: boolean };
       return { status: failed.signIn ? "sign-in" : "failed", tools: [], error: failed.message };
     }
@@ -165,6 +170,19 @@ export function createMcpService({ file, host, store, storageRoot }: { file: str
 
   return {
     list,
+
+    /** Servers allowed for good, for the saved rules page. */
+    always: () =>
+      Object.entries(load().always).flatMap(([projectId, servers]) => {
+        const project = store.project(projectId);
+        return project ? Object.entries(servers).map(([key, rule]) => ({ projectId, project: project.name, key, ...rule })) : [];
+      }),
+
+    forget(projectId: string, key: string): boolean {
+      const known = Object.hasOwn(load().always[projectId] ?? {}, key);
+      if (known) change((settings) => delete settings.always[projectId]![key]);
+      return known;
+    },
 
     /** The changes settings can ask for. */
     async change(action: string, body: Record<string, unknown>, signal: AbortSignal): Promise<unknown> {
@@ -218,7 +236,7 @@ export function createMcpService({ file, host, store, storageRoot }: { file: str
         case "check": {
           const settings = load();
           const on = find(settings, projectId).servers.filter((server) => isServerOn(server, settings, projectId));
-          await Promise.all(on.map(async (server) => seen.set(keyOf(server), await tryServer(server, projectId, signal))));
+          await Promise.all(on.map(async (server) => seen.set(serverKey(server), await tryServer(server, projectId, signal))));
           return list(projectId);
         }
         default:
@@ -232,7 +250,18 @@ export function createMcpService({ file, host, store, storageRoot }: { file: str
       const servers = find(settings, projectId).servers.filter((server) => isServerOn(server, settings, projectId));
       if (servers.length === 0) return undefined;
       const askReads = projectId !== null && settings.askReads.includes(projectId);
-      const session = await openMcp(servers, { host, folders: foldersOf(projectId), signal, askReads });
+      // A rule belongs to a project, so a chat without one has none.
+      const rules =
+        projectId === null
+          ? undefined
+          : {
+              has: (key: string) => Object.hasOwn(load().always[projectId] ?? {}, key),
+              add: (key: string, name: string, origin: string) =>
+                change((settings) => {
+                  settings.always[projectId] = { ...settings.always[projectId], [key]: { name, origin, at: Date.now() } };
+                }),
+            };
+      const session = await openMcp(servers, { host, folders: foldersOf(projectId), signal, askReads, cache, ...(rules ? { rules } : {}) });
       return { session, coordinator: settings.coordinator, askAll: settings.askAll };
     },
   };

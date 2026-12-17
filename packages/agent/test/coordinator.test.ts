@@ -535,6 +535,12 @@ describe("writing threads in a git project", () => {
     const comparison = cut.events.find((entry) => entry.event.type === "comparison")!.event as Extract<AgentEvent, { type: "comparison" }>;
     expect(comparison.variants.map((variant) => variant.name)).toEqual(["b"]);
     expect(comparison.variants[0]!.branch).toBeUndefined();
+
+    // Stopped as the plan was approved: nothing ran, so there is no card.
+    const stopped = new AbortController();
+    const none = setup(ask(["Fake", "c"]));
+    await runTurn({ ...none.options, contenders, signal: stopped.signal, approve: async () => (stopped.abort(), "once") }).catch(() => undefined);
+    expect(none.events.some((entry) => entry.event.type === "comparison")).toBe(false);
   });
 
   it("go to whoever the routing names for their kind of work, unless a runtime was chosen", async () => {
@@ -609,6 +615,7 @@ describe("writing threads in a git project", () => {
     const elsewhere = fakeProvider([say("Nothing to do.")]);
     await runTurn({ ...own, resume: true, from: "Elsewhere", provider: elsewhere.provider });
     expect(starts(asked.events)).toHaveLength(1);
+    expect(asked.events.at(-1)!.event).toEqual({ type: "text", text: "Nothing is held on Elsewhere any more." });
     const taking = fakeProvider([say("Finished it.")]);
     await runTurn({ ...own, resume: true, provider: taking.provider });
     expect(JSON.stringify(taking.requests[0]!.messages)).toContain("already in your checkout");
@@ -905,5 +912,25 @@ describe("MCP servers in a turn", () => {
     const { options } = setup(fake.provider);
     await runTurn({ ...options, mcp: { session: session(asked), coordinator: false, askAll: true } });
     expect(asked[0]).toEqual({ only: expect.any(Array), readsOnly: true, askAll: true });
+  });
+
+  it("saves the server when the answer is always, under who asked", async () => {
+    const saved: string[] = [];
+    const rulable: McpSession = {
+      ...session([]),
+      tools: (ask) => [
+        {
+          name: "mcp__linear__comment",
+          description: "Comments.",
+          parameters: { type: "object" },
+          run: async () => String(await ask({ server: "linear", tool: "comment", args: "{}", preview: "{}", reason: "r", remember: (origin) => saved.push(origin) })),
+        },
+      ],
+    };
+    const fake = fakeProvider([comment("1"), threadsWith({ title: "File it", brief: "b", servers: ["linear"] }), comment("2"), say("filed"), say("done")]);
+    const { options, events } = setup(fake.provider);
+    await runTurn({ ...options, approve: async () => "always", mcp: { session: rulable, coordinator: true, askAll: false } });
+    expect(saved).toEqual(["the coordinator", "File it"]);
+    expect(events.find((entry) => entry.event.type === "approval")!.event).toMatchObject({ remember: true });
   });
 });

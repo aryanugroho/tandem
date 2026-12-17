@@ -6,6 +6,8 @@ export type ProjectDetails = Project & { settings: ProjectSettings; instructions
 export type AgentForm = { name: string; command: string; env: string[] };
 export type RuntimeChoice = { id: string; name: string; installed: boolean; install: string; signIn: string; added?: { line: string; missing: string[] } };
 
+export type McpRule = { projectId: string; project: string; key: string; name: string; origin: string; at: number };
+
 export type McpItem = {
   id: string;
   name: string;
@@ -96,6 +98,8 @@ export function createClient({ port, token }: Connection, fetcher: typeof fetch 
     rules: () => json<Rule[]>("/rules"),
     saveRule: (sessionId: string, approvalId: string) => json<Rule>("/rules", { sessionId, approvalId }),
     revokeRule: (id: number) => json(`/rules/${id}/revoke`, {}),
+    mcpRules: () => json<McpRule[]>("/mcp-rules"),
+    forgetMcpRule: (projectId: string, key: string) => json("/mcp-rules", { projectId, key }),
     checkpoint: (id: number) => json<{ files: CheckpointFile[] }>(`/checkpoints/${id}`),
     undo: (id: number, mode: UndoMode, path?: string) => json(`/checkpoints/${id}/undo`, { mode, path }),
     redo: (id: number) => json(`/checkpoints/${id}/redo`, {}),

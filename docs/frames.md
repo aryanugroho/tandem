@@ -22,7 +22,7 @@ Milestones here are a plan, not the PRD's contract.
 | EymOCM | Project settings, Folders | M3 | partial | No "Start from" or editable worktree folder and branch name |
 | mkbx9Z | Project settings, General | M3 | partial | No coordinator model, Quota guard, "After merge" or Tandem Bot yet (later milestones) |
 | a7W8lf | Settings, Agents | M4 | partial | Routing and fallback for Code and Research; Images, Voice and Video come with media (M11). Compare is always on request only, so it has no toggle |
-| 31yDbz | Tools and MCP in chat | M4 | partial | Server logos, one-line arguments, approval inside the call row, "Always for a server", the "Using tools" pill. Lists from a server show as text |
+| 31yDbz | Tools and MCP in chat | M4 | partial | Server logos, one-line arguments, approval inside the call row, the "Using tools" pill. Lists from a server show as text |
 | iJBWlK | Settings, MCP servers | M4 | partial | "Sign in" for OAuth servers, server logos |
 | 73AgqY | Project settings, MCP servers | M4 | partial | Server logos, the tool names under "Tools that write" and choosing other than "Ask each time" for them |
 | CytXTS | Add an MCP server | M4 | partial | "On in" (a server added from a project belongs to it), a value field per variable |
@@ -72,7 +72,7 @@ Milestones here are a plan, not the PRD's contract.
 | vWRl7T | Terminal output block | M2 | partial | Panel with Find and Open in Terminal, live output and Stop, Run again, saved rule line, working directory |
 | z2cI0b | Plan marks threads that edit | M2 | partial | Where each step writes, Reading and Will edit files groups in the panel, worktrees |
 | l1ETM0 | Compaction notice | M2 | partial | Time range, share of the model window, originals collapsed with Show originals, token readout in the header |
-| IuaQ2K | Settings, saved rules | M2 | partial | Add rule, MCP tool rules, saved network hosts, the rest of Settings |
+| IuaQ2K | Settings, saved rules | M2 | partial | Add rule, rules for one MCP tool, saved network hosts, the rest of Settings |
 
 The notice that older messages were summarized is a plain line until it has a design.
 

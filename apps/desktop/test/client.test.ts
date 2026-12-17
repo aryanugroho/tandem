@@ -104,6 +104,8 @@ describe("the desktop client against a real daemon", () => {
     expect(await client.removeAgent("custom-none")).toEqual({ ok: true });
     await expect(client.saveRule("nope", "x")).rejects.toThrow("unknown session");
     await expect(client.revokeRule(9)).rejects.toThrow("no such rule");
+    expect(await client.mcpRules()).toEqual([]);
+    await expect(client.forgetMcpRule("p", "k")).rejects.toThrow("no such rule");
   });
   it("asks for a worktree to be opened or removed", async () => {
     await expect(client.openWorktree("nope", "cursor")).rejects.toThrow("no worktree");
