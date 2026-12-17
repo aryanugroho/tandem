@@ -79,7 +79,7 @@ function fakeClient(overrides: Partial<Client> = {}) {
     removeMemory: vi.fn(async (): Promise<unknown> => ({})),
     mcp: vi.fn(async (): Promise<McpList> => ({ servers: [], errors: [], coordinator: true, askAll: false, askReads: false })),
     changeMcp: vi.fn(async (): Promise<McpList> => ({ servers: [], errors: [], coordinator: true, askAll: false, askReads: false })),
-    search: vi.fn(async (_query: string, _projectId: string | null): Promise<SearchResults> => ({ chats: [], threads: [], files: [], memory: [] })),
+    search: vi.fn(async (_query: string, _projectId: string | null, _signal?: AbortSignal): Promise<SearchResults> => ({ chats: [], threads: [], files: [], memory: [] })),
     revealFile: vi.fn(async (_projectId: string, _path: string) => ({})),
     testMcp: vi.fn(async (): Promise<McpTest> => ({ status: "connected", tools: [], error: "" })),
     providers: vi.fn(async (): Promise<ProviderInfo[]> => []),
@@ -1790,7 +1790,7 @@ describe("search", () => {
     const { me, fake, dialog, active } = await open();
     await me.type(dialog().getByRole("combobox", { name: "Search" }), "restore");
     await dialog().findByRole("group", { name: "Files" });
-    expect(fake.client.search).toHaveBeenLastCalledWith("restore", null);
+    expect(fake.client.search).toHaveBeenLastCalledWith("restore", null, expect.any(AbortSignal));
     expect(active()).toContain("Trace git restore");
     await me.keyboard("{ArrowDown}{ArrowDown}");
     expect(active()).toContain("A plain chat");
@@ -1825,7 +1825,7 @@ describe("search", () => {
 
     await again();
     await me.click(dialog().getByRole("button", { name: "This project" }));
-    await waitFor(() => expect(fake.client.search).toHaveBeenLastCalledWith("restore", "p1"));
+    await waitFor(() => expect(fake.client.search).toHaveBeenLastCalledWith("restore", "p1", expect.any(AbortSignal)));
     await me.click(dialog().getByRole("option", { name: /Trace git restore/ }));
     expect(screen.queryByRole("dialog", { name: "Search" })).toBeNull();
 
@@ -1873,6 +1873,44 @@ describe("search", () => {
     await me.click(await within(dialog()).findByRole("option", { name: /Restore button copy/ }));
     await me.click(within(screen.getByRole("heading", { level: 1 })).getByRole("button", { name: "tandem" }));
     expect(dialog()).toBeTruthy();
+  });
+
+  it("does not act on ↵ before the results for what was typed are in", async () => {
+    const { me, fake, dialog } = await open();
+    const box = () => dialog().getByRole("combobox", { name: "Search" });
+    await me.type(box(), "restore");
+    await dialog().findByRole("group", { name: "Files" });
+    let answer!: (found: SearchResults) => void;
+    fake.client.search.mockImplementation(() => new Promise<SearchResults>((resolve) => (answer = resolve)));
+    // Old rows stay on screen, but ↵ neither opens one nor starts threads.
+    await me.type(box(), "x{Enter}");
+    screen.getByRole("dialog", { name: "Search" });
+    await me.clear(box());
+    await me.type(box(), "y{Enter}");
+    expect(fake.client.send).not.toHaveBeenCalled();
+    await waitFor(() => expect(fake.client.search).toHaveBeenLastCalledWith("y", null, expect.any(AbortSignal)));
+    await act(async () => answer({ chats: [], threads: [], files: [], memory: [] }));
+    await me.keyboard("{Enter}");
+    await waitFor(() => expect(fake.client.send).toHaveBeenCalled());
+  });
+
+  it("leaves an open dialog alone and shows the memory tab again", async () => {
+    const { me, dialog } = await open();
+    const memory = async () => {
+      await me.type(dialog().getByRole("combobox", { name: "Search" }), "restore");
+      await me.click(await dialog().findByRole("option", { name: /Restore stops on conflicts/ }));
+      await screen.findByRole("button", { name: "Memory", pressed: true });
+    };
+    await memory();
+    await me.click(screen.getByRole("button", { name: "General", pressed: false }));
+    await me.keyboard("{Meta>}k{/Meta}");
+    await memory();
+
+    const modal = document.body.appendChild(document.createElement("div"));
+    modal.setAttribute("aria-modal", "true");
+    await me.keyboard("{Meta>}n{/Meta}");
+    screen.getByRole("heading", { name: "Settings", level: 1 });
+    modal.remove();
   });
 
   it("answers ⌘N, ⌘, and ⌘1", async () => {

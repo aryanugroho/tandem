@@ -40,34 +40,37 @@ const icon = (node: ReactNode) => <span className="flex size-[16px] shrink-0 ite
 export function Palette({ client, projects, projectId, sessionId, onClose, onChat, onThread, onMemory, onProject, onAddProject, onStart, onError }: Props) {
   const [typed, setTyped] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
-  const [answer, setAnswer] = useState<{ asked: string; data: SearchResults } | null>(null);
+  const [answer, setAnswer] = useState<{ query: string; scope: string | null; data: SearchResults } | null>(null);
   const [active, setActive] = useState(0);
   const query = typed.trim();
   const scope = query && filter === "project" ? projectId : null;
 
   useEffect(() => {
-    let stale = false;
+    // Leaving the query stops the daemon's work on it.
+    const left = new AbortController();
     // A pause in typing, so that files are not read at every letter.
     const timer = setTimeout(
       () =>
-        void client.search(query, scope).then(
+        void client.search(query, scope, left.signal).then(
           (next) => {
-            if (stale) return;
-            setAnswer({ asked: query, data: next });
+            if (left.signal.aborted) return;
+            setAnswer({ query, scope, data: next });
             setActive(0);
           },
-          (cause) => stale || onError(cause),
+          (cause) => left.signal.aborted || onError(cause),
         ),
       query ? 150 : 0,
     );
     return () => {
-      stale = true;
+      left.abort();
       clearTimeout(timer);
     };
   }, [client, query, scope, onError]);
 
   // The lists to jump to are not results: wait for the first answer to what was typed.
-  const found = answer && (!query || answer.asked) ? answer.data : null;
+  const found = answer && (!query || answer.query) ? answer.data : null;
+  // Results of what was typed before stay on screen, but ↵ waits for the ones asked for now.
+  const fresh = answer?.query === query && answer.scope === scope;
   const now = Date.now();
   const nameOf = (id: string | null) => projects.find((project) => project.id === id)?.name ?? "No project";
   const here = projects.find((project) => project.id === projectId);
@@ -164,7 +167,8 @@ export function Palette({ client, projects, projectId, sessionId, onClose, onCha
     if (event.key === "Enter") {
       event.preventDefault();
       // The action, when there is one, is the last row.
-      return (event.metaKey && query ? rows.at(-1) : rows[current])?.open();
+      if (event.metaKey && query) return rows.at(-1)!.open();
+      return fresh ? rows[current]?.open() : undefined;
     }
     if (event.key === "Tab" && query) {
       event.preventDefault();
@@ -264,7 +268,7 @@ export function Palette({ client, projects, projectId, sessionId, onClose, onCha
               </div>
             ))}
           </div>
-          {found && query && rows.length === 1 && <p className="px-space-2 py-space-2 text-ink-2">Nothing matches “{query}”.</p>}
+          {fresh && query && rows.length === 1 && <p className="px-space-2 py-space-2 text-ink-2">Nothing matches “{query}”.</p>}
           {!found && <p role="status" className="px-space-2 py-space-2 text-ink-2">Searching…</p>}
         </div>
         <p className="flex gap-space-4 border-t border-line px-space-4 py-space-2 text-ui-meta text-ink-2" aria-hidden="true">

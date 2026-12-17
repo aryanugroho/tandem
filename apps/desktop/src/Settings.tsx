@@ -1,6 +1,6 @@
 import type { Project } from "@tandem/store";
 import { Bot, ChevronLeft, Folder, KeyRound, Lock, Plug } from "@wonderblok/icons/react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Agents } from "./Agents.tsx";
 import type { Client } from "./api.ts";
 import { McpServers } from "./Mcp.tsx";
@@ -84,6 +84,8 @@ type Tab = keyof typeof tabs;
 
 export function SettingsScreen({ client, projects, page, pickFolder, onChanged, onError, onPage }: Props) {
   const [tab, setTab] = useState<Tab>(page.tab ?? "general");
+  // Each time a page is asked for with a tab, show that tab.
+  useEffect(() => void (page.tab && setTab(page.tab)), [page]);
   const project = projects.find((candidate) => candidate.id === page.projectId);
   const servers = (projectId: string | null) => (
     <McpServers

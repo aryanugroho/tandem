@@ -183,6 +183,8 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
   useEffect(() => {
     const keys = (event: KeyboardEvent) => {
       if (!event.metaKey || event.altKey || event.ctrlKey) return;
+      // Leaving the screen would throw away what was typed into an open dialog.
+      if (!searching && document.querySelector('[aria-modal="true"]')) return;
       const nth = projects[Number(event.key) - 1];
       if (event.key === "k") setSearching((open) => !open);
       else if (event.key === "n") newChat(null);
@@ -291,7 +293,6 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
           <>
             {alert && <div className="px-space-6">{alert}</div>}
             <SettingsScreen
-              key={settings.tab ?? ""}
               client={client}
               projects={projects}
               page={settings}

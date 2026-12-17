@@ -18,7 +18,8 @@ export function stringInput(input: unknown, key: string): string {
 
 export function readText(file: string): string {
   // The policy resolved every link, so a link here appeared after the check.
-  const handle = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW);
+  // Non-blocking, so that a pipe put in a file's place cannot hang the daemon while nothing writes to it.
+  const handle = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const stats = fstatSync(handle);
     if (!stats.isFile()) throw new Error("not a file");
@@ -30,12 +31,13 @@ export function readText(file: string): string {
 }
 
 // Links are not followed: what they point at is only reachable by reading it, which is checked.
-function* walk(directory: string, policy: Policy): Generator<string> {
+// Every entry is handed back, null when it is not a file to read, so that a caller can stop or rest at any of them.
+function* walk(directory: string, policy: Policy): Generator<string | null> {
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
     const full = path.join(directory, entry.name);
-    if (isNeverRead(full) || isDenied(policy, full)) continue;
-    if (entry.isDirectory() && !skippedDirectories.has(entry.name)) yield* walk(full, policy);
-    if (entry.isFile()) yield full;
+    const left = isNeverRead(full) || isDenied(policy, full);
+    yield !left && entry.isFile() ? full : null;
+    if (!left && entry.isDirectory() && !skippedDirectories.has(entry.name)) yield* walk(full, policy);
   }
 }
 
@@ -53,8 +55,9 @@ export async function findInFiles(folder: string, text: string, { denied, limit,
   // is too big to get through before the time the caller allows.
   for (const file of walk(folder, { folders: [], rules: [], allowedHosts: [], denied })) {
     if (signal.aborted || found.length >= limit) break;
-    // Reading is synchronous: let the daemon answer others between files.
+    // Reading is synchronous: let the daemon answer others, and the time limit fire, between entries.
     if (++seen % 50 === 0) await new Promise((resolve) => setImmediate(resolve));
+    if (file === null) continue;
     const relative = path.relative(folder, file);
     let content = "";
     try {
@@ -126,6 +129,7 @@ export function readTools(role: Role, policy: Policy, cwd: string): Tool[] {
         const found: string[] = [];
         for (const file of walk(directory, policy)) {
           signal.throwIfAborted();
+          if (file === null) continue;
           let content: string;
           try {
             content = readText(file);

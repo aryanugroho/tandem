@@ -60,6 +60,7 @@ describe("the desktop client against a real daemon", () => {
   });
   it("searches and reveals", async () => {
     expect((await client.search("", null)).threads).toEqual([]);
+    await expect(client.search("x", null, AbortSignal.abort())).rejects.toThrow();
     await expect(client.revealFile("nope", "/x")).rejects.toThrow("unknown project");
   });
   it("reads and changes the coordinator settings", async () => {

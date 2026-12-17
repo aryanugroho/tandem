@@ -1,7 +1,9 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
+import { readText } from "../src/files.ts";
 import { findInFiles, readAllowed, readTools } from "../src/index.ts";
 
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "tandem-files-")));
@@ -75,6 +77,12 @@ describe("search_files", () => {
 });
 
 describe("findInFiles", () => {
+  it("is not held up by a pipe in a file's place", () => {
+    const pipe = path.join(root, "outside", "pipe");
+    execFileSync("mkfifo", [pipe]);
+    expect(() => readText(pipe)).toThrow("not a file");
+  });
+
   const find = (text: string, over: { limit?: number; signal?: AbortSignal; denied?: string[] } = {}) =>
     findInFiles(project, text, { denied: [], limit: 20, signal: new AbortController().signal, ...over });
 

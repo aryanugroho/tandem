@@ -39,16 +39,17 @@ export type Connection = { port: number; token: string };
 
 /** The daemon's HTTP API on loopback. */
 export function createClient({ port, token }: Connection, fetcher: typeof fetch = fetch) {
-  async function request(path: string, body?: unknown): Promise<Response> {
+  async function request(path: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
     const response = await fetcher(`http://127.0.0.1:${port}${path}`, {
       method: body === undefined ? "GET" : "POST",
+      ...(signal ? { signal } : {}),
       headers: { authorization: `Bearer ${token}`, ...(body === undefined ? {} : { "content-type": "application/json" }) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     if (!response.ok) throw new Error(((await response.json()) as { error: string }).error);
     return response;
   }
-  const json = async <T>(path: string, body?: unknown) => (await (await request(path, body)).json()) as T;
+  const json = async <T>(path: string, body?: unknown, signal?: AbortSignal) => (await (await request(path, body, signal)).json()) as T;
 
   /** A turn: each line is one of its events, until it ends. */
   async function stream(path: string, body: unknown, onEvent: (event: StoredEvent) => void): Promise<void> {
@@ -66,7 +67,7 @@ export function createClient({ port, token }: Connection, fetcher: typeof fetch 
 
   return {
     model: () => json<{ model: string }>("/model"),
-    search: (query: string, projectId: string | null) => json<SearchResults>("/search", { query, projectId }),
+    search: (query: string, projectId: string | null, signal?: AbortSignal) => json<SearchResults>("/search", { query, projectId }, signal),
     revealFile: (projectId: string, path: string) => json(`/projects/${projectId}/reveal`, { path }),
     projects: () => json<Project[]>("/projects"),
     sessions: () => json<SessionSummary[]>("/sessions"),
