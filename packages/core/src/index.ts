@@ -23,7 +23,11 @@ export interface ModelProvider {
 
 export type Tool = ToolSpec & { run(input: unknown, signal: AbortSignal): Promise<string> };
 
+export type PlanTask = { title: string; brief: string };
+
 export type AgentEvent =
+  | { type: "context"; files: string[] }
+  | { type: "plan"; planId: string; tasks: PlanTask[] }
   | { type: "text"; text: string }
   | { type: "tool-start"; call: ToolCall }
   | { type: "tool-end"; callId: string; name: string; isError: boolean; durationMs: number }
