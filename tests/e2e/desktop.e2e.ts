@@ -428,6 +428,11 @@ describe("the desktop UI, end to end", () => {
     await palette.getByRole("group", { name: "Threads" }).getByRole("option").first().click();
     await page.getByRole("complementary", { name: "Threads" }).getByRole("button", { name: "Back" }).or(page.getByRole("complementary", { name: "Threads" })).first().waitFor();
     await shot("search-opened");
+
+    await page.getByRole("button", { name: "Minimize sidebar" }).click();
+    await page.getByRole("navigation", { name: "Conversations" }).getByRole("button", { name: "restore-app" }).waitFor();
+    await shot("rail");
+    await page.getByRole("button", { name: "Expand sidebar" }).click();
     expect(problems).toEqual([]);
   }, 90_000);
 });
