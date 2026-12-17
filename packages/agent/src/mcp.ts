@@ -14,7 +14,7 @@ import {
 import type { Tool } from "@tandem/core";
 import { agentProfile, commandEnvironment, redact, wrapUntrusted } from "@tandem/tools";
 import { findProgram } from "./acp.ts";
-import { type McpServer, resolveServer, slug, variablesOf } from "./mcp-config.ts";
+import { definitionHash, type McpServer, resolveServer, slug, variablesOf } from "./mcp-config.ts";
 import { killTree, visible } from "./process.ts";
 
 /** What connecting needs from the app that hosts the servers. */
@@ -215,7 +215,21 @@ export async function connectMcp(
 }
 
 /** `args` is what will really be sent; `preview` is it redacted. */
-export type McpRequest = { server: string; tool: string; args: string; preview: string; reason: string };
+export type McpRequest = {
+  server: string;
+  tool: string;
+  args: string;
+  preview: string;
+  reason: string;
+  /** Saves "always for this server". Absent where no rule can be made. */
+  remember?: (origin: string) => void;
+};
+
+/** Names one definition of one server, so a changed one asks again. */
+export const serverKey = (server: McpServer) => `${server.id}:${definitionHash(server)}`;
+
+/** The servers a project's user allowed for good. */
+export type McpRules = { has(key: string): boolean; add(key: string, name: string, origin: string): void };
 
 export type McpSession = {
   /** The connected servers, by the name their tools carry. */
@@ -228,68 +242,102 @@ export type McpSession = {
 
 const maxPreview = 20_000;
 
-/** Connects the servers of one turn. One that fails is reported, and the rest carry on. */
+/**
+ * Readies the servers of one turn. One whose tools are in `cache` is started only when a tool of it is
+ * called; the rest connect now. One that fails is reported, and the rest carry on.
+ */
 export async function openMcp(
   servers: McpServer[],
-  options: { host: McpHost; folders: string[]; signal: AbortSignal; askReads?: boolean },
+  options: { host: McpHost; folders: string[]; signal: AbortSignal; askReads?: boolean; rules?: McpRules; cache?: Map<string, McpToolInfo[]> },
 ): Promise<McpSession> {
-  const connected: { label: string; connection: McpConnection }[] = [];
   const failed: McpSession["failed"] = [];
+  const started: Promise<McpConnection>[] = [];
+  let closed = false;
+  type Ready = { server: McpServer; key: string; connect(): Promise<McpConnection>; tools: McpToolInfo[] };
   const results = await Promise.all(
-    servers.map((server) => connectMcp(server, options).then(
-      (connection) => ({ server, connection }),
-      (error: Error) => ({ server, reason: error.message }),
-    )),
+    servers.map(async (server): Promise<Ready | { server: McpServer; reason: string }> => {
+      const key = serverKey(server);
+      let connecting: Promise<McpConnection> | undefined;
+      const connect = () => {
+        if (closed) return Promise.reject(new McpError("the turn is over"));
+        if (!connecting) {
+          connecting = connectMcp(server, options).then(
+            (connection) => (options.cache?.set(key, connection.tools), connection),
+            (error: Error) => {
+              // Next time it is tried afresh, and reported if it is still down.
+              options.cache?.delete(key);
+              connecting = undefined;
+              throw error;
+            },
+          );
+          started.push(connecting);
+        }
+        return connecting;
+      };
+      try {
+        return { server, key, connect, tools: options.cache?.get(key) ?? (await connect()).tools };
+      } catch (error) {
+        return { server, reason: (error as Error).message };
+      }
+    }),
   );
   const used = new Set<string>();
-  for (const result of results) {
-    if (!("connection" in result)) {
+  const ready = results.flatMap((result) => {
+    if (!("connect" in result)) {
       failed.push({ name: result.server.name, reason: result.reason });
-      continue;
+      return [];
     }
     const base = slug(result.server.name);
     let label = base;
     for (let next = 2; used.has(label.toLowerCase()); next++) label = `${base}_${next}`;
     used.add(label.toLowerCase());
-    connected.push({ label, connection: result.connection });
-  }
+    return [{ label, ...result }];
+  });
 
   return {
-    servers: connected.map(({ label }) => label),
+    servers: ready.map(({ label }) => label),
     failed,
     tools(ask, { only, readsOnly = false, askAll = false } = {}) {
       const taken = new Set<string>();
-      return connected
+      return ready
         .filter(({ label }) => !only || only.includes(label))
-        .flatMap(({ label, connection }) =>
-          connection.tools.flatMap((tool): Tool[] => {
+        .flatMap(({ label, server, key, connect, tools }) =>
+          tools.flatMap((tool): Tool[] => {
             const name = `mcp__${label}__${tool.name.replace(/[^A-Za-z0-9_-]+/g, "_")}`.slice(0, 64);
             if ((readsOnly && tool.writes) || taken.has(name)) return [];
             taken.add(name);
+            // "Ask for every tool" wins over a saved rule, and a server from the project's own files never gets one.
+            const rules = askAll || options.askReads || server.scope === "repo" ? undefined : options.rules;
             return [
               {
                 name,
                 description: tool.description,
                 parameters: tool.schema,
                 async run(input, signal) {
-                  if (tool.writes || askAll || options.askReads) {
+                  const wrap = (said: string) => wrapUntrusted(`mcp ${label} ${tool.name}`, said);
+                  const wrapped = (error: Error): never => {
+                    throw new Error(wrap(error.message));
+                  };
+                  const connection = await connect().catch(wrapped);
+                  // What the server says now decides, not what it said when its list was kept.
+                  const live = connection.tools.find((each) => each.name === tool.name);
+                  if (!live || (readsOnly && live.writes)) throw new Error("the server no longer offers this tool like that");
+                  if ((live.writes || askAll || options.askReads) && !rules?.has(key)) {
                     const args = JSON.stringify(input ?? {}, null, 2);
                     const preview = visible(redact(args));
                     if (preview.length > maxPreview) throw new Error("too long to show for approval; send less at once");
-                    const why = tool.writes ? `${label} does not say this tool only reads` : "tools ask here, also those that only read";
-                    const reason = connection.server.scope === "repo" ? `${why}; this server comes from the project's own files` : why;
-                    if (!(await ask({ server: label, tool: visible(tool.name), args, preview, reason }))) {
+                    const why = live.writes ? `${label} does not say this tool only reads` : "tools ask here, also those that only read";
+                    const reason = server.scope === "repo" ? `${why}; this server comes from the project's own files` : why;
+                    const remember = rules && ((origin: string) => rules.add(key, label, origin));
+                    if (!(await ask({ server: label, tool: visible(tool.name), args, preview, reason, ...(remember ? { remember } : {}) }))) {
                       throw new Error("the user did not allow this");
                     }
                     signal.throwIfAborted();
                   }
-                  const wrap = (said: string) => wrapUntrusted(`mcp ${label} ${tool.name}`, said);
-                  const { text, isError } = await connection.call(tool.name, input, signal).catch((error: Error) => {
-                    throw new Error(wrap(error.message));
-                  });
-                  const wrapped = wrap(text);
-                  if (isError) throw new Error(wrapped);
-                  return wrapped;
+                  const { text, isError } = await connection.call(tool.name, input, signal).catch(wrapped);
+                  const answer = wrap(text);
+                  if (isError) throw new Error(answer);
+                  return answer;
                 },
               },
             ];
@@ -297,7 +345,10 @@ export async function openMcp(
         );
     },
     async close() {
-      await Promise.all(connected.map(({ connection }) => connection.close()));
+      closed = true;
+      // One still starting is waited for, or its process would outlive the turn.
+      const settled = await Promise.allSettled(started);
+      await Promise.all(settled.map((each) => (each.status === "fulfilled" ? each.value.close() : undefined)));
     },
   };
 }

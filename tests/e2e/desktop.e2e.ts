@@ -370,9 +370,14 @@ describe("the desktop UI, end to end", () => {
     await page.keyboard.press("Enter");
     await page.getByText("I want to call linear · write file. Allow it?").waitFor();
     await shot("mcp-approval");
-    await page.getByRole("button", { name: "Allow once" }).click();
+    await page.getByRole("button", { name: "Always for linear" }).click();
     await page.getByText("Tagged it.").waitFor();
-    await page.getByRole("region", { name: "linear echo" }).getByRole("button").click();
+    // The server is saved for the project, so the same write does not ask again.
+    await page.getByRole("textbox", { name: "Message" }).fill("Tag the bug");
+    await page.keyboard.press("Enter");
+    await page.getByText("Tagged it.").nth(1).waitFor();
+    expect(await page.getByRole("button", { name: "Allow once" }).count()).toBe(0);
+    await page.getByRole("region", { name: "linear echo" }).last().getByRole("button").click();
     await page.getByText("echo: LIN-241").waitFor();
     await shot("mcp-calls");
 

@@ -4,7 +4,7 @@ import type { Memory, Rule, StoredEvent } from "@tandem/store";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AgentForm, Client, McpItem, McpList, McpTest } from "../src/api.ts";
+import type { AgentForm, Client, McpItem, McpRule, McpList, McpTest } from "../src/api.ts";
 import { App, pollMilliseconds } from "../src/App.tsx";
 import type { ProjectDetails } from "../src/api.ts";
 import { connection } from "../src/connect.ts";
@@ -68,6 +68,8 @@ function fakeClient(overrides: Partial<Client> = {}) {
     spend: vi.fn(async (): Promise<Spend> => ({ limited: true, limitUsd: 5, spentUsd: 5.02 })),
     allowSpend: vi.fn(async (): Promise<Spend> => ({ limited: true, limitUsd: 6, spentUsd: 5.02 })),
     saveRule: vi.fn(async (): Promise<Rule> => ({}) as Rule),
+    mcpRules: vi.fn(async (): Promise<McpRule[]> => []),
+    forgetMcpRule: vi.fn(async (_projectId: string, _key: string): Promise<unknown> => ({})),
     revokeRule: vi.fn(async (): Promise<unknown> => ({})),
     memory: vi.fn(async (): Promise<Memory[]> => []),
     project: vi.fn(async (): Promise<ProjectDetails> => details()),
@@ -860,6 +862,36 @@ describe("saved rules", () => {
     await me.click(button);
     expect(await screen.findByRole("button", { name: "Saved for tandem" })).toHaveProperty("disabled", true);
     expect(fake.client.saveRule).toHaveBeenLastCalledWith("s1", "a1");
+  });
+
+  it("offers always for a server where the daemon can keep the rule, and lists those kept", async () => {
+    const me = userEvent.setup();
+    const fake = fakeClient();
+    let kept: McpRule[] = [{ projectId: "p1", project: "tandem", key: "s1:abc", name: "linear", line: "npx linear-mcp", origin: "the coordinator", at: 1_700_000_000_000 }];
+    fake.client.mcpRules.mockImplementation(async () => kept);
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.type(message(), "file it{Enter}");
+    const ask = (approvalId: string, remember?: boolean) =>
+      stored({ type: "approval", approvalId, tool: "mcp", path: "linear · create_issue", reason: "r", preview: "{}", ...(remember ? { remember } : {}) });
+    await fake.emit(user("file it"), ask("a1", true));
+    await me.click(await screen.findByRole("button", { name: "Always for linear" }));
+    expect(fake.client.approve).toHaveBeenLastCalledWith("a1", "always");
+    await fake.emit(stored({ type: "approval-answer", approvalId: "a1", answer: "always" }), ask("a2"));
+    expect(screen.getByText(/Allowed for good/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Always for linear" })).toBeNull();
+    await fake.finish();
+
+    await me.click(screen.getByRole("button", { name: "Settings" }));
+    await me.click(screen.getByRole("button", { name: "Permissions and quota" }));
+    await me.click(await screen.findByRole("button", { name: /saved rules/ }));
+    expect(await screen.findByText(/saved from the coordinator/)).toBeTruthy();
+    expect(screen.getByText("npx linear-mcp")).toBeTruthy();
+    await me.click(screen.getByRole("button", { name: "tandem", pressed: false }));
+    expect(screen.getByText(/saved from the coordinator/)).toBeTruthy();
+    kept = [];
+    await me.click(screen.getByRole("button", { name: "Revoke" }));
+    expect(fake.client.forgetMcpRule).toHaveBeenCalledWith("p1", "s1:abc");
+    expect(await screen.findByText(/No saved servers/)).toBeTruthy();
   });
 
   it("lists them by project and revokes one", async () => {

@@ -29,7 +29,7 @@ export type Tool = ToolSpec & { run(input: unknown, signal: AbortSignal): Promis
 export type PlanTask = { title: string; brief: string; edits?: boolean; servers?: string[]; on?: string };
 
 /** `turn` also allows later changes to the same file until the run ends. */
-export type Answer = "once" | "turn" | "deny";
+export type Answer = "once" | "turn" | "always" | "deny";
 
 /** The checkout a thread made its changes in. */
 export type ThreadWorktree = { path: string; branch: string; commit: string };
@@ -42,7 +42,7 @@ export type AgentEvent =
   | { type: "plan"; planId: string; tasks: PlanTask[] }
   | { type: "plan-answer"; planId: string; approved: boolean }
   /** An action the policy will not take on its own; the run waits for the user. */
-  | { type: "approval"; approvalId: string; tool: string; path: string; reason: string; preview: string; argv?: string[] }
+  | { type: "approval"; approvalId: string; tool: string; path: string; reason: string; preview: string; argv?: string[]; /** `always` can be answered: the server gets a saved rule. */ remember?: boolean }
   /** `revision` is the project's state when it was answered; a rule saved from it goes stale after that. */
   | { type: "approval-answer"; approvalId: string; answer: Answer; revision?: number }
   /** A file was changed. The checkpoint id undoes everything one user message changed. */

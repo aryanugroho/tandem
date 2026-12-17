@@ -884,6 +884,46 @@ describe("MCP servers", () => {
     expect(events.at(-1)).toMatchObject({ type: "done" });
   });
 
+  it("saves a server as always for its project, lists it and takes it back", async () => {
+    const write = (): ModelEvent[][] => [[{ type: "tool-call", call: { id: "1", name: "mcp__Fake__write_file", input: {} } }], [{ type: "text", text: "done" }]];
+    const run = async (project: string | undefined, answer: string) => {
+      const turns = write();
+      script = async function* () {
+        yield* turns.shift()!;
+      } as typeof script;
+      const id = await newSession(project);
+      const sent = call(`/sessions/${id}/messages`, { body: { text: "go" } });
+      let asked: { remember?: boolean } | undefined;
+      const pending = async () => (await call(`/sessions/${id}`)).body.pending as string[];
+      let settled = false;
+      void sent.then(() => (settled = true));
+      await until(async () => settled || (await pending()).length === 1);
+      if (!settled) {
+        asked = (await eventsOf(id)).map((entry) => entry.event as { type: string; remember?: boolean }).find((event) => event.type === "approval");
+        await call(`/approvals/${(await pending())[0]}`, { body: { approved: answer } });
+      }
+      await sent;
+      return asked === undefined ? "not asked" : Boolean(asked.remember);
+    };
+    // A chat has no project to keep a rule in.
+    expect(await run(undefined, "always")).toBe(false);
+    expect((await call("/mcp-rules")).body).toEqual([]);
+    expect(await run(projectId, "always")).toBe(true);
+    const [rule] = (await call("/mcp-rules")).body;
+    expect(rule).toMatchObject({ projectId, project: "mcp", name: "Fake", origin: "the coordinator", line: expect.stringContaining("fake-mcp.ts stdio") });
+    expect(await run(projectId, "once")).toBe("not asked");
+    expect((await call("/mcp-rules", { body: { projectId, key: rule.key } })).status).toBe(200);
+    for (const [project, key] of [[projectId, rule.key], [projectId, "toString"], ["nope", rule.key], ["__proto__", "toString"]]) {
+      expect((await call("/mcp-rules", { body: { projectId: project, key } })).status).toBe(404);
+    }
+    // A rule of a project this database does not know is not shown.
+    const file = path.join(root, "mcp-data", "mcp.json");
+    const settings = JSON.parse(readFileSync(file, "utf8"));
+    writeFileSync(file, JSON.stringify({ ...settings, always: { gone: { k: { name: "x", line: "x", origin: "y", at: 0 } } } }));
+    expect((await call("/mcp-rules")).body).toEqual([]);
+    expect(await run(projectId, "once")).toBe(true);
+  });
+
   it("reads the configs of whoever runs it, and asks the Keychain before the environment", async () => {
     const mine = path.join(root, "mine");
     mkdirSync(mine);

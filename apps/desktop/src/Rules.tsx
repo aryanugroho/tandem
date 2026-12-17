@@ -1,7 +1,7 @@
 import type { Project, Rule } from "@tandem/store";
 import { Globe, Lock } from "@wonderblok/icons/react";
 import { useCallback, useEffect, useState } from "react";
-import type { Client } from "./api.ts";
+import type { Client, McpRule } from "./api.ts";
 import { clock } from "./view.ts";
 
 const alwaysAsks = [
@@ -19,9 +19,14 @@ type Props = { client: Client; projects: Project[]; onError(cause: unknown): voi
 export function Rules({ client, projects, onError, onBack }: Props) {
   const [rules, setRules] = useState<Rule[] | null>(null);
   const [projectId, setProjectId] = useState<string | null>(null);
-  const load = useCallback(() => client.rules().then(setRules, onError), [client, onError]);
-  useEffect(() => void load(), [load]);
+  const [servers, setServers] = useState<McpRule[]>([]);
+  const load = useCallback(() => {
+    void client.rules().then(setRules, onError);
+    void client.mcpRules().then(setServers, onError);
+  }, [client, onError]);
+  useEffect(load, [load]);
   const shown = rules?.filter((rule) => projectId === null || rule.projectId === projectId) ?? [];
+  const allowed = servers.filter((rule) => projectId === null || rule.projectId === projectId);
   const tab = (id: string | null, label: string) => (
     <button
       key={label}
@@ -89,6 +94,25 @@ export function Rules({ client, projects, onError, onBack }: Props) {
           </table>
         )}
         <p className="text-ui-meta text-ink-2">Only the exact words match. After files change, a saved command asks once more.</p>
+
+        <h3 className="text-ui-label text-ink-2">MCP servers · allow every tool of the server</h3>
+        <ul className="rounded-radius-ml border border-line">
+          {allowed.map((rule) => (
+              <li key={`${rule.projectId} ${rule.key}`} className="flex items-center gap-space-2 p-space-2 [&+&]:border-t [&+&]:border-line">
+                <span className="flex min-w-0 flex-col">
+                  <code className="font-mono text-ui-code">{rule.name}</code>
+                  <code className="selectable font-mono text-ui-meta break-all text-ink-2">{rule.line}</code>
+                  <span className="text-ui-meta text-ink-2">
+                    {rule.project} · saved from {rule.origin} · {day(rule.at)}
+                  </span>
+                </span>
+                <button type="button" onClick={() => void client.forgetMcpRule(rule.projectId, rule.key).then(load, onError)} className="ml-auto h-[26px] px-space-2">
+                  Revoke
+                </button>
+              </li>
+          ))}
+          {allowed.length === 0 && <li className="p-space-3 text-ui-meta text-ink-2">No saved servers. Choose "Always for" when a tool asks.</li>}
+        </ul>
 
         <h3 className="text-ui-label text-ink-2">Network hosts</h3>
         <p className="flex items-center gap-space-2 rounded-radius-ml border border-line p-space-3 text-ink-2">

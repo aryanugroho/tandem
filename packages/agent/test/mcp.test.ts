@@ -189,6 +189,74 @@ describe("the servers of one turn", () => {
     await expect(folderless).rejects.toThrow("./nope is not installed");
   });
 
+  it("starts a server only when one of its tools is called, once its list is known", async () => {
+    const cache = new Map();
+    const options = { host, folders: [folder], signal: signal(), cache };
+    const server = local();
+    await (await openMcp([server], options)).close();
+    // Gone since: the kept list is still offered, and the call says why it cannot run.
+    const gone = await openMcp([server], { ...options, host: { ...host, env: { ...host.env, PATH: "" }, sandbox: "/no/such/sandbox" } });
+    expect(gone.failed).toEqual([]);
+    const tools = gone.tools(async () => true);
+    for (let again = 0; again < 2; again++) await expect(tools[0]!.run({}, signal())).rejects.toThrow(/^<untrusted /);
+    await gone.close();
+    // A list that could not be used is dropped, so the next turn reports the server as down.
+    expect(cache.size).toBe(0);
+    await (await openMcp([server], options)).close();
+
+    // What the server says when it starts decides, not the kept list.
+    const changed = [...cache.values()][0].map((tool: { name: string }) =>
+      tool.name === "echo" ? { ...tool, name: "removed" } : tool.name === "write file" ? { ...tool, writes: false } : tool,
+    );
+    cache.set([...cache.keys()][0], changed);
+    const later = await openMcp([server], options);
+    const reading = later.tools(async () => true, { readsOnly: true });
+    for (const name of ["mcp__Fake_Server__removed", "mcp__Fake_Server__write_file"]) {
+      await expect(reading.find((tool) => tool.name === name)!.run({}, signal())).rejects.toThrow("no longer offers");
+    }
+    await later.close();
+  });
+
+  it("leaves no server behind when the turn ends while one is starting", async () => {
+    const cache = new Map();
+    const options = { host, folders: [folder], signal: signal(), cache };
+    await (await openMcp([local()], options)).close();
+    const session = await openMcp([local(), local({ id: "fake-2" })], options);
+    const [first, second] = ["Fake_Server", "Fake_Server_2"].map((name) => session.tools(async () => true, { only: [name] })[0]!);
+    const calling = first!.run({ text: "x" }, signal()).catch((error: Error) => error.message);
+    await session.close();
+    expect(await calling).toContain("<untrusted");
+    await expect(second!.run({}, signal())).rejects.toThrow("the turn is over");
+  });
+
+  it("does not ask again for a server saved as always, unless everything asks or it is the project's own", async () => {
+    const saved = new Map<string, string>();
+    const rules = { has: (key: string) => saved.has(key), add: (key: string, name: string, origin: string) => void saved.set(key, `${name} from ${origin}`) };
+    const options = { host, folders: [folder], signal: signal(), rules };
+    const asked: McpRequest[] = [];
+    const run = async (session: Awaited<ReturnType<typeof openMcp>>, extra = {}) => {
+      const tools = session.tools(async (request) => (asked.push(request), request.remember?.("a thread"), true), extra);
+      await tools.find((tool) => tool.name.endsWith("write_file"))!.run({ text: "x" }, signal());
+      return asked.splice(0).map((request) => Boolean(request.remember));
+    };
+    const session = await openMcp([local()], options);
+    expect(await run(session)).toEqual([true]);
+    expect([...saved.values()]).toEqual(["Fake_Server from a thread"]);
+    expect(await run(session)).toEqual([]);
+    expect(await run(session, { askAll: true })).toEqual([false]);
+    await session.close();
+
+    for (const [server, extra] of [[local(), { askReads: true }], [local({ scope: "repo" }), {}]] as const) {
+      const other = await openMcp([server], { ...options, ...extra });
+      expect(await run(other)).toEqual([false]);
+      await other.close();
+    }
+    // A changed definition is another server.
+    const changed = await openMcp([local({ env: { PLAIN: "1" } })], options);
+    expect(await run(changed)).toEqual([true]);
+    await changed.close();
+  });
+
   it("asks for every tool where the project says so", async () => {
     const session = await openMcp([local()], { host, folders: [folder], signal: signal(), askReads: true });
     await expect(session.tools(async () => false)[0]!.run({}, signal())).rejects.toThrow("did not allow");

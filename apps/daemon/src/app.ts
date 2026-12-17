@@ -511,6 +511,13 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
         store.addEvent(sessionId, id!, { type: "worktree-removed", branchKept });
         return sendJson(response, 200, { branchKept });
       }
+      case "GET mcp-rules":
+        return sendJson(response, 200, mcp.always());
+      case "POST mcp-rules": {
+        const body = await readBody(request);
+        if (!mcp.forget(text(body["projectId"], "projectId"), text(body["key"], "key"))) throw new HttpError(404, "no such rule");
+        return sendJson(response, 200, { ok: true });
+      }
       case "GET rules":
         return sendJson(response, 200, store.rules());
       // A rule is made only from a command the user was shown and allowed, never from free text.
@@ -573,7 +580,7 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
         const { approved } = await readBody(request);
         const waiting = approvals.get(id!);
         if (!waiting) throw new HttpError(404, "nothing is waiting for that approval");
-        waiting.answer(approved === "turn" ? "turn" : approved === true ? "once" : "deny");
+        waiting.answer(approved === "turn" || approved === "always" ? approved : approved === true ? "once" : "deny");
         return sendJson(response, 200, { ok: true });
       }
       default:
