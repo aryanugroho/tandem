@@ -485,6 +485,19 @@ describe("project settings", () => {
     const bare = await call("/projects", { body: { name: "bare" } });
     expect((await call(`/projects/${bare.body.id}`, { body: { context: [{ path: own }] } })).body.error).toContain("not in a project folder");
     expect((await call(`/projects/${bare.body.id}`)).body).toMatchObject({ git: false, instructions: [] });
+    // Removing a folder removes its pins.
+    const dropped = await call(route, { body: { folders: [{ path: other }] } });
+    expect(dropped.body.settings.context).toEqual([{ path: other, mode: "relevant" }]);
+
+    reply([{ type: "tool-call", call: { id: "1", name: "start_threads", input: { tasks: [{ title: "t", brief: "b" }] } } }]);
+    const session = await newSession(made.body.id);
+    const turn = call(`/sessions/${session}/messages`, { body: { text: "go" } });
+    await until(async () => (await eventsOf(session)).some((entry) => entry.event.type === "plan"));
+    const busy = await call(route, { body: { folders: [{ path: own }] } });
+    expect([busy.status, busy.body.error]).toEqual([409, expect.stringContaining("stops working")]);
+    await call(`/sessions/${session}/cancel`, { method: "POST" });
+    await turn;
+
     expect((await call("/projects/none")).status).toBe(404);
     expect((await call("/projects/none", { body: {} })).status).toBe(404);
     // A folder removed from disk does not break the page.

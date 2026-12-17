@@ -66,15 +66,20 @@ function pinnedSections(policy: Policy, settings: ProjectSettings | undefined, f
   ];
 }
 
-export type ProjectContext = { memory?: Memory[]; settings?: ProjectSettings | undefined };
+export type ProjectContext = {
+  memory?: Memory[];
+  settings?: ProjectSettings | undefined;
+  /** A folder whose instruction files another checkout already gives. */
+  replaced?: string;
+};
 
 /** What every agent of a project is told: its instruction files, pinned files, memory and reply language. */
-export function projectSections(policy: Policy, { memory = [], settings }: ProjectContext): { sections: string[]; files: string[] } {
+export function projectSections(policy: Policy, { memory = [], settings, replaced }: ProjectContext): { sections: string[]; files: string[] } {
   const files: string[] = [];
   const instructions: string[] = [];
   // A closed folder holds other threads' checkouts, whose instruction files are not this project's.
   const closed = (policy.closed ?? []).map(canonicalPath);
-  for (const folder of policy.folders.filter(({ path }) => !closed.some((outer) => isInside(outer, canonicalPath(path))))) {
+  for (const folder of policy.folders.filter(({ path }) => path !== replaced && !closed.some((outer) => isInside(outer, canonicalPath(path))))) {
     for (const file of findInstructions(folder.path)) {
       instructions.push(wrapInstructions(file, readAllowed("coordinator", policy, file)));
       files.push(file);

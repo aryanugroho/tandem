@@ -125,7 +125,15 @@ export function decide(role: Role, action: Action, policy: Policy): Decision {
   }
   if (!folder) return { kind: "ask", reason: "writing outside the project folders", path: target };
   if (folder.access === "ro") return { kind: "deny", reason: "this folder is read-only" };
-  if ((policy.guarded ?? []).some((memory) => isInside(canonicalPath(memory), target))) {
+  // Case-folded: a folder that does not exist yet keeps the case it was asked for.
+  const guarded = (policy.guarded ?? [])
+    .map((memory) => canonicalPath(memory).toLowerCase())
+    .find((memory) => isInside(memory, target.toLowerCase()));
+  if (guarded !== undefined) {
+    // What is remembered is loaded as instructions, so it is added where all of it is shown.
+    if (path.basename(guarded) === "memory" || path.relative(guarded, target.toLowerCase()).split(path.sep)[1] === "memory") {
+      return { kind: "deny", reason: "memory is changed with the remember tool or in Settings" };
+    }
     return { kind: "ask", reason: "saved memory is read by every later conversation", path: target };
   }
   if (!folder.trusted) return { kind: "ask", reason: "this folder is not trusted", path: target };

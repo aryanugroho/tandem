@@ -112,6 +112,9 @@ function fileTools(options: TurnOptions, policy: Policy, cwd: string, checkpoint
   };
 }
 
+// Control, formatting (direction overrides, zero width, tags) and blank filler characters.
+const unseen = /[\p{Cc}\p{Cf}\p{Co}\u{E0100}-\u{E01EF}\u115F\u1160\u3164\uFFA0]/u;
+
 /** Lets an agent keep a decision, fact or preference. Every call asks, and shows exactly what is saved. */
 function rememberTool(options: TurnOptions, project: Project, threadId: string | null, source: string): Tool {
   return {
@@ -126,10 +129,13 @@ function rememberTool(options: TurnOptions, project: Project, threadId: string |
     async run(input) {
       const { kind, text } = (input ?? {}) as { kind?: unknown; text?: unknown };
       const known = memoryKinds.find((value) => value === kind);
-      if (!known || typeof text !== "string" || text.trim() === "" || text.trim().length > maxMemoryText) {
+      // One paragraph, so nothing hides below blank lines.
+      const line = typeof text === "string" ? text.replace(/\s+/g, " ").trim() : "";
+      if (!known || line === "" || line.length > maxMemoryText) {
         throw new Error(`give a kind (${memoryKinds.join(", ")}) and a text of up to ${maxMemoryText} characters`);
       }
-      if (redact(text) !== text) throw new Error("this looks like it holds a secret, which is never saved to memory");
+      if (unseen.test(line)) throw new Error("this has characters that do not show, which are never saved to memory");
+      if (redact(line) !== line) throw new Error("this looks like it holds a secret, which is never saved to memory");
       const approvalId = randomUUID();
       options.emit(threadId, {
         type: "approval",
@@ -137,12 +143,12 @@ function rememberTool(options: TurnOptions, project: Project, threadId: string |
         tool: "remember",
         path: memoryFolder(options.storageRoot, project.name),
         reason: "memory goes into every later chat in this project",
-        preview: `${known}: ${text.trim()}`,
+        preview: `${known}: ${line}`,
       });
       const answer = await options.approve(approvalId);
       options.emit(threadId, { type: "approval-answer", approvalId, answer });
       if (answer === "deny") throw new Error("the user did not want this remembered");
-      addMemory(options.storageRoot, project.name, { kind: known, source, text });
+      addMemory(options.storageRoot, project.name, { kind: known, source, text: line });
       return "Saved to project memory.";
     },
   };
@@ -214,8 +220,7 @@ function threadTool(options: TurnOptions, policy: Policy, tools: FileTools, orig
       // The thread's own checkout, or the project folders.
       const own = isolated?.policy ?? policy;
       // Its own checkout stands in for the main one, so instructions are not repeated.
-      const read = isolated ? own.folders.filter((folder) => folder.path !== project!.folders[0]!.path) : own.folders;
-      const { sections } = projectSections({ ...own, folders: read }, known());
+      const { sections } = projectSections(own, { ...known(), ...(isolated ? { replaced: project!.folders[0]!.path } : {}) });
       const events = runAgent({
         provider,
         system: [system, ...sections].join("\n\n"),
@@ -223,7 +228,7 @@ function threadTool(options: TurnOptions, policy: Policy, tools: FileTools, orig
         // Threads get no thread tool, so they cannot delegate further.
         tools: [
           ...(task.edits ? tools("executor", thread.id, isolated?.policy) : readTools("researcher", policy, policy.folders[0]!.path)),
-          ...(project ? [rememberTool(options, project, thread.id, task.title)] : []),
+          ...(project && task.edits ? [rememberTool(options, project, thread.id, task.title)] : []),
         ],
         signal,
       });

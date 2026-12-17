@@ -164,6 +164,9 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
   /** The settings in the body, checked, over the ones saved now. */
   function changedSettings(id: string, body: Record<string, unknown>): ProjectSettings {
     const next = store.projectSettings(id);
+    const folders = store.project(id)!.folders;
+    // Pins in a folder that was removed go with it.
+    next.context = next.context.filter((pin) => folders.some((folder) => isInside(folder.path, pin.path)));
     if (body["language"] !== undefined) {
       const language = replyLanguages.find((known) => known === body["language"]) ?? null;
       if (language === null && body["language"] !== null) throw new HttpError(400, "unknown language");
@@ -172,7 +175,6 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
     if (body["worktrees"] !== undefined) next.worktrees = body["worktrees"] === true;
     if (body["context"] !== undefined) {
       if (!Array.isArray(body["context"]) || body["context"].length > 50) throw new HttpError(400, "context must be a short list");
-      const folders = store.project(id)!.folders;
       next.context = body["context"].map((value) => {
         const input = (value ?? {}) as Record<string, unknown>;
         const given = text(input["path"], "path");
@@ -221,6 +223,10 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
         const body = await readBody(request);
         // Folders first: pinned files must be inside what the project has afterwards.
         if (body["folders"] !== undefined) {
+          // A running turn read the old folders and would keep using them.
+          if ([...running.keys()].some((sessionId) => store.session(sessionId)!.projectId === id)) {
+            throw new HttpError(409, "change folders after this project stops working");
+          }
           if (!Array.isArray(body["folders"]) || body["folders"].length === 0) throw new HttpError(400, "a project needs a folder");
           const folders = body["folders"].map((folder) => projectFolder(folder, own()));
           if (new Set(folders.map((folder) => folder.path)).size !== folders.length) throw new HttpError(400, "a folder is listed twice");

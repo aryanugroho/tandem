@@ -156,7 +156,8 @@ describe("runTurn", () => {
     await runTurn({ ...options, approve: async () => "deny" });
     chmodSync(path.join(project, "locked"), 0o755);
     expect(existsSync(memory)).toBe(false);
-    expect(events.find((entry) => entry.event.type === "approval")!.event).toMatchObject({ path: memory });
+    // Memory is not written by file tools at all, so there is nothing to approve.
+    expect(events.filter((entry) => entry.event.type === "approval")).toEqual([]);
     const changed = events.flatMap((entry) => (entry.event.type === "changed" ? [entry.event] : []));
     expect(changed.map((event) => event.path)).toEqual([path.join(project, "ok.txt")]);
     expect(store.checkpoint(changed[0]!.checkpoint)).toHaveLength(1);
@@ -289,6 +290,17 @@ describe("writing threads in a git project", () => {
     expect(store.threads(session.id)).toEqual([]);
   });
 
+  it("keep the pinned files of the checkout they came from", async () => {
+    const repo = repository("pinned");
+    writeFileSync(path.join(repo, "notes.md"), "PINNED TEXT");
+    const fake = fakeProvider([edits, say("changed"), say("summary")]);
+    const { store, options } = setup(fake.provider);
+    const app = store.createProject("pinned", [{ path: repo, access: "rw", trusted: true }]);
+    store.saveProjectSettings(app.id, { language: null, worktrees: true, context: [{ path: path.join(repo, "notes.md"), mode: "always" }] });
+    await runTurn({ ...options, sessionId: store.createSession(app.id).id });
+    expect(fake.requests[1]!.system).toContain("PINNED TEXT");
+  });
+
   it("have their changes committed, or say why not", async () => {
     for (const name of ["committed", ""]) {
       const repo = repository(`commit-${name || "refused"}`);
@@ -393,7 +405,7 @@ describe("memory", () => {
     const answers = ["once", "once", "turn", "deny"] as const;
     const fake = fakeProvider([
       remembering({ kind: "decision", text: "Restore stops." }),
-      callTool("start_threads", { tasks: [{ title: "Trace restore", brief: "b" }] }),
+      callTool("start_threads", { tasks: [{ title: "Trace restore", brief: "b", edits: true }] }),
       remembering({ kind: "fact", text: "Uses git." }),
       say("noted"),
       remembering({ kind: "fact", text: "Not this." }),
@@ -408,6 +420,24 @@ describe("memory", () => {
     expect(kept).toContainEqual(["decision", "a chat", "Restore stops."]);
     expect(kept).toContainEqual(["fact", "Trace restore", "Uses git."]);
     expect(kept.map((entry) => entry[2])).not.toContain("Not this.");
+  });
+
+  it("saves one visible paragraph, exactly as shown", async () => {
+    const hidden = [`a\u202Eb`, `a\u200Bb`, `a\u{E0041}b`, `a\u3164b`].map((text) => remembering({ kind: "fact", text }));
+    const fake = fakeProvider([...hidden, remembering({ kind: "fact", text: "  first\n\n\n\nsecond  " }), say("done")]);
+    const { store, session, events, options } = setup(fake.provider);
+    await runTurn({ ...options, approve: async () => "once" });
+    const shown = events.flatMap((entry) => (entry.event.type === "approval" ? [entry.event.preview] : []));
+    expect(shown).toEqual(["fact: first second"]);
+    expect(listMemory(storageRoot, "app").map((entry) => entry.text)).toContain("first second");
+    expect(toolOutputs(store, session.id).join()).toContain("do not show");
+  });
+
+  it("is not offered to a read-only thread", async () => {
+    const fake = fakeProvider([callTool("start_threads", { tasks: [{ title: "Look", brief: "b" }] }), say("seen"), say("done")]);
+    const { options } = setup(fake.provider);
+    await runTurn(options);
+    expect(fake.requests[1]!.tools.map((tool) => tool.name)).not.toContain("remember");
   });
 
   it("refuses secrets and input it cannot keep, without asking", async () => {
