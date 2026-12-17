@@ -154,8 +154,8 @@ export function openStore(file: string) {
         sessionId,
       ),
 
-    addChange(sessionId: string, checkpoint: number, change: Change): void {
-      run(
+    addChange(sessionId: string, checkpoint: number, change: Change): number {
+      const result = run(
         "INSERT INTO changes (session_id, checkpoint, path, before, after) VALUES (?, ?, ?, ?, ?)",
         sessionId,
         checkpoint,
@@ -163,6 +163,10 @@ export function openStore(file: string) {
         change.before,
         change.after,
       );
+      return Number(result.lastInsertRowid);
+    },
+    removeChange(seq: number): void {
+      run("DELETE FROM changes WHERE seq = ?", seq);
     },
     /** What can still be undone for one checkpoint, oldest first. */
     checkpoint: (id: number): (Change & { sessionId: string })[] =>

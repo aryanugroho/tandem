@@ -64,6 +64,8 @@ Milestones here are a plan, not the PRD's contract.
 | WXCiJO | Voice-over | M11 | todo |  |
 | O3UBLs | Video clip | M11 | todo |  |
 
+PRD criterion 10 (approved writes can be undone) is open for the app: undo works from the CLI only until its control is designed.
+
 ## Screens the canvas does not have yet
 
 These need a design before they are built: context manifest tab, diff review, an undo control in the app (undo works from the CLI), how a plan marks a thread that edits, saved permission rules, compaction notice, restart recovery, relink a moved folder, ACP trust badge, add a custom ACP agent, API key states, spend limit held back, Shortcuts and Companion settings, new job editor, add MCP server form, empty states.

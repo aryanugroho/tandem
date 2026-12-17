@@ -29,6 +29,8 @@ describe("store", () => {
       { sessionId: session.id, path: "/a", before: null, after: "h1" },
       { sessionId: session.id, path: "/b", before: "old", after: "h2" },
     ]);
+    store.removeChange(store.addChange(session.id, 7, { path: "/c", before: null, after: "h3" }));
+    expect(store.checkpoint(7)).toHaveLength(2);
     store.markUndone(7);
     expect(store.checkpoint(7)).toEqual([]);
     store.close();

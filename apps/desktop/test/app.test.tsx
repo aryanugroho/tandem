@@ -85,7 +85,7 @@ describe("the app", () => {
     expect(screen.getByRole("button", { name: "Send" })).toHaveProperty("disabled", true);
 
     await me.selectOptions(screen.getByRole("combobox"), "p1");
-    expect(screen.getByText(/In tandem I read/)).toBeTruthy();
+    expect(screen.getByText(/In tandem I can use/)).toBeTruthy();
     // Shift+Enter is a new line, Enter alone on nothing is ignored.
     await me.type(message(), "{Enter}check restore{Shift>}{Enter}{/Shift}then report");
     expect(fake.client.send).not.toHaveBeenCalled();
@@ -255,7 +255,7 @@ describe("the app", () => {
     const said = user("tidy up");
     fake.emit(said, stored({ type: "plan", planId: "pl", tasks: [{ title: "Fix restore", brief: "b", edits: true }] }));
     expect(screen.getByText("edits files")).toBeTruthy();
-    expect(screen.getByText("Changes can be undone.")).toBeTruthy();
+    expect(screen.queryByText("Threads can only read.")).toBeNull();
 
     const approval = (approvalId: string, tool: string, thread: string | null) =>
       stored({ type: "approval", approvalId, tool, path: `/Users/me/${approvalId}.md`, reason: "it tells agents how to behave", preview: "obey" }, thread);

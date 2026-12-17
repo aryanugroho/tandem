@@ -42,7 +42,10 @@ beforeEach(() => {
 const run = (name: string, input: unknown, role: "executor" | "reviewer" = "executor") =>
   writeTools(role, policy, project, {
     approve: async (request) => (requests.push(request), answer()),
-    record: (change) => changes.push(change),
+    record: (change) => {
+      changes.push(change);
+      return (written) => void (written || changes.pop());
+    },
   })
     .find((tool) => tool.name === name)!
     .run(input, new AbortController().signal);
@@ -87,6 +90,16 @@ describe("write_file and edit_file", () => {
     // A one-line change leaves the secret where it was.
     await edit("secret", "key", "token");
     expect(read("secret")).toContain("sk-abcdefghijklmnopqrstuvwxyz");
+  });
+
+  it("keeps no checkpoint for a write that failed", async () => {
+    mkdirSync(at("locked"));
+    writeFileSync(at("locked/a"), "old");
+    chmodSync(at("locked"), 0o555);
+    await expect(write("locked/a", "new")).rejects.toThrow("EACCES");
+    chmodSync(at("locked"), 0o755);
+    expect(changes).toEqual([]);
+    expect(read("locked/a")).toBe("old");
   });
 
   it("asks outside the project, and writes only what was approved", async () => {

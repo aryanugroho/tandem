@@ -6,7 +6,7 @@
 - **Folders.** Paths are resolved through symlinks before the boundary check. Dangling links are refused.
 - **Never read.** `.env*` (not templates), `*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_*`, `keys/`, `.ssh/`, `.aws/`, `.gnupg/`, `.netrc`, `.npmrc`.
 - **Commands** are argument vectors, spawned without a shell. A saved rule matches the exact vector only. Deleting, privilege, network and shell programs, and git commands that push or rewrite history, ask even when a rule exists.
-- **Files that can run commands later** (`.git/`, hooks, editor, agent and MCP config) and instruction files (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`) ask before a write.
+- **Files that can run commands later** (`.git/`, hooks, editor, agent and MCP config) instruction files (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`) and saved memory in `~/Tandem` ask before a write.
 - **Every write is checkpointed** first, in Tandem's private data. Undo restores everything one message changed, or nothing if a file was changed again since.
 - **Writes** replace the file by rename, so a link at the target is never followed. Binary files, hard-linked files and files over 1 MB are not changed, and a file holding secrets is never rewritten whole.
 - **Tandem's own data directory** (database and launch token) is denied to every agent file tool.

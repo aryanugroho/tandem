@@ -15,6 +15,8 @@ export type Policy = {
   allowedHosts: string[];
   /** Tandem's own data: the launch token there would let an agent approve itself. */
   denied?: string[];
+  /** Folders where every write asks, such as saved memory. */
+  guarded?: string[];
 };
 
 export function isDenied(policy: Policy, target: string): boolean {
@@ -104,6 +106,9 @@ export function decide(role: Role, action: Action, policy: Policy): Decision {
   }
   if (!folder) return { kind: "ask", reason: "writing outside the project folders", path: target };
   if (folder.access === "ro") return { kind: "deny", reason: "this folder is read-only" };
+  if ((policy.guarded ?? []).some((memory) => isInside(canonicalPath(memory), target))) {
+    return { kind: "ask", reason: "saved memory is read by every later conversation", path: target };
+  }
   if (!folder.trusted) return { kind: "ask", reason: "this folder is not trusted", path: target };
   const inside = path.relative(folder.path, target).toLowerCase().split(path.sep);
   if (inside.some((segment) => executableConfig.has(segment))) {

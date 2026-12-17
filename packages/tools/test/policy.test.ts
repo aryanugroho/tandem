@@ -30,6 +30,11 @@ const kind = (action: Action, role: Role = "executor") => decide(role, action, p
 const command = (argv: string[], cwd = at("project")) => kind({ type: "command", argv, cwd });
 
 describe("files", () => {
+  it("asks before writing into a guarded folder, also one that does not exist yet", () => {
+    const guarded = { ...policy, guarded: [at("project", "memory")] };
+    expect(decide("executor", { type: "write", path: at("project", "memory", "a.md") }, guarded).kind).toBe("ask");
+    expect(decide("executor", { type: "write", path: at("project", "a.md") }, guarded).kind).toBe("allow");
+  });
   it("asks before changing a file that tells agents how to behave", () => {
     for (const name of ["AGENTS.md", "pkg/claude.md", "GEMINI.md"]) {
       expect(kind({ type: "write", path: at("project", name) })).toBe("ask");

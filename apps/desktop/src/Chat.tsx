@@ -54,9 +54,7 @@ function Plan({ item, view, running, onAnswer, onOpenThread }: PlanProps) {
           <button type="button" onClick={() => onAnswer(item.planId, false)} className="h-[26px] rounded-radius-md px-space-2">
             Not now
           </button>
-          <p className="ml-auto text-ui-meta text-ink-2">
-            {item.tasks.some((task) => task.edits) ? "Changes can be undone." : "Threads can only read."}
-          </p>
+          {!item.tasks.some((task) => task.edits) && <p className="ml-auto text-ui-meta text-ink-2">Threads can only read.</p>}
         </div>
       )}
     </section>

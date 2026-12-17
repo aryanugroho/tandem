@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import path from "node:path";
 import type { AgentEvent, Answer, ModelProvider, PlanTask, Tool } from "@tandem/core";
 import type { Store } from "@tandem/store";
 import { type Folder, type Policy, readTools, type Role, wrapUntrusted, writeTools } from "@tandem/tools";
@@ -53,8 +54,11 @@ function fileTools(options: TurnOptions, policy: Policy, cwd: string, checkpoint
         return answer !== "deny";
       },
       record(change) {
-        options.store.addChange(options.sessionId, checkpoint, change);
-        options.emit(threadId, { type: "changed", checkpoint, path: change.path });
+        const seq = options.store.addChange(options.sessionId, checkpoint, change);
+        return (written) => {
+          if (written) options.emit(threadId, { type: "changed", checkpoint, path: change.path });
+          else options.store.removeChange(seq);
+        };
       },
     }),
   ];
@@ -141,7 +145,10 @@ export async function runTurn(options: TurnOptions): Promise<void> {
   // The storage folder is part of every project and chat.
   const storage: Folder = { path: options.storageRoot, access: "rw", trusted: true };
   const folders = [...(project?.folders ?? []), storage];
-  const policy: Policy = { folders, rules: [], allowedHosts: [], denied: options.denied ?? [] };
+  // Memory is read by every later conversation and thread, so saving to it is the user's call.
+  // shortcut: this covers all of projects/, artifacts too; narrow it when artifacts are written there.
+  const guarded = ["memory", "projects"].map((name) => path.join(options.storageRoot, name));
+  const policy: Policy = { folders, rules: [], allowedHosts: [], denied: options.denied ?? [], guarded };
   const cwd = policy.folders[0]!.path;
 
   const origin = store.addMessage(sessionId, { role: "user", text: options.text });

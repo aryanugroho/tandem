@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AgentEvent, ModelEvent, ModelProvider } from "@tandem/core";
@@ -142,6 +142,23 @@ describe("runTurn", () => {
     expect(changed).toHaveLength(3);
     expect(store.checkpoint(changed[0]!.checkpoint).map((change) => change.before)).toEqual([null, "rules of app/pkg", "laws of app/pkg"]);
     rmSync(target);
+  });
+
+  it("asks before saving to memory, and keeps undo working after a failed write", async () => {
+    mkdirSync(path.join(project, "locked"));
+    chmodSync(path.join(project, "locked"), 0o555);
+    const memory = path.join(storageRoot, "projects", "app", "memory", "fact.md");
+    const write = (file: string, id: string) => callTool("write_file", { path: file, content: "x" }, id);
+    const fake = fakeProvider([write("ok.txt", "1"), write("locked/no.txt", "2"), write(memory, "3"), say("done")]);
+    const { store, events, options } = setup(fake.provider);
+    await runTurn({ ...options, approve: async () => "deny" });
+    chmodSync(path.join(project, "locked"), 0o755);
+    expect(existsSync(memory)).toBe(false);
+    expect(events.find((entry) => entry.event.type === "approval")!.event).toMatchObject({ path: memory });
+    const changed = events.flatMap((entry) => (entry.event.type === "changed" ? [entry.event] : []));
+    expect(changed.map((event) => event.path)).toEqual([path.join(project, "ok.txt")]);
+    expect(store.checkpoint(changed[0]!.checkpoint)).toHaveLength(1);
+    rmSync(path.join(project, "ok.txt"));
   });
 
   it("changes nothing when the user denies an action", async () => {

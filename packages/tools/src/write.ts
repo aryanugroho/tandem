@@ -15,8 +15,11 @@ export type Change = { path: string; before: string | null; after: string };
 export type WriteHooks = {
   /** Resolves false when the user says no. */
   approve(request: WriteRequest): Promise<boolean>;
-  /** Called before the file changes, so the old content is kept even if the write fails halfway. */
-  record(change: Change): void;
+  /**
+   * Called before the file changes, so the old content is kept even if the process dies halfway.
+   * The returned function is told whether the write happened.
+   */
+  record(change: Change): (written: boolean) => void;
 };
 
 const maxPreview = 2000;
@@ -68,8 +71,15 @@ export function writeTools(role: Role, policy: Policy, cwd: string, hooks: Write
     const before = current(file);
     const after = next(before);
     if (Buffer.byteLength(after) > maxFileBytes) throw new Error("file is larger than 1 MB");
-    hooks.record({ path: file, before, after: fingerprint(after) });
-    replace(file, after);
+    const settle = hooks.record({ path: file, before, after: fingerprint(after) });
+    try {
+      replace(file, after);
+    } catch (error) {
+      // A checkpoint for a change that never happened would block undoing the others.
+      settle(false);
+      throw error;
+    }
+    settle(true);
     return `${before === null ? "created" : "changed"} ${file}`;
   }
 
