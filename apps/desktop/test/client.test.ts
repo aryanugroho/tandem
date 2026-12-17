@@ -65,6 +65,7 @@ describe("the desktop client against a real daemon", () => {
     await client.revealStorage();
     expect(await client.artifacts()).toEqual([]);
     await expect(client.revealArtifact("/etc/hosts")).rejects.toThrow("unknown artifact");
+    await expect(client.openLink("file:///etc/hosts")).rejects.toThrow("only web addresses");
     expect(await client.discovered("nothing")).toEqual({ count: 0 });
     expect(await client.runImport({})).toMatchObject({ imported: 0 });
     expect((await client.search("", null)).threads).toEqual([]);

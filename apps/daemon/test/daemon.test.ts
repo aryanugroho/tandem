@@ -40,12 +40,13 @@ const reply = (...turns: ModelEvent[][]) => {
 let daemon: Awaited<ReturnType<typeof start>>;
 const opened: string[][] = [];
 const shown: string[] = [];
+const browsed: string[] = [];
 beforeAll(async () => {
   const open = async (app: string, directory: string) => {
     if (app === "vscode") throw new Error("not installed");
     opened.push([app, directory]);
   };
-  daemon = await start({ dataDirectory: path.join(root, "data"), storageRoot: path.join(root, "Tandem"), userHome: root, provider, open, show: async (file) => void shown.push(file), keychain: keychain.run, fetch: listing, env: {} });
+  daemon = await start({ dataDirectory: path.join(root, "data"), storageRoot: path.join(root, "Tandem"), userHome: root, provider, open, show: async (file) => void shown.push(file), browse: (url) => void browsed.push(url), keychain: keychain.run, fetch: listing, env: {} });
 });
 afterAll(async () => {
   await daemon.stop();
@@ -114,6 +115,10 @@ describe("access", () => {
     expect((await call("/reveal-artifact", { body: { path: "/etc/hosts" } })).status).toBe(404);
     expect((await call("/reveal-artifact", { body: { path: artifact.path } })).status).toBe(200);
     expect(shown.pop()).toBe(artifact.path);
+    expect((await call("/open-link", { body: { url: "file:///etc/hosts" } })).status).toBe(400);
+    expect((await call("/open-link", { body: { url: "not an address" } })).status).toBe(400);
+    expect((await call("/open-link", { body: { url: "https://git-scm.com/docs" } })).status).toBe(200);
+    expect(browsed).toEqual(["https://git-scm.com/docs"]);
     expect((await call("/discovered/nothing")).body).toEqual({ count: 0 });
     expect((await call("/import", { body: { projectId: "nothing" } })).body).toMatchObject({ imported: 0 });
     rmSync(file);

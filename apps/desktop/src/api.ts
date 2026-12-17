@@ -75,6 +75,7 @@ export function createClient({ port, token }: Connection, fetcher: typeof fetch 
     artifacts: () => json<Artifact[]>("/artifacts"),
     discovered: (projectId: string) => json<{ count: number }>(`/discovered/${projectId}`),
     revealArtifact: (path: string) => json("/reveal-artifact", { path }),
+    openLink: (url: string) => json("/open-link", { url }),
     search: (query: string, projectId: string | null, signal?: AbortSignal) => json<SearchResults>("/search", { query, projectId }, signal),
     revealFile: (projectId: string, path: string) => json(`/projects/${projectId}/reveal`, { path }),
     projects: () => json<Project[]>("/projects"),

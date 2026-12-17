@@ -1,3 +1,5 @@
+export type FileTouch = { path: string; access: "read" | "write" };
+
 export type ToolCall = { id: string; name: string; input: unknown };
 
 /** Provider-neutral history, so a conversation can continue on another model. */
@@ -58,7 +60,8 @@ export type AgentEvent =
   | { type: "text"; text: string }
   | { type: "tool-start"; call: ToolCall }
   /** `output` is kept for commands and MCP tools, whose result the app shows. */
-  | { type: "tool-end"; callId: string; name: string; isError: boolean; durationMs: number; output?: string }
+  /** `file` is what an outside agent says the step read or wrote; Tandem's own tools say it in their input. */
+  | { type: "tool-end"; callId: string; name: string; isError: boolean; durationMs: number; output?: string; file?: FileTouch }
   | { type: "quota"; agent: string; windows: QuotaWindow[] }
   | ({ type: "usage" } & Usage)
   | { type: "done"; text: string }

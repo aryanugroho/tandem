@@ -86,6 +86,7 @@ function fakeClient(overrides: Partial<Client> = {}) {
     revealStorage: vi.fn(async () => ({})),
     artifacts: vi.fn(async (): Promise<Artifact[]> => []),
     discovered: vi.fn(async () => ({ count: 0 })),
+    openLink: vi.fn(async () => ({})),
     revealArtifact: vi.fn(async () => ({})),
     imports: vi.fn(async (): Promise<ImportFound[]> => []),
     runImport: vi.fn(async (): Promise<ImportResult> => ({ imported: 0, unchanged: 0, secrets: [], problems: [] })),
@@ -1016,6 +1017,79 @@ describe("reading back", () => {
     scroller.scrollTop = 600;
     fireEvent.scroll(scroller);
     expect(screen.queryByRole("button", { name: /Jump to latest/ })).toBeNull();
+  });
+});
+
+describe("what an answer drew on", () => {
+  const read = (callId: string, path: string, isError = false) => [
+    stored({ type: "tool-start", call: { id: callId, name: "read_file", input: { path } } }),
+    stored({ type: "tool-end", callId, name: "read_file", isError, durationMs: 1 }),
+  ];
+  const wrote = (callId: string, path: string) => [
+    stored({ type: "tool-start", call: { id: callId, name: "Write plan", input: {} } }),
+    stored({ type: "tool-end", callId, name: "Write plan", isError: false, durationMs: 1, file: { path, access: "write" as const } }),
+  ];
+  const artifact = { path: "/Users/me/Tandem/artifacts/app/restore-plan.md", tool: "tandem" as const, kind: "artifact" as const, title: "restore-plan.md", at: 1, messages: 0, source: "s", projectId: "p1", copied: true };
+
+  it("lists sources, opens files and pages, and shows a written document", async () => {
+    const me = userEvent.setup();
+    const fake = fakeClient({ artifacts: vi.fn(async () => [artifact]) });
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await screen.findByRole("button", { name: project.name });
+    await me.click(screen.getByRole("button", { name: project.name }));
+    await me.type(message(), "why?{Enter}");
+    fake.emit(
+      user("why? https://git-scm.com/docs/git-checkout."),
+      ...read("1", "src/restore.ts"),
+      ...read("2", "/elsewhere/notes.md"),
+      ...read("3", "gone.ts", true),
+      ...wrote("4", "../../artifacts/app/restore-plan.md"),
+      ...wrote("5", "/private/Users/me/Tandem/artifacts/app/restore-plan.md"),
+      stored({ type: "text", text: "See restore.ts:44, gone.ts:2 and https://api.example.com:443." }),
+    );
+    await me.click(await screen.findByRole("button", { name: "Open https://git-scm.com/docs/git-checkout" }));
+    expect(fake.client.openLink).toHaveBeenLastCalledWith("https://git-scm.com/docs/git-checkout");
+
+    await me.click(screen.getByRole("button", { name: "restore.ts:44" }));
+    expect(fake.client.revealFile).toHaveBeenLastCalledWith(project.id, `${project.folders[0]!.path}/src/restore.ts`);
+    expect(screen.queryByRole("button", { name: "gone.ts:2" })).toBeNull();
+
+    const cards = await screen.findAllByRole("region", { name: "restore-plan.md" });
+    expect(cards.map((card) => within(card).getByText(/Version/).textContent)).toEqual(["Version 1", "Version 2"]);
+    await me.click(within(cards[1]!).getByRole("button", { name: "Open" }));
+    expect(fake.client.revealArtifact).toHaveBeenLastCalledWith(artifact.path);
+
+    await me.click(screen.getByRole("button", { name: /4 sources/ }));
+    const panel = screen.getByRole("complementary", { name: "Sources" });
+    await me.click(within(panel).getByRole("button", { name: /git-scm\.com/ }));
+    expect(fake.client.openLink).toHaveBeenLastCalledWith("https://git-scm.com/docs/git-checkout");
+    await me.click(within(panel).getByRole("button", { name: /notes\.md/ }));
+    expect(fake.client.revealFile).toHaveBeenLastCalledWith(project.id, "/elsewhere/notes.md");
+    await me.click(within(panel).getByRole("button", { name: "Close sources" }));
+    expect(screen.queryByRole("complementary", { name: "Sources" })).toBeNull();
+    await fake.finish();
+  });
+
+  it("names one source, and offers no file to open outside a project", async () => {
+    const me = userEvent.setup();
+    const fake = fakeClient({ projects: vi.fn(async () => []) });
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.type(message(), "hi{Enter}");
+    fake.emit(user("hi"), ...read("1", "a.ts"), stored({ type: "text", text: "a.ts:1" }), stored({ type: "text", text: "" }));
+    expect(screen.queryByRole("button", { name: "a.ts:1" })).toBeNull();
+    const wide = window.innerWidth;
+    act(() => {
+      window.innerWidth = 480;
+      window.dispatchEvent(new Event("resize"));
+    });
+    await me.click(await screen.findByRole("button", { name: /1 source/ }));
+    await me.click(within(screen.getByRole("complementary", { name: "Sources" })).getByRole("button", { name: "Back" }));
+    expect(screen.queryByRole("complementary", { name: "Sources" })).toBeNull();
+    act(() => {
+      window.innerWidth = wide;
+      window.dispatchEvent(new Event("resize"));
+    });
+    await fake.finish();
   });
 });
 

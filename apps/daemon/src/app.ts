@@ -45,6 +45,8 @@ export type AppOptions = {
   open?: typeof openWith;
   /** Shows a file in Finder. Only tests replace it. */
   show?: typeof reveal;
+  /** Opens a web page in the user's browser. */
+  browse: (url: string) => unknown;
   /** The outside agents threads can run on. Only tests replace them. */
   runtimes?: Record<string, Runtime>;
   /** The agents the user added, and where their variables' values come from. */
@@ -116,7 +118,7 @@ function projectFolder(value: unknown, own: string[]): Folder {
   return { path: real, access: input["access"] === "ro" ? "ro" : "rw", trusted: input["trusted"] === true };
 }
 
-export function createApp({ store, storageRoot, denied, provider, model, open = openWith, show = reveal, runtimes: builtIn = installable, customFile, secret, agentHomes, mcp, agentsFile, providers, permissions, quota, importRoots }: AppOptions): Handler {
+export function createApp({ store, storageRoot, denied, provider, model, open = openWith, show = reveal, browse, runtimes: builtIn = installable, customFile, secret, agentHomes, mcp, agentsFile, providers, permissions, quota, importRoots }: AppOptions): Handler {
   const running = new Map<string, AbortController>();
   // Keyed by plan or approval id. A client that reconnects finds what is still waiting on its session.
   const approvals = new Map<string, { sessionId: string; answer: (answer: Answer) => void }>();
@@ -448,6 +450,13 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
       case "POST reveal-storage":
         await show(storageRoot);
         return sendJson(response, 200, {});
+      // Only the user asks for this, and only web addresses are opened.
+      case "POST open-link": {
+        const url = URL.parse(text((await readBody(request))["url"], "url"));
+        if (url?.protocol !== "https:" && url?.protocol !== "http:") throw new HttpError(400, "only web addresses can be opened");
+        await browse(url.href);
+        return sendJson(response, 200, {});
+      }
       case "GET artifacts":
         return sendJson(response, 200, await imports.artifacts());
       case "GET discovered/:id":

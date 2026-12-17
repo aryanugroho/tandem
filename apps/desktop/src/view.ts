@@ -1,8 +1,8 @@
-import type { ThreadWorktree, AgentEvent, Answer, PlanTask, ToolCall, Variant } from "@tandem/core";
+import type { ThreadWorktree, AgentEvent, FileTouch, Answer, PlanTask, ToolCall, Variant } from "@tandem/core";
 import type { StoredEvent } from "@tandem/store";
 
 export type ThreadState = "running" | "completed" | "failed" | "cancelled" | "interrupted" | "held" | "moved";
-export type Step = { call: ToolCall; done: boolean; isError: boolean; durationMs: number; output?: string };
+export type Step = { call: ToolCall; done: boolean; isError: boolean; durationMs: number; output?: string; file?: FileTouch };
 export type ThreadView = {
   id: string;
   title: string;
@@ -75,10 +75,10 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
   // The card comes after everything its message led to, so it is placed when the next message starts.
   const unplaced: ChangesItem[] = [];
   const started = (call: ToolCall): Step => ({ call, done: false, isError: false, durationMs: 0 });
-  const ended = (steps: Step[], end: { callId: string; isError: boolean; durationMs: number; output?: string }) => {
+  const ended = (steps: Step[], end: { callId: string; isError: boolean; durationMs: number; output?: string; file?: FileTouch }) => {
     // The plan's own call shows as the plan, so it has no step to end.
     const step = steps.find((candidate) => candidate.call.id === end.callId && !candidate.done);
-    if (step) Object.assign(step, { done: true, isError: end.isError, durationMs: end.durationMs, output: end.output });
+    if (step) Object.assign(step, { done: true, isError: end.isError, durationMs: end.durationMs, output: end.output, ...(end.file ? { file: end.file } : {}) });
   };
 
   for (const { seq, at, threadId, event } of events) {
@@ -220,3 +220,69 @@ export function ago(at: number, now: number): string {
 
 export const byteSize = (bytes: number) =>
   bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : bytes < 1024 ** 3 ? `${Math.round(bytes / 1024 ** 2)} MB` : `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+
+export const linksIn = (text: string) => [...new Set((text.match(/https?:\/\/[^\s<>()[\]"'`]+/g) ?? []).map((url) => url.replace(/[.,;:!?]+$/, "")))];
+
+/** "src/restore.ts:44" and the like, as an answer names them. Addresses are not files. */
+export const fileRefs = (text: string) => [...new Set(text.replace(/https?:\/\/\S+/g, " ").match(/[\w@./-]*\w\.[A-Za-z]{1,8}:\d+\b/g) ?? [])];
+
+export type Source = { kind: "link" | "file"; target: string };
+
+/** The file a step that worked read or wrote, whichever agent ran it. */
+function touched(step: Step): FileTouch | undefined {
+  if (!step.done || step.isError) return;
+  if (step.file) return step.file;
+  const access = step.call.name === "read_file" ? "read" : /^(write|edit)_file$/.test(step.call.name) ? "write" : undefined;
+  const path = (step.call.input as { path?: unknown } | undefined)?.path;
+  if (access && typeof path === "string") return { path, access };
+}
+
+/** The steps an item stands for: its own, or those of the thread it says has finished. */
+const stepsAt = (view: View, item: Item): Step[] =>
+  item.kind === "step" ? [item.step] : item.kind === "finished" ? view.threads.get(item.threadId)!.steps : [];
+
+/** What the answer ending at `index` drew on: the files read and the addresses named since the question. */
+export function sourcesFor(view: View, index: number): Source[] {
+  const files = new Set<string>();
+  const links = new Set<string>();
+  for (let at = index; at >= 0; at--) {
+    const item = view.items[at]!;
+    for (const step of stepsAt(view, item)) {
+      const file = touched(step);
+      if (file?.access === "read") files.add(file.path);
+    }
+    if (item.kind === "user" || item.kind === "coordinator") linksIn(item.text).forEach((url) => links.add(url));
+    if (item.kind === "user") break;
+  }
+  return [...[...links].map((target): Source => ({ kind: "link", target })), ...[...files].map((target): Source => ({ kind: "file", target }))];
+}
+
+/** Whether this answer is the last one before the next question, where its sources are listed. */
+export const closesTurn = (items: Item[], index: number) => {
+  const next = items.slice(index + 1).find((item) => item.kind === "user" || item.kind === "coordinator");
+  return next?.kind !== "coordinator";
+};
+
+/** Where a path points under the artifacts folder, however the agent spelled the way there. */
+const kept = (file: string) => (file.includes("/artifacts/") ? file.slice(file.lastIndexOf("/artifacts/")) : undefined);
+
+/** The documents among `known` that were written at this item, each with which writing of it that was. */
+export function writtenAt<Document extends { path: string }>(view: View, index: number, known: Document[]): { document: Document; version: number }[] {
+  const writes = (item: Item) =>
+    stepsAt(view, item).flatMap((step) => {
+      const file = touched(step);
+      return file?.access === "write" ? [kept(file.path)] : [];
+    });
+  const here = new Set(writes(view.items[index]!));
+  if (!here.size) return [];
+  const before = view.items.slice(0, index + 1).flatMap(writes);
+  return known
+    .filter((document) => here.has(kept(document.path)))
+    .map((document) => ({ document, version: before.filter((written) => written === kept(document.path)).length }));
+}
+
+/** A file an answer names, matched with one it read: only those can be opened for sure. */
+export const readAs = (ref: string, sources: Source[]) => {
+  const file = `/${ref.replace(/:\d+$/, "").replace(/^(\.\/)+/, "")}`;
+  return sources.find((source) => source.kind === "file" && `/${source.target}`.endsWith(file))?.target;
+};

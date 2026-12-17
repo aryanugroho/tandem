@@ -52,6 +52,13 @@ function reply(request: ModelRequest): ModelEvent[] {
     if (after.role === "tool") return [call("run2", "run_command", { argv: ["/bin/cat", "restore.ts", "missing.ts"] }), usage];
     return [call("plant", "write_file", { path: "planted.txt", content: "new" }), usage];
   }
+  if (request.messages.findLast((message) => message.role === "user")!.text.startsWith("Write the plan")) {
+    const after = request.messages.at(-1)!;
+    if (after.role !== "tool") return [call("seen", "read_file", { path: "restore.ts" }), usage];
+    const folder = /save it as Markdown in (.+?)\.\n/.exec(`${request.system}\n`)![1]!;
+    if (after.name === "read_file") return [call("doc", "write_file", { path: `${folder}/restore-plan.md`, content: "# Restore safety plan\n" }), usage];
+    return [{ type: "text", text: "The plan is kept. The fix belongs at restore.ts:1." }, usage];
+  }
   if (request.messages.findLast((message) => message.role === "user")!.text === "Tag the bug") {
     if (request.messages.at(-1)!.role === "tool") return [{ type: "text", text: "Tagged it." }, usage];
     return [call("m1", "mcp__linear__echo", { text: "LIN-241" }), call("m2", "mcp__linear__write_file", { text: "priority" }), usage];
@@ -413,6 +420,16 @@ describe("the desktop UI, end to end", () => {
     await page.getByRole("button", { name: "Use as they are" }).click();
     await page.getByRole("complementary", { name: "Artifacts" }).getByRole("button", { name: /Guard the restore/ }).waitFor();
     await shot("artifacts");
+    // An answer shows what it read, and the document it wrote.
+    await page.getByRole("textbox", { name: "Message" }).fill("Write the plan, see https://git-scm.com/docs/git-checkout");
+    await page.keyboard.press("Enter");
+    await page.getByRole("region", { name: "restore-plan.md" }).getByText("Version 1").waitFor();
+    await page.getByRole("button", { name: "restore.ts:1" }).waitFor();
+    await shot("answer-cards");
+    await page.getByRole("button", { name: /2 sources/ }).click();
+    await page.getByRole("complementary", { name: "Sources" }).waitFor();
+    await shot("sources");
+    await page.getByRole("button", { name: "Close sources" }).click();
     await page.getByRole("button", { name: /^Threads/ }).first().click();
     await page.getByRole("button", { name: "Settings" }).click();
     await page.getByRole("button", { name: "Agents" }).click();

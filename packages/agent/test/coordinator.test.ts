@@ -825,6 +825,7 @@ describe("work brought from other tools", () => {
     await runTurn(options);
     expect(fake.requests[0]!.system).toContain("the restore plan");
     expect(fake.requests[0]!.system).not.toContain("another project's");
+    expect(fake.requests[0]!.system).toContain(`save it as Markdown in ${path.join(options.storageRoot, "artifacts", app.name)}.`);
   });
 });
 

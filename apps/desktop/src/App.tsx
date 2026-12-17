@@ -13,7 +13,8 @@ import { QuotaMonitor } from "./QuotaMonitor.tsx";
 import { Sidebar } from "./Sidebar.tsx";
 import { ThreadsPanel } from "./Threads.tsx";
 import { ArtifactsPanel, FoundCard, type PanelTab, PanelTabs } from "./Artifacts.tsx";
-import { compactCount, deriveView, tilde, spent } from "./view.ts";
+import { SourcesPanel } from "./Sources.tsx";
+import { compactCount, deriveView, tilde, spent, type Source } from "./view.ts";
 import { filled, open, openWindows, resetText, usedText } from "./windows.ts";
 
 /** How often a conversation that works without this window's stream is read again. */
@@ -74,6 +75,8 @@ export function App({ client, pickFolder, start }: { client: Client; pickFolder:
   // What other tools did in a project that is not listed yet, and how many times the user has acted on it.
   const [found, setFound] = useState<{ projectId: string; count: number }>();
   const [bringing, setBringing] = useState(false);
+  // The list behind an answer's "N sources", shown in the right panel.
+  const [sources, setSources] = useState<Source[]>();
   const [brought, setBrought] = useState(0);
   const drawerBox = useRef<HTMLDivElement>(null);
   const drawerOpener = useRef<HTMLButtonElement>(null);
@@ -219,6 +222,7 @@ export function App({ client, pickFolder, start }: { client: Client; pickFolder:
     setReadUpTo(null);
   };
 
+  useEffect(() => setSources(undefined), [sessionId]);
   const inChat = Boolean(sessionId);
   // Settings has its own import page, so leaving it is a reason to look again.
   const inSettings = Boolean(settings);
@@ -387,7 +391,17 @@ export function App({ client, pickFolder, start }: { client: Client; pickFolder:
 
   // What waits in this chat would otherwise hide behind the threads or a diff.
   const waitingHere = Boolean(home?.needs.some((need) => need.sessionId === sessionId));
-  const covered = compact && (onThreads || Boolean(review));
+  const covered = compact && (onThreads || Boolean(review) || Boolean(sources));
+  // A relative path is one in the project's first folder, where its agents work.
+  const showFile = (file: string) => void client.revealFile(project!.id, file.startsWith("/") ? file : `${project!.folders[0]!.path}/${file}`).catch(fail);
+  const sourcesPanel = sources && (
+    <SourcesPanel
+      sources={sources}
+      full={compact}
+      onOpen={(source) => (source.kind === "link" ? void client.openLink(source.target).catch(fail) : showFile(source.target))}
+      onClose={() => setSources(undefined)}
+    />
+  );
   const changes = review && (
     <ChangesPanel
       key={review.checkpoint}
@@ -626,6 +640,11 @@ export function App({ client, pickFolder, start }: { client: Client; pickFolder:
                       void send("", on, from);
                     }}
                     onLimit={() => setSettings({ projectId: null })}
+                    documents={artifacts.filter((each) => each.tool === "tandem")}
+                    onDocument={(document) => void client.revealArtifact(document.path).catch(fail)}
+                    onLink={(url) => void client.openLink(url).catch(fail)}
+                    onFile={showFile}
+                    onSources={setSources}
                     onAnswer={(planId, approved) => void client.approve(planId, approved).catch(fail)}
                     onDecide={(approvalId, answer) => void client.approve(approvalId, answer).catch(fail)}
                     project={project?.name}
@@ -670,7 +689,7 @@ export function App({ client, pickFolder, start }: { client: Client; pickFolder:
               {covered && (
                 <div className="absolute inset-0 flex flex-col bg-surface">
                   {alert && <div className="px-space-4 py-space-2">{alert}</div>}
-                  {review ? changes : tab === "artifacts" ? artifactsPanel : threadsPanel}
+                  {review ? changes : (sourcesPanel ?? (tab === "artifacts" ? artifactsPanel : threadsPanel))}
                 </div>
               )}
             </div>
@@ -726,7 +745,7 @@ export function App({ client, pickFolder, start }: { client: Client; pickFolder:
           onError={fail}
         />
       )}
-      {!compact && !settings && sessionId && panel && !review && (tab === "artifacts" ? artifactsPanel : threadsPanel)}
+      {!compact && !settings && sessionId && !review && (sourcesPanel ?? (panel && (tab === "artifacts" ? artifactsPanel : threadsPanel)))}
     </div>
   );
 }
