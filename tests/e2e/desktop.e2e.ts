@@ -224,7 +224,7 @@ describe("the desktop UI, end to end", () => {
     await page.keyboard.press("Meta+Enter");
     await page.getByText("Restore uses git checkout.").waitFor();
     writeFileSync(path.join(memory, "note.md"), "Written by hand.");
-    await page.evaluate(() => dispatchEvent(new Event("focus")));
+    await page.evaluate("dispatchEvent(new Event('focus'))");
     await page.getByText("Written by hand.").waitFor();
     await shot("memory");
 
