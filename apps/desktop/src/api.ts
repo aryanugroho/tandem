@@ -3,7 +3,7 @@ import type { Memory, Project, Rule, Session, SessionSummary, StoredEvent } from
 
 export type ProjectDetails = Project & { settings: ProjectSettings; instructions: string[]; memories: number; git: boolean };
 
-export type RuntimeChoice = { id: string; name: string; installed: boolean; install: string };
+export type RuntimeChoice = { id: string; name: string; installed: boolean; install: string; signIn: string };
 
 export type Connection = { port: number; token: string };
 

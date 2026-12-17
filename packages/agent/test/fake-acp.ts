@@ -1,4 +1,5 @@
 // A stand-in agent for tests. It does what the line starting with "@@" in the prompt says.
+import { spawn } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { Readable, Writable } from "node:stream";
 import { agent, ndJsonStream, PROTOCOL_VERSION, type RequestPermissionResponse, type SessionUpdate } from "@agentclientprotocol/sdk";
@@ -14,6 +15,8 @@ type Step = {
   stop?: string;
   crash?: string;
   hang?: boolean;
+  /** Leaves a process of its own group running and says its id; it may keep the pipes open. */
+  orphan?: "ignore" | "inherit";
 };
 
 const [modes, current] = (process.argv[2] ?? "default,yolo yolo").split(" ");
@@ -56,6 +59,11 @@ agent({ name: "fake" })
           options: offer.map((kind) => ({ optionId: kind, kind: kind as never, name: kind })),
         });
         await say(`${outcome.outcome === "selected" ? outcome.optionId : outcome.outcome} `);
+      }
+      if (step.orphan) {
+        const left = spawn("/bin/sleep", ["20"], { detached: true, stdio: step.orphan });
+        left.unref();
+        await say(`${left.pid} `);
       }
       if (step.crash) {
         process.stderr.write(step.crash);

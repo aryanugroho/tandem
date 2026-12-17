@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import type { AgentEvent, ModelEvent, ModelProvider } from "@tandem/core";
 import { addMemory, ensureStorage, listMemory, openStore } from "@tandem/store";
 import { afterAll, describe, expect, it } from "vitest";
-import { type Runtime, runTurn, type TurnOptions } from "../src/index.ts";
+import { type PreparedRuntime, runTurn, type TurnOptions } from "../src/index.ts";
 import { callTool, fakeProvider, say } from "./fake.ts";
 
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "tandem-turn-")));
@@ -344,12 +344,15 @@ describe("writing threads in a git project", () => {
     }
   });
 
-  const outside: Runtime = {
+  const outside: PreparedRuntime = {
     name: "Fake",
     command: [process.execPath, fileURLToPath(new URL("./fake-acp.ts", import.meta.url)), "default default"],
     install: "add it",
     modes: ["default"],
-    access: { state: [], config: [], securityTool: false },
+    moveWith: { variable: "FAKE_HOME" },
+    signIn: "fake login",
+    securityTool: false,
+    profile: path.join(root, "agents", "fake"),
   };
   const brief = (steps: unknown, writes: boolean) =>
     callTool("start_threads", { tasks: [{ title: "Outside", brief: `Do it.\n@@${JSON.stringify(steps)}`, edits: writes }] });

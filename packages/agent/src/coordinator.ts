@@ -17,7 +17,7 @@ import {
   writeTools,
   isInside,
 } from "@tandem/tools";
-import { runAcp, type Runtime } from "./acp.ts";
+import { type PreparedRuntime, runAcp } from "./acp.ts";
 import { history } from "./compact.ts";
 import { buildContext, projectSections } from "./context.ts";
 import { runAgent } from "./loop.ts";
@@ -37,7 +37,7 @@ export type TurnOptions = {
   /** Overrides how long history may grow before it is summarized. */
   compactAfter?: number;
   /** The outside agent that runs this turn's threads, instead of the native loop. */
-  runtime?: Runtime;
+  runtime?: PreparedRuntime;
   /** Waits for the user's answer to a plan or an action. `deny` is also the answer after a cancel. */
   approve(id: string): Promise<Answer>;
   emit(threadId: string | null, event: AgentEvent): void;
@@ -189,7 +189,7 @@ function threadTool(options: TurnOptions, policy: Policy, tools: FileTools, orig
   const { store, provider, sessionId, runtime } = options;
 
   /** A thread on an outside agent: its own tools, held to the thread's checkout by the sandbox. */
-  function outside(agent: Runtime, scope: Policy, own: boolean, thread: string, edits: boolean, prompt: string, signal: AbortSignal) {
+  function outside(agent: PreparedRuntime, scope: Policy, own: boolean, thread: string, edits: boolean, prompt: string, signal: AbortSignal) {
     // Only its own checkout is writable, not the rest of what a native thread may write.
     // A folder around the checkout (Tandem's own storage) is left out: making it read-only would close the checkout too.
     const around = (folder: Folder) => own && isInside(folder.path, scope.folders[0]!.path);

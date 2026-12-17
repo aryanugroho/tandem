@@ -69,8 +69,8 @@ function fakeClient(overrides: Partial<Client> = {}) {
     editMemory: vi.fn(async (): Promise<unknown> => ({})),
     removeMemory: vi.fn(async (): Promise<unknown> => ({})),
     runtimes: vi.fn(async () => [
-      { id: "codex", name: "Codex CLI", installed: true, install: "npm install -g codex-acp" },
-      { id: "gemini", name: "Gemini CLI", installed: false, install: "npm install -g gemini" },
+      { id: "codex", name: "Codex CLI", installed: true, install: "npm install -g codex-acp", signIn: "CODEX_HOME='/p' codex login" },
+      { id: "gemini", name: "Gemini CLI", installed: false, install: "npm install -g gemini", signIn: "gemini" },
     ]),
     send: vi.fn(
       (_id: string, _text: string, onEvent: (event: StoredEvent) => void, _runtime?: string) =>
@@ -697,6 +697,7 @@ describe("outside agents", () => {
     expect(where.getByText("To add one: npm install -g gemini")).toBeTruthy();
     await me.selectOptions(where.getByRole("combobox", { name: "Runtime" }), "codex");
     expect(where.getByText(/Threads use Codex CLI's own tools/)).toBeTruthy();
+    expect(where.getByText("CODEX_HOME='/p' codex login")).toBeTruthy();
     await me.keyboard("{Escape}");
     expect(screen.getByRole("button", { name: "This Mac · Codex CLI" })).toBeTruthy();
 
@@ -714,7 +715,7 @@ describe("outside agents", () => {
     await me.click(panel.getByRole("button", { name: /Fix/ }));
     await me.click(panel.getByRole("button", { name: "ACP · own tools" }));
     const card = within(panel.getByRole("dialog", { name: "Codex CLI brings its own tools" }));
-    expect(card.getByText("Writes only in its worktree, tandem/fix")).toBeTruthy();
+    expect(card.getByText("Writes only in its worktree, tandem/fix, and Tandem's profile of it")).toBeTruthy();
     await me.click(card.getByRole("button", { name: "Got it" }));
     expect(panel.queryByRole("dialog")).toBeNull();
     await me.click(panel.getByRole("button", { name: "All threads" }));

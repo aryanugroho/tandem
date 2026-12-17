@@ -1,5 +1,5 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import {
@@ -70,15 +70,19 @@ describe("sandboxProfile", () => {
 });
 
 describe("agentProfile", () => {
-  it("keeps the agent's sign-in and nothing else of the user's secrets", () => {
+  it("closes the user's own agent profiles and secrets, and opens only the one Tandem made", () => {
     const bare = { folders: [], rules: [], allowedHosts: [] };
-    const access = { state: [".aws", ".agent"], config: [".agent/hooks"], securityTool: false };
-    const closed = agentProfile(bare, root, access);
-    expect(closed).toContain("(deny file-write*)");
-    expect(closed).toContain("/usr/bin/security");
-    expect(closed).toContain(`${realpathSync(homedir())}/.ssh`);
-    expect(closed.split("\n").at(-1)).not.toContain("/.aws\"");
-    expect(agentProfile(bare, root, { ...access, securityTool: true })).not.toContain("/usr/bin/security");
+    const profile = path.join(root, "agents", "codex");
+    const closed = agentProfile(bare, root, { profile, securityTool: false });
+    const [denied, own] = closed.split("\n").slice(-2);
+    for (const name of [".claude", ".claude.json", ".codex", ".gemini", ".ssh", "Library/Keychains", "Library/Application Support/Tandem Agents"]) {
+      expect(denied).toContain(`/${name}"`);
+    }
+    expect(own).toBe(`(allow file-read* file-write* (subpath "${path.join(realpathSync(root), "agents", "codex")}"))`);
+    expect(closed).toContain("com.apple.SecurityServer");
+    const signed = agentProfile(bare, root, { profile, securityTool: true });
+    expect(signed).not.toContain("com.apple.SecurityServer");
+    expect(signed).not.toContain('Library/Keychains"');
   });
 });
 

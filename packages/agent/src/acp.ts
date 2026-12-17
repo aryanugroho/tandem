@@ -1,11 +1,11 @@
-import { spawn } from "node:child_process";
-import { accessSync, constants, mkdtempSync, rmSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { accessSync, constants, lstatSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { Readable, Writable } from "node:stream";
 import { client, ndJsonStream, PROTOCOL_VERSION, type RequestPermissionRequest, type RequestPermissionResponse } from "@agentclientprotocol/sdk";
 import type { AgentEvent } from "@tandem/core";
-import { type AgentAccess, agentProfile, commandEnvironment, isDenied, isNeverRead, type Policy, redact } from "@tandem/tools";
+import { agentProfile, commandEnvironment, isDenied, isNeverRead, type Policy, redact } from "@tandem/tools";
 
 /** An agent with its own tools, run through the Agent Client Protocol. */
 export type Runtime = {
@@ -20,11 +20,23 @@ export type Runtime = {
   cli?: { variable: string; command: string };
   /** Sent with the new session. */
   meta?: Record<string, unknown>;
-  access: AgentAccess;
+  /** How it is told to keep its sign-in, sessions and settings in Tandem's folder instead of the user's. */
+  moveWith: { variable: string } | { flag: string };
+  /** The command that signs it in there, once. */
+  signIn: string;
+  /** Whether it reads its sign-in from the Keychain. */
+  securityTool: boolean;
 };
 
-const geminiConfig = [".gemini/settings.json", ".gemini/GEMINI.md", ".gemini/commands", ".gemini/extensions", ".gemini/policies", ".gemini/trustedFolders.json"];
-const claudeConfig = ["settings.json", "settings.local.json", "CLAUDE.md", "hooks", "agents", "commands", "skills", "plugins", "rules"];
+/** A runtime with the folder of Tandem's that holds its profile. */
+export type PreparedRuntime = Runtime & { profile: string };
+
+/** What the user types in a terminal to sign an agent in to Tandem's own profile of it. */
+export function signInCommand(runtime: Runtime, profile: string): string {
+  const quoted = `'${profile.replaceAll("'", `'\\''`)}'`;
+  const { moveWith } = runtime;
+  return "variable" in moveWith ? `${moveWith.variable}=${quoted} ${runtime.signIn}` : `${runtime.signIn} ${moveWith.flag} ${quoted}`;
+}
 
 export const runtimes = {
   claude: {
@@ -35,11 +47,9 @@ export const runtimes = {
     cli: { variable: "CLAUDE_CODE_EXECUTABLE", command: "claude" },
     // No settings files: a repository's could allow its own commands. Tandem sends the instructions itself.
     meta: { claudeCode: { options: { settingSources: [], allowDangerouslySkipPermissions: false } } },
-    access: {
-      state: [".claude", ".claude.json", ".cache/claude", "Library/Caches/claude-cli-nodejs"],
-      config: claudeConfig.map((name) => `.claude/${name}`),
-      securityTool: true,
-    },
+    moveWith: { variable: "CLAUDE_CONFIG_DIR" },
+    signIn: "claude auth login",
+    securityTool: true,
   },
   codex: {
     name: "Codex CLI",
@@ -49,25 +59,30 @@ export const runtimes = {
     modes: ["read-only"],
     env: { INITIAL_AGENT_MODE: "read-only" },
     cli: { variable: "CODEX_PATH", command: "codex" },
-    access: {
-      state: [".codex"],
-      config: [".codex/config.toml", ".codex/AGENTS.md", ".codex/hooks.json", ".codex/rules", ".codex/skills"],
-      securityTool: false,
-    },
+    moveWith: { variable: "CODEX_HOME" },
+    signIn: "codex login",
+    securityTool: false,
   },
   gemini: {
     name: "Gemini CLI",
     command: ["gemini", "--acp", "--approval-mode", "default"],
     install: "npm install -g @google/gemini-cli",
     modes: ["default"],
-    access: { state: [".gemini"], config: geminiConfig, securityTool: false },
+    // A repository's own settings can add tools and allow them, so it is never trusted.
+    env: { GEMINI_CLI_TRUST_WORKSPACE: "false", GEMINI_FORCE_FILE_STORAGE: "true" },
+    moveWith: { variable: "GEMINI_CLI_HOME" },
+    signIn: "gemini",
+    securityTool: false,
   },
   agy: {
     name: "Antigravity",
     command: ["agy", "acp"],
     install: "install the Antigravity CLI",
     modes: ["default", "ask"],
-    access: { state: [".gemini"], config: geminiConfig, securityTool: false },
+    env: { GEMINI_CLI_TRUST_WORKSPACE: "false" },
+    moveWith: { flag: "--gemini-dir" },
+    signIn: "agy acp --login",
+    securityTool: false,
   },
 } satisfies Record<string, Runtime>;
 
@@ -92,7 +107,7 @@ export function findProgram(command: string, env: NodeJS.ProcessEnv = process.en
 export type AcpRequest = { title: string; path: string; preview: string };
 
 export type AcpOptions = {
-  runtime: Runtime;
+  runtime: PreparedRuntime;
   policy: Policy;
   cwd: string;
   prompt: string;
@@ -109,7 +124,22 @@ export type AcpOptions = {
 // The user approves what they can read: longer is refused, not cut off.
 const maxPreview = 20_000;
 const changing = new Set(["edit", "delete", "move"]);
+const signedOut = /auth|log ?in|api key|credential/i;
 const visible = (text: string) => text.replace(/[^\P{C}\n\t]/gu, (char) => `\\u{${char.codePointAt(0)!.toString(16)}}`);
+
+/** Everything started under `root`, even in a process group of its own. */
+function descendants(root: number): number[] {
+  let table = "";
+  try {
+    table = execFileSync("/bin/ps", ["-A", "-o", "pid=,ppid="], { encoding: "utf8" });
+  } catch {
+    // The process group is still killed.
+  }
+  const rows = table.trim().split("\n").map((row) => row.trim().split(/\s+/).map(Number));
+  const found = [root];
+  for (const pid of found) found.push(...rows.filter(([, parent]) => parent === pid).map(([child]) => child!));
+  return found.slice(1);
+}
 
 type ToolCallDetail = RequestPermissionRequest["toolCall"];
 
@@ -133,23 +163,42 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
     yield { type: "failed", reason: `${runtime.name} is not installed. To add it: ${runtime.install}` };
     return;
   }
+  // The agent can write inside its profile but not replace it, so a link here was never its doing to follow.
+  mkdirSync(runtime.profile, { recursive: true, mode: 0o700 });
+  if (!lstatSync(runtime.profile).isDirectory()) {
+    yield { type: "failed", reason: `${runtime.name}: ${runtime.profile} is not a folder` };
+    return;
+  }
   const temporary = mkdtempSync(path.join(tmpdir(), "tandem-agent-"));
   const environment: NodeJS.ProcessEnv = { ...commandEnvironment(env, temporary), ...runtime.env };
   environment["PATH"] = `${environment["PATH"]}:${path.join(env["HOME"] ?? homedir(), ".local/bin")}`;
   const installed = runtime.cli && findProgram(runtime.cli.command, env);
   if (installed) environment[runtime.cli!.variable] = installed;
+  const { moveWith } = runtime;
+  if ("variable" in moveWith) environment[moveWith.variable] = runtime.profile;
+  else args.push(moveWith.flag, runtime.profile);
 
-  const profile = agentProfile(policy, temporary, runtime.access, env["HOME"] ?? homedir());
+  const profile = agentProfile(policy, temporary, runtime, env["HOME"] ?? homedir());
   const child = spawn(sandbox, ["-p", profile, program, ...args], { cwd, env: environment, detached: true, stdio: "pipe" });
   let errors = "";
   child.stderr.on("data", (chunk: Buffer) => (errors = (errors + chunk.toString()).slice(-2000)));
-  const exited = new Promise<void>((resolve) => child.on("close", () => resolve()).on("error", () => resolve()));
-  // The whole group, so nothing the agent started outlives the thread.
+  const exited = new Promise<void>((resolve) => child.on("exit", () => resolve()).on("error", () => resolve()));
+  // Something it left running may hold the pipes open; they are closed once its last words are read.
+  void exited.then(() =>
+    setTimeout(() => {
+      child.stdout.destroy();
+      child.stderr.destroy();
+    }, 200),
+  );
+  // The whole tree and the group. shortcut: a process whose parent already left escapes this, still sandboxed.
   const stop = () => {
-    try {
-      if (child.pid) process.kill(-child.pid, "SIGKILL");
-    } catch {
-      // Already gone.
+    const tree = child.pid && child.exitCode === null ? [...descendants(child.pid), -child.pid] : child.pid ? [-child.pid] : [];
+    for (const pid of tree) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        // Already gone.
+      }
     }
   };
   // An agent that closes its input is gone.
@@ -185,13 +234,10 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
     await agent.request("initialize", { protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} });
     const session = await agent.buildSession({ cwd, mcpServers: [], ...(runtime.meta ? { _meta: runtime.meta } : {}) }).start();
 
-    const modes = session.modes;
-    if (modes) {
-      const offered = modes.availableModes.map((mode) => mode.id);
-      const mode = runtime.modes.find((id) => offered.includes(id));
-      if (!mode) throw new Error(`it has no mode that asks before acting (it offers ${offered.join(", ")})`);
-      if (modes.currentModeId !== mode) await agent.request("session/set_mode", { sessionId: session.sessionId, modeId: mode });
-    }
+    const offered = session.modes?.availableModes.map((mode) => mode.id) ?? [];
+    const mode = runtime.modes.find((id) => offered.includes(id));
+    if (!mode) throw new Error(`it has no mode that asks before acting (it offers ${offered.join(", ") || "none"})`);
+    if (session.modes!.currentModeId !== mode) await agent.request("session/set_mode", { sessionId: session.sessionId, modeId: mode });
 
     let text = "";
     const calls = new Map<string, { name: string; started: number }>();
@@ -232,8 +278,9 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
     stop();
     await exited;
     const said = redact(errors.trim().split("\n").slice(-3).join("\n"));
-    const reason = redact((error as Error).message);
-    yield signal.aborted ? { type: "cancelled" } : { type: "failed", reason: `${runtime.name}: ${reason}${said ? `\n${said}` : ""}` };
+    const reason = `${runtime.name}: ${redact((error as Error).message)}${said ? `\n${said}` : ""}`;
+    const hint = signedOut.test(reason) ? `\nSign in once for Tandem, in Terminal: ${signInCommand(runtime, runtime.profile)}` : "";
+    yield signal.aborted ? { type: "cancelled" } : { type: "failed", reason: reason + hint };
   } finally {
     signal.removeEventListener("abort", stop);
     connection.close();

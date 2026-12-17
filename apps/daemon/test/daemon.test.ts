@@ -519,12 +519,15 @@ describe("outside agents", () => {
       command: [process.execPath, fake, "default default"],
       install: "add it",
       modes: ["default"],
-      access: { state: [], config: [], securityTool: false },
+      moveWith: { variable: "FAKE_HOME" },
+      signIn: "fake login",
+      securityTool: false,
     };
     const before = daemon;
     daemon = await start({ dataDirectory: path.join(root, "data2"), storageRoot: path.join(root, "Tandem2"), provider, runtimes: { fake: runtime } });
     try {
-      expect((await call("/runtimes")).body).toEqual([{ id: "fake", name: "Fake", installed: true, install: "add it" }]);
+      const signIn = `FAKE_HOME='${path.join(root, "data2 Agents", "fake")}' fake login`;
+      expect((await call("/runtimes")).body).toEqual([{ id: "fake", name: "Fake", installed: true, install: "add it", signIn }]);
       const id = await newSession();
       for (const bad of ["claude", "toString", 3]) {
         expect((await call(`/sessions/${id}/messages`, { body: { text: "go", runtime: bad } })).status).toBe(400);

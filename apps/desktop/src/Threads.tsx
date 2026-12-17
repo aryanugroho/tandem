@@ -80,11 +80,12 @@ function Checkout({ thread, onOpen, onRemove }: { thread: ThreadView } & Pick<Pr
 function OutsideAgent({ thread, name }: { thread: ThreadView; name: string }) {
   const [open, setOpen] = useState(false);
   const held = [
-    thread.worktree ? `Writes only in its worktree, ${thread.worktree.branch}` : "Cannot change your project",
+    thread.worktree ? `Writes only in its worktree, ${thread.worktree.branch}, and Tandem's profile of it` : "Cannot change your project",
     "Cannot read your never-read files, such as .env, *.pem and keys/",
-    "Its requests to edit or run come to you, and no “always allow”",
+    "When it asks, you decide, and there is no “always allow”",
   ];
   const not = [
+    "It may act without asking, and what it changes is not checkpointed",
     "Tandem does not check inside its tools: it can use the network and its own sign-in",
     "Cost and quota: unknown",
   ];

@@ -7,7 +7,10 @@ import { executableFiles, executableFolders, instructionFiles } from "./protecte
 /** Where credentials live in a home folder. Commands cannot read or change them. */
 const homeSecrets = [
   ".ssh", ".aws", ".gnupg", ".azure", ".kube", ".netrc", ".npmrc", ".git-credentials", ".docker/config.json",
-  ".config/gcloud", ".config/gh", ".codex", ".gemini", ".claude/.credentials.json", "Library/Keychains",
+  ".config/gcloud", ".config/gh", ".codex", ".gemini", ".claude/.credentials.json", ".claude/ide", "Library/Keychains",
+  ".pypirc", ".cargo/credentials", ".cargo/credentials.toml", ".vault-token", ".terraform.d", ".okta", ".config/op",
+  ".config/configstore", ".supabase", ".local/share/com.vercel.cli", "Library/Application Support/com.vercel.cli",
+  "Library/Application Support/Tandem Agents",
 ];
 
 const quoted = (value: string) => JSON.stringify(value);
@@ -114,17 +117,19 @@ export function sandboxProfile(policy: Policy, temporary: string, network: boole
   return rules.join("\n");
 }
 
-/** What an agent's own process needs under the home folder. */
+/** What an agent's own process needs outside the project. */
 export type AgentAccess = {
-  /** Where it keeps its sign-in and sessions. */
-  state: string[];
-  /** Hooks, settings and instructions that also steer it outside Tandem, so it may not rewrite them. */
-  config: string[];
-  /** Whether it reads its sign-in with `/usr/bin/security`, which can read other keychain items too. */
+  /** A folder of Tandem's own for its sign-in, sessions and settings. Nothing there steers the user's own CLI. */
+  profile: string;
+  /** Whether it reads its sign-in from the Keychain, which can give it other items too. */
   securityTool: boolean;
 };
 
-const literally = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+// Without these no Keychain item can be looked up, whichever program asks.
+const noKeychain = [
+  '(deny mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd.xpc"))',
+  '(deny process-exec (literal "/usr/bin/security"))',
+];
 
 /**
  * The profile an agent with its own tools runs under, together with everything it starts. It needs the
@@ -132,12 +137,9 @@ const literally = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
  * of the sandbox. This is the only limit on what such an agent does without asking.
  */
 export function agentProfile(policy: Policy, temporary: string, access: AgentAccess, home = homedir()): string {
-  const inHome = (name: string) => under(path.join(home, name));
-  // A state entry that is a file is also rewritten through siblings such as `name.tmp`.
-  const state = access.state.flatMap((name) => [inHome(name), `(regex #"^${literally(path.join(resolved(home), name))}\\.")`]);
-  const secrets = homeSecrets
-    .filter((name) => name !== "Library/Keychains" && !access.state.some((own) => name === own || name.startsWith(`${own}/`)))
-    .map(inHome);
+  const secrets = [...homeSecrets, ".claude", ".claude.json"]
+    .filter((name) => name !== "Library/Keychains" || !access.securityTool)
+    .map((name) => under(path.join(home, name)));
   const rules = [
     "(version 1)",
     "(allow default)",
@@ -148,12 +150,13 @@ export function agentProfile(policy: Policy, temporary: string, access: AgentAcc
     "(deny signal (target others))",
     "(deny network-outbound (remote unix-socket))",
     '(allow network-outbound (literal "/private/var/run/mDNSResponder"))',
-    ...(access.securityTool ? [] : ['(deny process-exec (literal "/usr/bin/security"))']),
+    ...(access.securityTool ? [] : noKeychain),
     "(deny file-write*)",
-    ...folderRules(policy, [under(temporary), ...state]),
+    ...folderRules(policy, [under(temporary)]),
     '(allow file-write* (regex #"^/dev/(tty|fd/)"))',
-    ...access.config.map((name) => `(deny file-write* ${inHome(name)})`),
     `(deny file-read* file-write* ${[...secrets, ...(policy.denied ?? []).map(under)].join(" ")})`,
+    // Its own profile, which sits among the folders just denied.
+    `(allow file-read* file-write* ${under(access.profile)})`,
   ];
   return rules.join("\n");
 }

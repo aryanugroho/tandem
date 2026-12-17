@@ -87,7 +87,9 @@ beforeAll(async () => {
         command: [process.execPath, path.resolve("packages/agent/test/fake-acp.ts"), "default default"],
         install: "add it",
         modes: ["default"],
-        access: { state: [], config: [], securityTool: false },
+        moveWith: { variable: "FAKE_HOME" },
+        signIn: "fake login",
+        securityTool: false,
       },
     },
     provider: () => ({

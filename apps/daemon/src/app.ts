@@ -2,7 +2,7 @@ import { existsSync, statSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
 import { homedir } from "node:os";
 import path from "node:path";
-import { findInstructions, findProgram, type Runtime, runtimes as installable, runTurn } from "@tandem/agent";
+import { findInstructions, findProgram, type PreparedRuntime, type Runtime, runtimes as installable, signInCommand, runTurn } from "@tandem/agent";
 import { type AgentEvent, type Answer, type ModelProvider, type ProjectSettings, replyLanguages, type UndoMode } from "@tandem/core";
 import { addMemory, editMemory, listMemory, removeMemory, type Store } from "@tandem/store";
 import {
@@ -32,6 +32,8 @@ export type AppOptions = {
   open?: typeof openWith;
   /** The outside agents threads can run on. Only tests replace them. */
   runtimes?: Record<string, Runtime>;
+  /** Where each outside agent keeps the profile Tandem gives it. */
+  agentHomes: string;
 };
 
 const maxBodyBytes = 1024 * 1024;
@@ -82,7 +84,7 @@ function projectFolder(value: unknown, own: string[]): Folder {
   return { path: real, access: input["access"] === "ro" ? "ro" : "rw", trusted: input["trusted"] === true };
 }
 
-export function createApp({ store, storageRoot, denied, provider, model, open = openWith, runtimes = installable }: AppOptions): Handler {
+export function createApp({ store, storageRoot, denied, provider, model, open = openWith, runtimes = installable, agentHomes }: AppOptions): Handler {
   const running = new Map<string, AbortController>();
   // Keyed by plan or approval id. A client that reconnects finds what is still waiting on its session.
   const approvals = new Map<string, { sessionId: string; answer: (answer: Answer) => void }>();
@@ -109,7 +111,7 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
   };
 
   /** Runs one turn to the end. It keeps going if the client leaves; only cancel stops it. */
-  async function turn(sessionId: string, message: string, runtime: Runtime | undefined, write: (line: string) => void): Promise<void> {
+  async function turn(sessionId: string, message: string, runtime: PreparedRuntime | undefined, write: (line: string) => void): Promise<void> {
     const controller = new AbortController();
     running.set(sessionId, controller);
     const emit = (threadId: string | null, event: AgentEvent) =>
@@ -227,6 +229,7 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
             name: runtime.name,
             installed: findProgram(runtime.command[0]!) !== null,
             install: runtime.install,
+            signIn: signInCommand(runtime, path.join(agentHomes, name)),
           })),
         );
       case "GET projects/:id":
@@ -295,7 +298,10 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
         const body = await readBody(request);
         const message = text(body["text"], "text");
         const chosen = body["runtime"];
-        const runtime = typeof chosen === "string" && Object.hasOwn(runtimes, chosen) ? runtimes[chosen] : undefined;
+        const runtime =
+          typeof chosen === "string" && Object.hasOwn(runtimes, chosen)
+            ? { ...runtimes[chosen]!, profile: path.join(agentHomes, chosen) }
+            : undefined;
         if (chosen !== undefined && !runtime) throw new HttpError(400, "unknown runtime");
         if (running.has(id!)) throw new HttpError(409, "this conversation is already working");
         response.writeHead(200, { "content-type": "application/x-ndjson" });

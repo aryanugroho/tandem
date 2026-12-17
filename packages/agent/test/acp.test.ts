@@ -1,15 +1,15 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AgentEvent } from "@tandem/core";
 import type { Policy } from "@tandem/tools";
 import { afterAll, describe, expect, it } from "vitest";
-import { type AcpOptions, type AcpRequest, findProgram, runAcp, type Runtime, runtimes } from "../src/acp.ts";
+import { type AcpOptions, type AcpRequest, findProgram, type PreparedRuntime, runAcp, runtimes, signInCommand } from "../src/acp.ts";
 
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "tandem-acp-")));
 const at = (...parts: string[]) => path.join(root, ...parts);
-for (const folder of ["project/keys", "home", "data", "outside"]) mkdirSync(at(folder), { recursive: true });
+for (const folder of ["project/keys", "home/.claude", "data", "outside"]) mkdirSync(at(folder), { recursive: true });
 writeFileSync(at("project", "keys", "api.pem"), "secret");
 // Runs the agent without a sandbox, so what Tandem itself decides can be seen.
 writeFileSync(at("open.sh"), '#!/bin/sh\nshift 2\nexec "$@"\n');
@@ -17,12 +17,15 @@ chmodSync(at("open.sh"), 0o755);
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 const fake = fileURLToPath(new URL("./fake-acp.ts", import.meta.url));
-const runtime = (modes = "default,yolo yolo", over: Partial<Runtime> = {}): Runtime => ({
+const runtime = (modes = "default,yolo yolo", over: Partial<PreparedRuntime> = {}): PreparedRuntime => ({
   name: "Fake",
   command: [process.execPath, fake, modes],
   install: "add it",
   modes: ["default"],
-  access: { state: [".fake"], config: [".fake/settings.json"], securityTool: false },
+  moveWith: { variable: "FAKE_HOME" },
+  signIn: "fake login",
+  securityTool: false,
+  profile: at("agents", "fake"),
   ...over,
 });
 const policy: Policy = {
@@ -119,7 +122,10 @@ describe("runAcp", () => {
 
   it("uses only a mode that asks", async () => {
     expect((await run([], { runtime: runtime("default,yolo default") })).last.type).toBe("done");
-    expect((await run([], { runtime: runtime("none x") })).last.type).toBe("done");
+    expect((await run([], { runtime: runtime("none x") })).last).toEqual({
+      type: "failed",
+      reason: "Fake: it has no mode that asks before acting (it offers none)",
+    });
     expect((await run([], { runtime: runtime("yolo yolo") })).last).toEqual({
       type: "failed",
       reason: "Fake: it has no mode that asks before acting (it offers yolo)",
@@ -158,11 +164,44 @@ describe("runAcp", () => {
     expect((await run([], { signal: AbortSignal.abort() })).last).toEqual({ type: "cancelled" });
   });
 
+  it("tells an agent where its profile is, by variable or flag", async () => {
+    expect((await run([{ env: "FAKE_HOME" }])).said).toContain(`FAKE_HOME=${at("agents", "fake")} `);
+    const flagged = runtime(undefined, { moveWith: { flag: "--dir" } });
+    expect((await run([{ env: "FAKE_HOME" }], { runtime: flagged })).said).toContain("FAKE_HOME= ");
+    expect(signInCommand(runtime(), "/a b/it's")).toBe(`FAKE_HOME='/a b/it'\\''s' fake login`);
+    expect(signInCommand(flagged, "/p")).toBe("fake login --dir '/p'");
+    const { last } = await run([{ crash: "Authentication required" }]);
+    expect((last as Extract<AgentEvent, { type: "failed" }>).reason).toContain(`in Terminal: FAKE_HOME='${at("agents", "fake")}' fake login`);
+
+    symlinkSync(at("outside"), at("agents", "linked"));
+    expect((await run([], { runtime: runtime(undefined, { profile: at("agents", "linked") }) })).last).toEqual({
+      type: "failed",
+      reason: `Fake: ${at("agents", "linked")} is not a folder`,
+    });
+  });
+
+  it("leaves nothing running, and does not wait on what keeps its pipes", async () => {
+    const alive = (pid: number) => {
+      try {
+        return process.kill(pid, 0);
+      } catch {
+        return false;
+      }
+    };
+    const finished = await run([{ orphan: "ignore" }]);
+    const left = Number(finished.said);
+    await expect.poll(() => alive(left)).toBe(false);
+
+    // Its parent is gone before Tandem can look, so only the pipes matter here.
+    const crashed = await run([{ orphan: "inherit" }, { crash: "gone" }]);
+    expect(crashed.last.type).toBe("failed");
+    process.kill(Number(crashed.said), "SIGKILL");
+  });
+
   it("is held to the project by the real sandbox, whatever it asks or not", async () => {
-    mkdirSync(at("home", ".fake"), { recursive: true });
     const write = (file: string) => ({ write: { path: file, text: "x" } });
     const { said } = await run(
-      [write(at("project", "in.txt")), write(at("outside", "out.txt")), write(at("home", ".fake", "session")), write(at("home", ".fake", "settings.json")), write(at("project", "keys", "api.pem"))],
+      [write(at("project", "in.txt")), write(at("outside", "out.txt")), write(at("agents", "fake", "session")), write(at("home", ".claude", "settings.json")), write(at("project", "keys", "api.pem"))],
       { sandbox: "/usr/bin/sandbox-exec" },
     );
     expect(said).toBe("written refused EPERM written refused EPERM refused EPERM ");
