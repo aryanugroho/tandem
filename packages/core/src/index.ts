@@ -52,6 +52,8 @@ export type AgentEvent =
   | { type: "worktree-removed"; branchKept: boolean }
   /** For a thread with its own checkout: the commit made of its changes, or why there is none. */
   | { type: "thread-end"; status: "completed" | "failed" | "cancelled" | "held"; commit?: string; uncommitted?: string }
+  /** The same brief done by more than one, side by side. */
+  | { type: "comparison"; title: string; variants: Variant[] }
   | { type: "text"; text: string }
   | { type: "tool-start"; call: ToolCall }
   /** `output` is kept for commands and MCP tools, whose result the app shows. */
@@ -61,6 +63,20 @@ export type AgentEvent =
   | { type: "done"; text: string }
   | { type: "cancelled" }
   | { type: "failed"; reason: string; quota?: string };
+
+/** One side of a comparison. Everything here is measured except `summary`, which the thread wrote. */
+export type Variant = {
+  threadId: string;
+  name: string;
+  status: "completed" | "failed" | "cancelled" | "held";
+  summary: string;
+  ms: number;
+  /** In US dollars; absent where the cost is not known. */
+  cost?: number;
+  /** For a thread that committed its changes. */
+  diff?: { added: number; removed: number; files: number; snippet: string };
+  branch?: string;
+};
 
 /** One part of a file's diff. Each line starts with " ", "-" or "+". */
 export type Hunk = { oldStart: number; newStart: number; lines: string[] };

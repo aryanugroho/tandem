@@ -56,6 +56,15 @@ function reply(request: ModelRequest): ModelEvent[] {
     const brief = `Run it.\n@@${JSON.stringify([{ ask: { toolCallId: "1", title: "Run tests", kind: "execute", rawInput: { command: "npm test" } } }, { say: "Tests passed." }])}`;
     return [call("outside", "start_threads", { tasks: [{ title: "Run the check", brief }] }), usage];
   }
+  if (request.messages.findLast((message) => message.role === "user")!.text === "Compare two") {
+    if (request.messages.at(-1)!.role === "tool") return [{ type: "text", text: "I'd use the first: it says why it stops." }, usage];
+    const brief = `Compare it.\n@@${JSON.stringify([{ write: { path: "stop.ts", text: "export const stop = 2;\n" } }, { say: "Stops with a number." }])}`;
+    return [call("cmp", "compare", { title: "Add a stop", brief, edits: true, on: ["anthropic:claude-opus-5-5", "Fake Agent"] }), usage];
+  }
+  if (request.messages[0]!.role === "user" && request.messages[0]!.text.startsWith("Compare it.")) {
+    if (results > 0) return [{ type: "text", text: "Stops and says why." }, usage];
+    return [call("stop", "write_file", { path: "stop.ts", content: "export const stop = 'dirty';\n" }), usage];
+  }
   if (request.messages.findLast((message) => message.role === "user")!.text === "Run it out") {
     if (request.messages.at(-1)!.role === "tool") return [{ type: "text", text: "That one is waiting." }, usage];
     const info = { status: "rejected", rateLimitType: "five_hour", resetsAt: Math.floor(Date.now() / 1000) + 3600 };
@@ -252,6 +261,16 @@ describe("the desktop UI, end to end", () => {
     await panel.getByRole("dialog", { name: "Fake Agent brings its own tools" }).waitFor();
     await shot("agent-thread");
     await panel.getByRole("button", { name: "Got it" }).click();
+
+    // Only when asked: one brief on two, side by side, each on its own branch.
+    await page.getByRole("textbox", { name: "Message" }).fill("Compare two");
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "Start 2 threads" }).click();
+    const compared = page.getByRole("region", { name: "Comparison: Add a stop" });
+    await compared.getByRole("button", { name: "Use this" }).first().click();
+    await compared.getByText("git merge tandem/").waitFor();
+    await page.getByText("I'd use the first").waitFor();
+    await shot("compare");
 
     // The plan runs out: the thread waits, and another agent takes it over.
     await page.getByRole("textbox", { name: "Message" }).fill("Run it out");

@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { Client, RuntimeChoice } from "./api.ts";
 import { Approval } from "./Approval.tsx";
 import { ChangesCard } from "./Changes.tsx";
+import { Comparison } from "./Comparison.tsx";
 import { HeldCard } from "./HeldCard.tsx";
 import { QuotaCard } from "./QuotaCard.tsx";
 import { BrandMark, mcpCall, StateIcon, StepRow, TandemMark } from "./parts.tsx";
@@ -211,6 +212,10 @@ export function Transcript(props: Props) {
           const current = !running && view.items.slice(index).every((later) => later.kind !== "user");
           const goOn = () => props.onContinue("Continue the work that was held back.", item.agent);
           return <QuotaCard key={item.seq} {...props} onContinue={goOn} agent={item.agent} current={current} />;
+        }
+        if (item.kind === "comparison") {
+          const { seq, title, variants } = item;
+          return <Comparison key={seq} title={title} variants={variants} client={props.client} onOpenThread={props.onOpenThread} onError={props.onError} />;
         }
         if (item.kind === "handoff") {
           return (

@@ -1,4 +1,4 @@
-import type { ThreadWorktree, AgentEvent, Answer, PlanTask, ToolCall } from "@tandem/core";
+import type { ThreadWorktree, AgentEvent, Answer, PlanTask, ToolCall, Variant } from "@tandem/core";
 import type { StoredEvent } from "@tandem/store";
 
 export type ThreadState = "running" | "completed" | "failed" | "cancelled" | "interrupted" | "held" | "moved";
@@ -52,6 +52,7 @@ export type Item =
   | ({ kind: "compaction"; seq: number; at: number } & Omit<Extract<AgentEvent, { type: "compacted" }>, "type">)
   | { kind: "notice"; seq: number; text: string }
   | { kind: "quota"; seq: number; agent: string; threadId: string }
+  | { kind: "comparison"; seq: number; title: string; variants: Variant[] }
   /** A thread took over from one that stopped. */
   | { kind: "handoff"; seq: number; from: string; to: string };
 
@@ -148,7 +149,8 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
       items.push({ kind: "user", seq, at, text: event.text });
     }
     if (event.type === "context" && event.files.length > 0) items.push({ kind: "context", seq, files: event.files });
-    if (event.type === "tool-start" && event.call.name !== "start_threads") {
+    if (event.type === "comparison") items.push({ kind: "comparison", seq, title: event.title, variants: event.variants });
+    if (event.type === "tool-start" && !["start_threads", "compare"].includes(event.call.name)) {
       const step = started(event.call);
       coordinatorSteps.push(step);
       items.push({ kind: "step", seq, at, step });

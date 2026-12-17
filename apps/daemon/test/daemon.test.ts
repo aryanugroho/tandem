@@ -635,6 +635,45 @@ describe("added agents", () => {
   });
 });
 
+describe("comparing", () => {
+  it("offers installed agents and the models of providers that are set up", async () => {
+    const fake = fileURLToPath(new URL("../../../packages/agent/test/fake-acp.ts", import.meta.url));
+    const runtime = (name: string, command: string) => ({ name, command: [command, fake, "default default"], install: "add it", modes: ["default"], moveWith: { variable: "FAKE_HOME" }, signIn: "fake login", securityTool: false, locked: [] });
+    const before = daemon;
+    daemon = await start({
+      dataDirectory: path.join(root, "data6"),
+      storageRoot: path.join(root, "Tandem6"),
+      userHome: root,
+      provider,
+      fetch: listing,
+      keychain: fakeKeychain().run,
+      env: { ANTHROPIC_API_KEY: "test-key" },
+      runtimes: { fake: runtime("Fake", process.execPath), gone: runtime("Gone", "no-such-agent") },
+    });
+    try {
+      const id = await newSession();
+      const brief = `@@${JSON.stringify([{ say: "Seen." }])}`;
+      reply(
+        [{ type: "tool-call", call: { id: "1", name: "compare", input: { title: "Look", brief, on: ["Gone", "Fake"] } } }],
+        [{ type: "tool-call", call: { id: "2", name: "compare", input: { title: "Look", brief, on: ["anthropic:claude-test", "Fake"] } } }],
+      );
+      const turn = call(`/sessions/${id}/messages`, { body: { text: "compare" } });
+      const planId = async () => (await eventsOf(id)).find((entry) => entry.event.type === "plan")?.event.planId;
+      await until(async () => (await planId()) !== undefined);
+      await call(`/approvals/${await planId()}`, { body: { approved: true } });
+      const lines = JSON.stringify((await turn).body);
+      const events = (await eventsOf(id)).map((entry) => entry.event as { type: string; variants?: { name: string }[] });
+      // An agent that is not installed is not offered, so the first call started nothing.
+      expect(events.filter((event) => event.type === "plan")).toHaveLength(1);
+      expect(events.find((event) => event.type === "comparison")!.variants!.map((variant) => variant.name)).toEqual(["anthropic:claude-test", "Fake"]);
+      expect(lines).toContain('"type":"comparison"');
+    } finally {
+      await daemon.stop();
+      daemon = before;
+    }
+  });
+});
+
 describe("held threads", () => {
   it("move to the agent with the most left when told to, and to a chosen one when asked", async () => {
     const fake = fileURLToPath(new URL("../../../packages/agent/test/fake-acp.ts", import.meta.url));

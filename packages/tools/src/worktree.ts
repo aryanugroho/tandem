@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { canonicalPath } from "./paths.ts";
+import { redact } from "./redact.ts";
 
 /** A thread's own checkout. `common` and `admin` are where git keeps its data for it. */
 export type Worktree = { repo: string; path: string; branch: string; commit: string; common: string; admin: string };
@@ -13,7 +14,7 @@ const inert = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"];
 
 async function git(cwd: string, ...args: string[]): Promise<string> {
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")));
-  const { stdout } = await run("git", [...inert, ...args], { cwd, env, timeout: 60_000 });
+  const { stdout } = await run("git", [...inert, ...args], { cwd, env, timeout: 60_000, maxBuffer: 32 * 1024 * 1024 });
   return stdout.trim();
 }
 
@@ -72,6 +73,25 @@ export async function commitWorktree({ path: tree, admin, branch }: Worktree, me
   if ((await at("status", "--porcelain")) === "") return null;
   await at("-c", "commit.gpgsign=false", "commit", "--quiet", "-m", message);
   return at("rev-parse", "--short", "HEAD");
+}
+
+/** How big a thread's commit is, and the first lines it added. Undefined when git cannot say. */
+export async function commitSummary({ repo, branch }: Pick<Worktree, "repo" | "branch">) {
+  const show = (...args: string[]) => git(repo, "show", "--no-ext-diff", "--no-textconv", "--format=", ...args, `refs/heads/${branch}`);
+  const read = await Promise.all([show("--numstat"), show("--unified=0")]).catch(() => undefined);
+  if (!read) return undefined;
+  const [stats, patch] = read;
+  let [added, removed, files] = [0, 0, 0];
+  for (const line of stats.split("\n")) {
+    const [plus, minus] = line.split("\t");
+    // A binary file has "-" for both.
+    added += Number(plus) || 0;
+    removed += Number(minus) || 0;
+    files += 1;
+  }
+  const lines = patch.split("\n").filter((line) => line.startsWith("+") && !line.startsWith("+++"));
+  // Redacted before it is cut, or half a key would no longer look like one.
+  return { added, removed, files, snippet: redact(lines.slice(0, 2).join("\n")).slice(0, 200) };
 }
 
 /**
