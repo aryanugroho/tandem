@@ -2077,9 +2077,9 @@ describe("minimized sidebar", () => {
     const { me, nav } = await start();
     await me.click(nav().getByRole("button", { name: "Minimize sidebar" }));
     expect(localStorage.getItem("tandem.miniSidebar")).toBe("1");
-    await me.click(nav().getByRole("button", { name: "tandem" }));
+    await me.click(nav().getByRole("button", { name: "tandem, 1 waiting" }));
     screen.getByRole("heading", { name: "New chat", level: 1 });
-    expect(nav().getByRole("button", { name: "tandem" }).getAttribute("aria-current")).toBe("page");
+    expect(nav().getByRole("button", { name: "tandem, 1 waiting" }).getAttribute("aria-current")).toBe("page");
     await me.click(nav().getByRole("button", { name: "New chat" }));
     await me.click(nav().getByRole("button", { name: "Add project folder" }));
     await me.click(nav().getByRole("button", { name: "Search" }));
@@ -2116,6 +2116,8 @@ describe("minimized sidebar", () => {
     fake.client.session.mockImplementation(async () => ({ ...usual, messages: said.slice(0, 1) }));
     act(() => icon().focus());
     await waitFor(() => expect(screen.getByRole("tooltip").textContent).toBe("Explain the ACP spec1 message"));
+    await me.keyboard("{Escape}");
+    expect(screen.queryByRole("tooltip")).toBeNull();
     act(() => icon().blur());
 
     // A card that cannot be filled still names the chat, and a late answer brings none back.

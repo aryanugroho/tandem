@@ -69,6 +69,7 @@ function ChatIcon({ session, current, onOpen, onPreview }: { session: SessionSum
         onMouseLeave={hide}
         onFocus={(event) => show(event.currentTarget)}
         onBlur={hide}
+        onKeyDown={(event) => event.key === "Escape" && hide()}
         className={`${tile} ${current ? "bg-surface" : "text-ink-2 hover:bg-surface"}`}
       >
         <MessageCircle size={16} aria-hidden="true" />
@@ -103,7 +104,8 @@ function Row({ current, label, onClick, children }: { current: boolean; label?: 
 export function Sidebar({ projects, sessions, projectId, sessionId, onAddProject, atHome, waiting, mini, onMini, onPreview, onHome, onSearch, onNewChat, onOpen, onSettings, monitor }: Props) {
   const needs = waiting.length;
   const waitingIn = (id: string) => waiting.filter((each) => each === id).length;
-  const homeName = needs ? `Home, ${needs} waiting` : "Home";
+  const named = (name: string, count: number) => (count ? `${name}, ${count} waiting` : name);
+  const homeName = named("Home", needs);
   const here = (id: string) => !atHome && sessionId === null && id === projectId;
   const chats = (id: string | null) => sessions.filter((session) => session.projectId === id);
   const chatRow = (session: SessionSummary) => (
@@ -133,7 +135,7 @@ export function Sidebar({ projects, sessions, projectId, sessionId, onAddProject
           <button
             key={project.id}
             type="button"
-            aria-label={project.name}
+            aria-label={named(project.name, waitingIn(project.id))}
             title={project.name}
             aria-current={here(project.id) ? "page" : undefined}
             onClick={() => onNewChat(project.id)}
@@ -194,7 +196,7 @@ export function Sidebar({ projects, sessions, projectId, sessionId, onAddProject
       {projects.length === 0 && <p className="px-space-2 text-ui-meta text-ink-2">No projects yet</p>}
       {projects.map((project) => (
         <div key={project.id}>
-          <Row current={here(project.id)} label={project.name} onClick={() => onNewChat(project.id)}>
+          <Row current={here(project.id)} label={named(project.name, waitingIn(project.id))} onClick={() => onNewChat(project.id)}>
             <Folder size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
             <span className="truncate">{project.name}</span>
             {badge(waitingIn(project.id), "ml-auto")}
