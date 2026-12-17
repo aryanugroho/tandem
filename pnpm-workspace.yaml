@@ -7,6 +7,3 @@ minimumReleaseAgeExclude:
   - "@vercel/cli-exec@2.0.2"
   - "@vercel/oidc@6.0.3"
   - ai@7.1.10
-  - "@modelcontextprotocol/client@2.6.0"
-  - "@modelcontextprotocol/core@2.6.0"
-  - "@modelcontextprotocol/server@2.6.0"
