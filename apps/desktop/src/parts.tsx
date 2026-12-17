@@ -1,4 +1,4 @@
-import { CircleAlert, CircleCheck, CircleDashed, CircleStop, Copy, FileText, Folder, LoaderCircle, Search, SquarePen, Terminal } from "@wonderblok/icons/react";
+import { CircleAlert, CircleCheck, CircleDashed, CircleStop, Copy, FileText, Folder, LoaderCircle, Plug, Search, SquarePen, Terminal } from "@wonderblok/icons/react";
 import { brandMarks } from "./brand-marks.ts";
 import { useState } from "react";
 import { commandResult, duration, type Step, type ThreadState } from "./view.ts";
@@ -82,7 +82,44 @@ function CommandBlock({ step }: { step: Step }) {
 
 /** One tool call: what it did, to what, how long it took and whether it failed. */
 export function StepRow({ step }: { step: Step }) {
+  if (mcpCall(step.call.name)) return <McpRow step={step} />;
   return step.call.name === "run_command" ? <CommandBlock step={step} /> : <ToolRow step={step} />;
+}
+
+/** The server and tool of an MCP call, from the name the model used. */
+export function mcpCall(name: string) {
+  const [, server, tool] = /^mcp__(.+?)__(.+)$/.exec(name) ?? [];
+  return server ? { server, tool: tool! } : null;
+}
+
+/** One MCP call: which server and tool, and on request what was sent and what came back. */
+function McpRow({ step }: { step: Step }) {
+  const [open, setOpen] = useState(false);
+  const { server, tool } = mcpCall(step.call.name)!;
+  const sent = Object.entries((step.call.input ?? {}) as Record<string, unknown>);
+  // A result is the wrapped data alone, with no status line above it; a refusal is plain text.
+  const result = commandResult(`\n${step.output ?? ""}`).lines;
+  return (
+    <section aria-label={`${server} ${tool}`} className="rounded-radius-ml bg-bg">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex min-h-[34px] w-full min-w-0 items-center gap-space-2 px-space-3 text-left">
+        <Plug size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
+        <span className="text-ui-strong">{server}</span>
+        <code className="truncate font-mono text-ui-code text-ink-2">{tool}</code>
+        <span className="ml-auto shrink-0 text-ui-meta text-ink-2">{step.done && `${(step.durationMs / 1000).toFixed(1)}s`}</span>
+        {!step.done ? <StateIcon state="running" size={14} /> : <StateIcon state={step.isError ? "failed" : "completed"} size={14} />}
+      </button>
+      {open && (
+        <div className="selectable flex flex-col gap-space-1 px-space-3 pb-space-2 font-mono text-ui-code">
+          {sent.map(([key, value]) => (
+            <p key={key} className="break-all text-ink-2">
+              {key}: {JSON.stringify(value)}
+            </p>
+          ))}
+          {step.done && <pre className="max-h-[240px] overflow-auto whitespace-pre-wrap">{result.join("\n")}</pre>}
+        </div>
+      )}
+    </section>
+  );
 }
 
 function ToolRow({ step }: { step: Step }) {

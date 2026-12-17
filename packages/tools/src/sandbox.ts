@@ -11,6 +11,8 @@ const homeSecrets = [
   ".pypirc", ".cargo/credentials", ".cargo/credentials.toml", ".vault-token", ".terraform.d", ".okta", ".config/op",
   ".config/configstore", ".supabase", ".local/share/com.vercel.cli", "Library/Application Support/com.vercel.cli",
   "Library/Application Support/Tandem Agents",
+  // Other tools' MCP settings, which can hold tokens written out.
+  ".cursor/mcp.json", ".codeium", "Library/Application Support/Claude", "Library/Application Support/Code/User/mcp.json",
 ];
 
 const quoted = (value: string) => JSON.stringify(value);

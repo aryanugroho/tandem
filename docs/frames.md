@@ -14,17 +14,18 @@ Milestones here are a plan, not the PRD's contract.
 | vyPCkF | Changes, review diff | M2 | partial | Open in, per-file diff in the panel only for one checkpoint at a time |
 | bbBCYr | Undo, a file changed since | M2 | partial | Who changed it and which lines, the banner in the panel |
 | BUpqp6 | Undo done, redo | M2 | built |  |
-| pS5j4z | Where threads run | M2 | partial | Runtime chooser and outside agents built. MCP line arrives with M4. Cloud sandbox is out of the MVP |
+| pS5j4z | Where threads run | M2 | partial | Runtime chooser and outside agents built. No MCP line yet. Cloud sandbox is out of the MVP |
 | 7EUauw | Message hover actions | M2 | partial | Reactions, edit, forward, the more menu |
 | 1q0hy6 | Scrolled up, jump to latest | M2 | partial | Day and time separators |
 | DMPnAm | Attachments become mentions | M2 | todo |  |
 | S2v7Se | Project memory | M3 | done | "Add a fact" also on the filled tab. No "Edits in files stay live": the files are read on each request. |
-| EymOCM | Project settings, Folders | M3 | partial | No "Start from" or editable worktree folder and branch name; no MCP tab yet |
+| EymOCM | Project settings, Folders | M3 | partial | No "Start from" or editable worktree folder and branch name |
 | mkbx9Z | Project settings, General | M3 | partial | No coordinator model, Quota guard, "After merge" or Tandem Bot yet (later milestones) |
 | a7W8lf | Settings, Agents | M4 | todo |  |
-| 31yDbz | Tools and MCP in chat | M4 | todo |  |
-| iJBWlK | Settings, MCP servers | M4 | todo |  |
-| 73AgqY | Project settings, MCP servers | M4 | todo |  |
+| 31yDbz | Tools and MCP in chat | M4 | partial | Server logos, one-line arguments, approval inside the call row, "Always for a server", the "Using tools" pill. Lists from a server show as text |
+| iJBWlK | Settings, MCP servers | M4 | partial | "Sign in" for OAuth servers, server logos |
+| 73AgqY | Project settings, MCP servers | M4 | partial | Server logos, the tool names under "Tools that write" and choosing other than "Ask each time" for them |
+| CytXTS | Add an MCP server | M4 | partial | "On in" (a server added from a project belongs to it), a value field per variable |
 | LzVLYQ | Settings, Permissions and quota | M5 | todo |  |
 | CgAfo7 | Quota guard | M5 | todo |  |
 | Cl4IVF | Quota monitor | M5 | todo |  |

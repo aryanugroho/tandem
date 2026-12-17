@@ -212,6 +212,7 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
               pickFolder={pickFolder}
               onChanged={() => void client.projects().then(setProjects, fail)}
               onError={fail}
+              onPage={setSettings}
             />
           </>
         ) : sessionId ? (

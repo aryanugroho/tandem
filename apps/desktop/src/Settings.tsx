@@ -1,13 +1,14 @@
 import type { Project } from "@tandem/store";
-import { ChevronLeft, Folder, Lock } from "@wonderblok/icons/react";
+import { ChevronLeft, Folder, Lock, Plug } from "@wonderblok/icons/react";
 import { type ReactNode, useState } from "react";
 import type { Client } from "./api.ts";
+import { McpServers } from "./Mcp.tsx";
 import { MemoryTab } from "./Memory.tsx";
 import { ProjectTab } from "./ProjectTab.tsx";
 import { Rules } from "./Rules.tsx";
 
-/** Which settings page is open: the app's saved rules, or one project. */
-export type SettingsPage = { projectId: string | null };
+/** Which settings page is open: one of the app's (saved rules unless `app` says otherwise), or one project. */
+export type SettingsPage = { projectId: string | null; app?: "mcp" };
 
 function Item({ current, onClick, children }: { current: boolean; onClick(): void; children: ReactNode }) {
   return (
@@ -33,9 +34,13 @@ export function SettingsNav({ projects, page, backTo, onPage, onBack }: NavProps
         {backTo ? `Back to ${backTo}` : "Back"}
       </Item>
       <p className="mt-space-4 px-space-2 text-ui-label text-ink-2">App</p>
-      <Item current={page.projectId === null} onClick={() => onPage({ projectId: null })}>
+      <Item current={page.projectId === null && !page.app} onClick={() => onPage({ projectId: null })}>
         <Lock size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
         Permissions and quota
+      </Item>
+      <Item current={page.app === "mcp"} onClick={() => onPage({ projectId: null, app: "mcp" })}>
+        <Plug size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
+        MCP servers
       </Item>
       <p className="mt-space-4 px-space-2 text-ui-label text-ink-2">Projects</p>
       {projects.map((project) => (
@@ -55,18 +60,43 @@ type Props = {
   pickFolder(): Promise<string | null>;
   onChanged(): void;
   onError(cause: unknown): void;
+  onPage(page: SettingsPage): void;
 };
 
 const tabs = {
   general: ["General", "Settings for this project only. Anything not set here uses the app setting."],
   folders: ["Folders", "Threads in this project can work in these folders. Your storage folder is always one of them."],
+  mcp: ["MCP servers", "Which MCP servers threads in this project can use."],
   memory: ["Memory", "What Tandem remembers about this project. Threads read it before they start."],
 } as const;
 type Tab = keyof typeof tabs;
 
-export function SettingsScreen({ client, projects, page, pickFolder, onChanged, onError }: Props) {
+export function SettingsScreen({ client, projects, page, pickFolder, onChanged, onError, onPage }: Props) {
   const [tab, setTab] = useState<Tab>("general");
   const project = projects.find((candidate) => candidate.id === page.projectId);
+  const servers = (projectId: string | null) => (
+    <McpServers
+      key={projectId ?? "app"}
+      client={client}
+      projects={projects}
+      projectId={projectId}
+      onGlobal={() => onPage({ projectId: null, app: "mcp" })}
+      onError={onError}
+    />
+  );
+  if (!project && page.app === "mcp") {
+    return (
+      <div className="flex-1 overflow-y-auto px-space-6 pb-space-7">
+        <div className="mx-auto flex max-w-[680px] flex-col gap-space-4">
+          <div className="flex flex-col gap-space-1">
+            <h2 className="text-ui-heading">MCP servers</h2>
+            <p className="text-ink-2">Use the MCP servers you already set up in Claude Code, Cursor, Codex and Antigravity.</p>
+          </div>
+          {servers(null)}
+        </div>
+      </div>
+    );
+  }
   if (!project) return <Rules client={client} projects={projects} onError={onError} />;
   return (
     <div className="flex-1 overflow-y-auto px-space-6 pb-space-7">
@@ -88,7 +118,9 @@ export function SettingsScreen({ client, projects, page, pickFolder, onChanged, 
             </button>
           ))}
         </div>
-        {tab === "memory" ? (
+        {tab === "mcp" ? (
+          servers(project.id)
+        ) : tab === "memory" ? (
           <MemoryTab key={project.id} client={client} project={project} onError={onError} />
         ) : (
           <ProjectTab key={project.id} tab={tab} client={client} projectId={project.id} pickFolder={pickFolder} onChanged={onChanged} onError={onError} />

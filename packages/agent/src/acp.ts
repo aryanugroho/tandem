@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { accessSync, constants, lstatSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
@@ -6,6 +6,7 @@ import { Readable, Writable } from "node:stream";
 import { client, ndJsonStream, PROTOCOL_VERSION, type RequestPermissionRequest, type RequestPermissionResponse } from "@agentclientprotocol/sdk";
 import type { AgentEvent } from "@tandem/core";
 import { agentProfile, commandEnvironment, isDenied, isNeverRead, type Policy, redact } from "@tandem/tools";
+import { killTree, visible } from "./process.ts";
 
 /** An agent with its own tools, run through the Agent Client Protocol. */
 export type Runtime = {
@@ -134,21 +135,6 @@ export type AcpOptions = {
 const maxPreview = 20_000;
 const changing = new Set(["edit", "delete", "move"]);
 const signedOut = /auth|log ?in|api key|credential/i;
-const visible = (text: string) => text.replace(/[^\P{C}\n\t]/gu, (char) => `\\u{${char.codePointAt(0)!.toString(16)}}`);
-
-/** Everything started under `root`, even in a process group of its own. */
-function descendants(root: number): number[] {
-  let table = "";
-  try {
-    table = execFileSync("/bin/ps", ["-A", "-o", "pid=,ppid="], { encoding: "utf8" });
-  } catch {
-    // The process group is still killed.
-  }
-  const rows = table.trim().split("\n").map((row) => row.trim().split(/\s+/).map(Number));
-  const found = [root];
-  for (const pid of found) found.push(...rows.filter(([, parent]) => parent === pid).map(([child]) => child!));
-  return found.slice(1);
-}
 
 type ToolCallDetail = RequestPermissionRequest["toolCall"];
 
@@ -201,17 +187,7 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
       child.stderr.destroy();
     }, 200),
   );
-  // The whole tree and the group. shortcut: a process whose parent already left escapes this, still sandboxed.
-  const stop = () => {
-    const tree = child.pid && child.exitCode === null ? [...descendants(child.pid), -child.pid] : child.pid ? [-child.pid] : [];
-    for (const pid of tree) {
-      try {
-        process.kill(pid, "SIGKILL");
-      } catch {
-        // Already gone.
-      }
-    }
-  };
+  const stop = () => killTree(child);
   // An agent that closes its input is gone.
   child.stdin.on("error", stop);
   signal.addEventListener("abort", stop, { once: true });

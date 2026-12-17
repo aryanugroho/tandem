@@ -16,6 +16,7 @@ const turns: (ModelEvent[] | "fail" | "hang")[] = [];
 let daemon: Awaited<ReturnType<typeof start>>;
 beforeAll(async () => {
   daemon = await start({
+    userHome: root,
     dataDirectory: data,
     storageRoot: path.join(root, "Tandem"),
     provider: () => ({

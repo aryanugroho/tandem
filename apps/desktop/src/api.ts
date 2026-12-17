@@ -5,6 +5,32 @@ export type ProjectDetails = Project & { settings: ProjectSettings; instructions
 
 export type RuntimeChoice = { id: string; name: string; installed: boolean; install: string; signIn: string };
 
+export type McpItem = {
+  id: string;
+  name: string;
+  from: string[];
+  scope: "global" | "project" | "repo";
+  line: string;
+  on: boolean;
+  offEverywhere: boolean;
+  offIn: string[];
+  changed: boolean;
+  reads: string[];
+  missing: string[];
+  status: "connected" | "failed" | "sign-in" | "off" | "unknown";
+  tools: { name: string; writes: boolean }[];
+  error: string;
+  removable: boolean;
+};
+export type McpList = {
+  servers: McpItem[];
+  errors: { file: string; message: string }[];
+  coordinator: boolean;
+  askAll: boolean;
+  askReads: boolean;
+};
+export type McpTest = Pick<McpItem, "status" | "tools" | "error">;
+
 export type Connection = { port: number; token: string };
 
 /** The daemon's HTTP API on loopback. */
@@ -40,6 +66,9 @@ export function createClient({ port, token }: Connection, fetcher: typeof fetch 
     updateProject: (projectId: string, change: Partial<ProjectSettings> & { folders?: Project["folders"] }) =>
       json<ProjectDetails>(`/projects/${projectId}`, change),
     runtimes: () => json<RuntimeChoice[]>("/runtimes"),
+    mcp: (projectId: string | null) => json<McpList>(projectId === null ? "/mcp" : `/projects/${projectId}/mcp`),
+    changeMcp: (action: "toggle" | "settings" | "add" | "remove" | "check", body: Record<string, unknown>) => json<McpList>(`/mcp/${action}`, body),
+    testMcp: (server: Record<string, unknown>) => json<McpTest>("/mcp/test", server),
     memory: (projectId: string) => json<Memory[]>(`/projects/${projectId}/memory`),
     addMemory: (projectId: string, text: string) => json<Memory>(`/projects/${projectId}/memory`, { text }),
     editMemory: (projectId: string, entry: string, text: string) => json(`/projects/${projectId}/memory`, { entry, text }),

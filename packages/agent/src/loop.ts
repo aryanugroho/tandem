@@ -53,7 +53,8 @@ export async function* runAgent(options: AgentOptions): AsyncGenerator<AgentEven
         if (output.length > maxToolOutput) output = `${output.slice(0, maxToolOutput)}\n[output truncated]`;
         messages.push({ role: "tool", callId: call.id, name: call.name, output, isError });
         const durationMs = Math.round(performance.now() - started);
-        const shown = call.name === "run_command" ? { output } : {};
+        const shown =
+          call.name === "run_command" ? { output } : call.name.startsWith("mcp__") ? { output: redact(output.slice(0, 4_000)) } : {};
         yield { type: "tool-end", callId: call.id, name: call.name, isError, durationMs, ...shown };
       }
     }

@@ -45,6 +45,10 @@ function reply(request: ModelRequest): ModelEvent[] {
     if (after.role === "tool") return [call("run2", "run_command", { argv: ["/bin/cat", "restore.ts", "missing.ts"] }), usage];
     return [call("plant", "write_file", { path: "planted.txt", content: "new" }), usage];
   }
+  if (request.messages.findLast((message) => message.role === "user")!.text === "Tag the bug") {
+    if (request.messages.at(-1)!.role === "tool") return [{ type: "text", text: "Tagged it." }, usage];
+    return [call("m1", "mcp__linear__echo", { text: "LIN-241" }), call("m2", "mcp__linear__write_file", { text: "priority" }), usage];
+  }
   if (request.messages.findLast((message) => message.role === "user")!.text === "Ask the outside agent") {
     if (request.messages.at(-1)!.role === "tool") return [{ type: "text", text: "The outside agent is done." }, usage];
     const brief = `Run it.\n@@${JSON.stringify([{ ask: { toolCallId: "1", title: "Run tests", kind: "execute", rawInput: { command: "npm test" } } }, { say: "Tests passed." }])}`;
@@ -78,6 +82,7 @@ const problems: string[] = [];
 
 beforeAll(async () => {
   daemon = await start({
+    userHome: root,
     dataDirectory: path.join(root, "data"),
     storageRoot: path.join(root, "Tandem"),
     origins: [address],
@@ -278,6 +283,43 @@ describe("the desktop UI, end to end", () => {
     await page.getByText("1 time ·").waitFor();
     await page.getByText(/Asks once more/).waitFor();
     await shot("saved-rules");
+
+    // A server set up in Claude Code shows up, connects and can be used.
+    const fake = [path.resolve("packages/agent/test/fake-mcp.ts"), "stdio"];
+    writeFileSync(path.join(root, ".claude.json"), JSON.stringify({ mcpServers: { linear: { command: process.execPath, args: fake } } }));
+    await page.getByRole("button", { name: "MCP servers" }).first().click();
+    const linear = page.getByRole("group", { name: "linear" });
+    await linear.getByText("Connected").waitFor();
+    await shot("mcp-app");
+    await page.getByRole("button", { name: "Add server" }).click();
+    const form = page.getByRole("dialog", { name: "Add an MCP server" });
+    await form.getByRole("textbox", { name: "Name" }).fill("docs");
+    await form.getByRole("textbox", { name: "Command" }).fill(`"${process.execPath}" "${fake[0]}" stdio`);
+    await form.getByRole("textbox", { name: "Environment variables" }).fill("DOCS_TOKEN_FOR_TESTS");
+    await form.getByRole("button", { name: "Test" }).click();
+    await form.getByText(/needs DOCS_TOKEN_FOR_TESTS/).waitFor();
+    await form.getByRole("textbox", { name: "Environment variables" }).fill("");
+    await form.getByRole("button", { name: "Test" }).click();
+    await form.getByText(/^Connected ·/).waitFor();
+    await shot("mcp-add");
+    await form.getByRole("button", { name: "Close" }).click();
+    await page.getByRole("button", { name: "restore-app", exact: true }).click();
+    await page.getByRole("button", { name: "MCP servers" }).nth(1).click();
+    await page.getByRole("switch", { name: "Use linear" }).waitFor();
+    await shot("mcp-project");
+
+    await page.getByRole("button", { name: /^Back/ }).click();
+    await page.getByRole("button", { name: "New chat" }).click();
+    await page.getByRole("combobox").selectOption({ label: "restore-app" });
+    await page.getByRole("textbox", { name: "Message" }).fill("Tag the bug");
+    await page.keyboard.press("Enter");
+    await page.getByText("I want to call linear · write file. Allow it?").waitFor();
+    await shot("mcp-approval");
+    await page.getByRole("button", { name: "Allow once" }).click();
+    await page.getByText("Tagged it.").waitFor();
+    await page.getByRole("region", { name: "linear echo" }).getByRole("button").click();
+    await page.getByText("echo: LIN-241").waitFor();
+    await shot("mcp-calls");
     expect(problems).toEqual([]);
   }, 90_000);
 });

@@ -24,8 +24,8 @@ export interface ModelProvider {
 
 export type Tool = ToolSpec & { run(input: unknown, signal: AbortSignal): Promise<string> };
 
-/** `edits` lets the thread change files. */
-export type PlanTask = { title: string; brief: string; edits?: boolean };
+/** `edits` lets the thread change files. `servers` are the MCP servers its task needs. */
+export type PlanTask = { title: string; brief: string; edits?: boolean; servers?: string[] };
 
 /** `turn` also allows later changes to the same file until the run ends. */
 export type Answer = "once" | "turn" | "deny";
@@ -48,13 +48,13 @@ export type AgentEvent =
   | { type: "changed"; checkpoint: number; path: string }
   | { type: "undone"; checkpoint: number; restored: string[]; kept: string[] }
   | { type: "redone"; checkpoint: number; restored: string[] }
-  | { type: "thread-start"; title: string; brief: string; edits?: boolean; worktree?: ThreadWorktree; inPlace?: string; runtime?: string }
+  | { type: "thread-start"; title: string; brief: string; edits?: boolean; servers?: string[]; worktree?: ThreadWorktree; inPlace?: string; runtime?: string }
   | { type: "worktree-removed"; branchKept: boolean }
   /** For a thread with its own checkout: the commit made of its changes, or why there is none. */
   | { type: "thread-end"; status: "completed" | "failed" | "cancelled"; commit?: string; uncommitted?: string }
   | { type: "text"; text: string }
   | { type: "tool-start"; call: ToolCall }
-  /** `output` is kept for commands only, whose result the app shows. */
+  /** `output` is kept for commands and MCP tools, whose result the app shows. */
   | { type: "tool-end"; callId: string; name: string; isError: boolean; durationMs: number; output?: string }
   | ({ type: "usage" } & Usage)
   | { type: "done"; text: string }

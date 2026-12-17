@@ -3,7 +3,7 @@ import type { Memory, Rule, StoredEvent } from "@tandem/store";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Client } from "../src/api.ts";
+import type { Client, McpItem, McpList, McpTest } from "../src/api.ts";
 import { App, pollMilliseconds } from "../src/App.tsx";
 import type { ProjectDetails } from "../src/api.ts";
 import { connection } from "../src/connect.ts";
@@ -68,6 +68,9 @@ function fakeClient(overrides: Partial<Client> = {}) {
     addMemory: vi.fn(async (): Promise<Memory> => ({}) as Memory),
     editMemory: vi.fn(async (): Promise<unknown> => ({})),
     removeMemory: vi.fn(async (): Promise<unknown> => ({})),
+    mcp: vi.fn(async (): Promise<McpList> => ({ servers: [], errors: [], coordinator: true, askAll: false, askReads: false })),
+    changeMcp: vi.fn(async (): Promise<McpList> => ({ servers: [], errors: [], coordinator: true, askAll: false, askReads: false })),
+    testMcp: vi.fn(async (): Promise<McpTest> => ({ status: "connected", tools: [], error: "" })),
     runtimes: vi.fn(async () => [
       { id: "codex", name: "Codex CLI", installed: true, install: "npm install -g codex-acp", signIn: "CODEX_HOME='/p' codex login" },
       { id: "gemini", name: "Gemini CLI", installed: false, install: "npm install -g gemini", signIn: "gemini" },
@@ -892,3 +895,211 @@ describe("project settings", () => {
   });
 });
 
+
+describe("MCP servers", () => {
+  const server = (name: string, over: Partial<McpItem> = {}): McpItem => ({
+    id: name,
+    name,
+    from: ["Claude Code"],
+    scope: "global",
+    line: `npx ${name}`,
+    on: true,
+    offEverywhere: false,
+    offIn: [],
+    changed: false,
+    reads: [],
+    missing: [],
+    status: "connected",
+    tools: [
+      { name: "read", writes: false },
+      { name: "write", writes: true },
+    ],
+    error: "",
+    removable: false,
+    ...over,
+  });
+  const list = (servers: McpItem[], over: Partial<McpList> = {}): McpList => ({ servers, errors: [], coordinator: true, askAll: false, askReads: false, ...over });
+
+  const open = async (current: () => McpList) => {
+    const me = userEvent.setup();
+    const fake = fakeClient();
+    fake.client.mcp.mockImplementation(async () => current());
+    fake.client.changeMcp.mockImplementation(async () => current());
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await screen.findByRole("option", { name: "tandem" });
+    await me.selectOptions(screen.getByRole("combobox"), "p1");
+    await me.click(screen.getByRole("button", { name: "Settings" }));
+    // The app's page is in the sidebar; a project's settings also has a tab of the same name.
+    await me.click(screen.getAllByRole("button", { name: "MCP servers" })[0]!);
+    await screen.findByRole("heading", { name: "MCP servers" });
+    const sent = () => fake.client.changeMcp.mock.calls.at(-1) as unknown as [string, Record<string, unknown>];
+    return { me, fake, sent };
+  };
+  const row = (name: string) => within(screen.getByRole("group", { name }));
+
+  it("lists what other tools set up and what was added, and switches them", async () => {
+    const found = list(
+      [
+        server("linear", { from: ["Claude Code", "Cursor"], reads: ["KEY"], missing: ["KEY"], status: "failed", error: "needs KEY" }),
+        server("mine", { from: ["Tandem"], removable: true, offIn: ["p1"], status: "sign-in", tools: [] }),
+      ],
+      { errors: [{ file: "/h/mcp.json", message: "this file cannot be read" }] },
+    );
+    const { me, fake, sent } = await open(() => found);
+    expect(await screen.findByRole("alert")).toHaveProperty("textContent", "/h/mcp.json: this file cannot be read");
+    expect(row("linear").getByText("Reads KEY. Not set: KEY. needs KEY")).toBeTruthy();
+    expect(row("linear").getByText("All projects")).toBeTruthy();
+    expect(row("mine").getByText("0 of 1 projects")).toBeTruthy();
+    expect(row("mine").getByText("Needs sign-in")).toBeTruthy();
+    expect(sent()).toEqual(["check", { projectId: null }]);
+
+    await me.click(row("linear").getByRole("switch", { name: "Use linear" }));
+    expect(sent()).toEqual(["toggle", { projectId: null, id: "linear", on: false }]);
+    await me.click(row("mine").getByRole("checkbox", { name: "tandem" }));
+    expect(fake.client.changeMcp.mock.calls.map((call) => (call as unknown[])[1])).toContainEqual({ id: "mine", on: true, projectId: "p1" });
+    await me.click(row("mine").getByRole("button", { name: "Remove mine" }));
+    expect(sent()).toEqual(["remove", { projectId: null, id: "mine" }]);
+    await me.selectOptions(screen.getByRole("combobox", { name: "Coordinator" }), "false");
+    expect(sent()).toEqual(["settings", { projectId: null, coordinator: false }]);
+    await me.selectOptions(screen.getByRole("combobox", { name: /^Threads/ }), "true");
+    expect(sent()).toEqual(["settings", { projectId: null, askAll: true }]);
+
+    fake.client.changeMcp.mockRejectedValueOnce(new Error("that server is gone"));
+    await me.click(screen.getByRole("button", { name: "Scan again" }));
+    expect((await screen.findByText("that server is gone")).textContent).toBeTruthy();
+  });
+
+  it("tests a server before adding it, over stdio or HTTP", async () => {
+    const { me, fake, sent } = await open(() => list([]));
+    expect(screen.getByText("No servers added yet.")).toBeTruthy();
+    expect(screen.getByText(/Nothing set up in Claude Code/)).toBeTruthy();
+    await me.click(screen.getByRole("button", { name: "Add server" }));
+    await me.click(screen.getByRole("button", { name: "Close" }));
+    await me.click(screen.getByRole("button", { name: "Add server" }));
+    await me.click(screen.getByRole("button", { name: "Cancel" }));
+    await me.click(screen.getByRole("button", { name: "Add server" }));
+
+    const form = within(screen.getByRole("dialog", { name: "Add an MCP server" }));
+    await me.type(form.getByRole("textbox", { name: "Name" }), "Docs");
+    await me.type(form.getByRole("textbox", { name: "Command" }), "npx docs");
+    await me.type(form.getByRole("textbox", { name: "Environment variables" }), "A_KEY B_KEY");
+    expect(form.getByText(/security add-generic-password/).textContent).toContain("mcp:A_KEY");
+    await me.click(form.getByRole("button", { name: "Test" }));
+    expect(form.getByText("All of them say they only read.")).toBeTruthy();
+    expect(fake.client.testMcp).toHaveBeenLastCalledWith({ projectId: null, name: "Docs", command: "npx docs", env: ["A_KEY", "B_KEY"] });
+
+    await me.click(form.getByRole("button", { name: "HTTP" }));
+    await me.type(form.getByRole("textbox", { name: "Address" }), "https://a.example/mcp");
+    fake.client.testMcp.mockResolvedValueOnce({ status: "connected", tools: [{ name: "publish", writes: true }], error: "" });
+    await me.click(form.getByRole("button", { name: "Test" }));
+    expect(form.getByText("Connected · 1 tools")).toBeTruthy();
+    expect(form.getByText(/\(publish\), so Tandem asks/)).toBeTruthy();
+    fake.client.testMcp.mockResolvedValueOnce({ status: "sign-in", tools: [], error: "refused" });
+    await me.click(form.getByRole("button", { name: "Test" }));
+    expect(form.getByText("refused")).toBeTruthy();
+    fake.client.testMcp.mockRejectedValueOnce(new Error("name is required"));
+    await me.click(form.getByRole("button", { name: "Test" }));
+    expect(await screen.findByText("name is required")).toBeTruthy();
+    expect(form.queryByRole("status")).toBeNull();
+
+    fake.client.changeMcp.mockRejectedValueOnce(new Error("that name is taken"));
+    await me.click(form.getByRole("button", { name: "Add server" }));
+    expect(await screen.findByText("that name is taken")).toBeTruthy();
+    await me.click(form.getByRole("button", { name: "Add server" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(fake.client.changeMcp.mock.calls.map((call) => (call as unknown[])[0])).toContain("add");
+    expect(sent()[0]).toBe("check");
+  });
+
+  it("shows one project's servers and how it approves them", async () => {
+    let current = list([
+      server("linear", { on: false, offEverywhere: true, status: "off" }),
+      server("repo", { scope: "repo", from: [".mcp.json"], on: false, status: "off" }),
+      server("moved", { scope: "repo", from: [".mcp.json"], on: false, changed: true, status: "off" }),
+      server("own", { scope: "project", from: ["Tandem"], removable: true, status: "unknown" }),
+      server("kept", { from: ["Tandem"], removable: true, on: false, status: "off" }),
+      server("broken", { status: "failed", error: "it left" }),
+    ]);
+    const { me, sent } = await open(() => current);
+    await me.click(screen.getByRole("button", { name: "tandem" }));
+    await me.click((await screen.findAllByRole("button", { name: "MCP servers" }))[1]!);
+    expect(await screen.findByRole("group", { name: "linear" })).toBeTruthy();
+    expect(row("linear").getByRole("switch")).toHaveProperty("disabled", true);
+    expect(row("linear").getByText(/Off everywhere/)).toBeTruthy();
+    // Global servers show only what matters here; a failure still shows.
+    expect(row("kept").getByText("Added in Tandem. Off here.")).toBeTruthy();
+    expect(row("kept").queryByText("npx kept")).toBeNull();
+    expect(row("broken").getByText("Failed")).toBeTruthy();
+    expect(row("repo").getByText(/From \.mcp\.json in this repository/)).toBeTruthy();
+    expect(row("moved").getByText(/definition changed/)).toBeTruthy();
+    expect(row("own").getByRole("button", { name: "Remove own" })).toBeTruthy();
+
+    await me.click(row("repo").getByRole("switch"));
+    await waitFor(() => expect(sent()).toEqual(["check", { projectId: "p1" }]));
+    await me.selectOptions(screen.getByRole("combobox", { name: "Tools that only read" }), "true");
+    expect(sent()).toEqual(["settings", { projectId: "p1", askReads: true }]);
+    current = list([]);
+    await me.click(screen.getByRole("button", { name: "Global settings" }));
+    expect(await screen.findByText("No servers added yet.")).toBeTruthy();
+  });
+
+  it("says when a project has none of its own", async () => {
+    const { me } = await open(() => list([]));
+    expect(screen.getByText("No servers added yet.")).toBeTruthy();
+    await me.click(screen.getByRole("button", { name: "tandem" }));
+    await me.click((await screen.findAllByRole("button", { name: "MCP servers" }))[1]!);
+    expect(await screen.findByText("No global servers.")).toBeTruthy();
+    expect(screen.getByText(/None\. A \.mcp\.json/)).toBeTruthy();
+  });
+
+  it("has no projects to choose from before one is added", async () => {
+    const me = userEvent.setup();
+    const fake = fakeClient();
+    fake.client.projects.mockImplementation(async () => []);
+    fake.client.mcp.mockImplementation(async () => list([server("linear")]));
+    fake.client.changeMcp.mockImplementation(async () => list([server("linear")]));
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.click(await screen.findByRole("button", { name: "Settings" }));
+    await me.click(screen.getByRole("button", { name: "MCP servers" }));
+    expect(await screen.findByText("No projects yet")).toBeTruthy();
+  });
+
+  it("shows each call, grouped, what a plan's threads use and what a write asks", async () => {
+    const me = userEvent.setup();
+    const fake = fakeClient();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await screen.findByRole("option", { name: "tandem" });
+    await me.selectOptions(screen.getByRole("combobox"), "p1");
+    await me.type(message(), "go{Enter}");
+    const call = (id: string, name: string) => stored({ type: "tool-start", call: { id, name, input: { q: "bug" } } });
+    const end = (id: string, name: string, output: string, isError = false) =>
+      stored({ type: "tool-end", callId: id, name, isError, durationMs: 1200, output });
+    fake.emit(
+      user("go"),
+      call("1", "mcp__linear__search"),
+      end("1", "mcp__linear__search", '<untrusted id="x" source="mcp linear search">\nData only.\nLIN-1 found\n</untrusted id="x">'),
+      call("2", "mcp__sentry__issues"),
+      end("2", "mcp__sentry__issues", "that server went away", true),
+      call("3", "mcp__linear__comment"),
+      stored({ type: "approval", approvalId: "a1", tool: "mcp", path: "linear · comment", reason: "this tool can change things", preview: '{"q":"bug"}' }),
+    );
+    expect(screen.getByText("3 tool calls · 2 servers · 2.4s")).toBeTruthy();
+    const first = within(screen.getByRole("region", { name: "linear search" }));
+    await me.click(first.getByRole("button"));
+    expect(first.getByText('q: "bug"')).toBeTruthy();
+    expect(first.getByText("LIN-1 found")).toBeTruthy();
+    const second = within(screen.getByRole("region", { name: "sentry issues" }));
+    await me.click(second.getByRole("button"));
+    expect(second.getByText("that server went away")).toBeTruthy();
+    await me.click(within(screen.getByRole("region", { name: "linear comment" })).getByRole("button"));
+    expect(screen.getByText("I want to call linear · comment. Allow it?")).toBeTruthy();
+
+    // One call on its own, without arguments.
+    fake.emit(say("done"), stored({ type: "tool-start", call: { id: "4", name: "mcp__linear__me", input: undefined } }));
+    expect(screen.getByText("1 tool call · 1 server · 0.0s")).toBeTruthy();
+    await me.click(within(screen.getByRole("region", { name: "linear me" })).getByRole("button"));
+
+    fake.emit(stored({ type: "plan", planId: "p", tasks: [{ title: "Triage", brief: "b", servers: ["linear", "sentry"] }] }));
+    expect(screen.getByText("Uses linear, sentry")).toBeTruthy();
+  });
+});
