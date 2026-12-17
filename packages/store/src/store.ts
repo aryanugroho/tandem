@@ -16,6 +16,8 @@ export type Thread = {
   result: string;
 };
 export type SessionSummary = Session & { title: string };
+export type FoundChat = { sessionId: string; projectId: string | null; title: string; at: number };
+export type FoundThread = { id: string; sessionId: string; projectId: string | null; title: string; status: ThreadStatus; at: number };
 export type StoredEvent = {
   seq: number;
   sessionId: string;
@@ -77,6 +79,9 @@ export type Rule = {
   stale: boolean;
 };
 export type StoredChange = Change & { sessionId: string; undone: boolean; replaced: string | null };
+
+/** A conversation is named after its first message. */
+const titleOf = (body: string) => (JSON.parse(body) as { text: string }).text.split("\n")[0]!.slice(0, 80);
 
 export function openStore(file: string) {
   const database = new DatabaseSync(file);
@@ -218,10 +223,40 @@ export function openStore(file: string) {
         `SELECT s.id, s.project_id AS projectId, m.body AS first FROM sessions s
          JOIN messages m ON m.seq = (SELECT MIN(seq) FROM messages WHERE session_id = s.id)
          ORDER BY s.rowid DESC`,
-      ).map(({ first, ...session }) => ({
-        ...session,
-        title: (JSON.parse(first) as { text: string }).text.split("\n")[0]!.slice(0, 80),
-      })),
+      ).map(({ first, ...session }) => ({ ...session, title: titleOf(first) })),
+
+    /**
+     * Chats and threads that contain the text, latest activity first. An empty text is in all of them.
+     * `projectId` narrows to one project; undefined is everywhere.
+     */
+    find(text: string, projectId: string | undefined, limit: number): { chats: FoundChat[]; threads: FoundThread[] } {
+      const where = projectId === undefined ? "" : "AND s.project_id = ?";
+      const within = projectId === undefined ? [] : [projectId];
+      // shortcut: scans every message and ignores case for ASCII only; add an FTS index when a history gets slow.
+      const chats = all<Omit<FoundChat, "title"> & { first: string }>(
+        `SELECT s.id AS sessionId, s.project_id AS projectId, m.body AS first,
+           COALESCE((SELECT MAX(at) FROM events WHERE session_id = s.id), 0) AS at
+         FROM sessions s JOIN messages m ON m.seq = (SELECT MIN(seq) FROM messages WHERE session_id = s.id)
+         WHERE EXISTS (SELECT 1 FROM messages x WHERE x.session_id = s.id
+           AND json_extract(x.body, '$.role') IN ('user', 'assistant')
+           AND instr(lower(json_extract(x.body, '$.text')), lower(?)) > 0) ${where}
+         ORDER BY at DESC, s.rowid DESC LIMIT ?`,
+        text,
+        ...within,
+        limit,
+      ).map(({ first, ...chat }) => ({ ...chat, title: titleOf(first) }));
+      const threads = all<FoundThread>(
+        `SELECT t.id, t.session_id AS sessionId, s.project_id AS projectId, t.title, t.status,
+           COALESCE((SELECT MAX(at) FROM events WHERE thread_id = t.id), 0) AS at
+         FROM threads t JOIN sessions s ON s.id = t.session_id
+         WHERE instr(lower(t.title || ' ' || t.brief || ' ' || t.result), lower(?)) > 0 ${where}
+         ORDER BY at DESC, t.rowid DESC LIMIT ?`,
+        text,
+        ...within,
+        limit,
+      );
+      return { chats, threads };
+    },
 
     addMessage(sessionId: string, message: Message): number {
       const result = run("INSERT INTO messages (session_id, body) VALUES (?, ?)", sessionId, JSON.stringify(message));

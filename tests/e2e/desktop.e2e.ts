@@ -407,6 +407,18 @@ describe("the desktop UI, end to end", () => {
     await page.getByRole("button", { name: /Anthropic$/ }).click();
     await page.getByRole("dialog", { name: "Model" }).getByRole("button", { name: /Claude Opus/ }).waitFor();
     await shot("model-chooser");
+
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Meta+k");
+    const palette = page.getByRole("dialog", { name: "Search" });
+    await palette.getByRole("group", { name: /^Recent|^Chats in/ }).first().waitFor();
+    await shot("jump-to");
+    await palette.getByRole("combobox").fill("restore");
+    await palette.getByRole("group", { name: "Files" }).getByRole("option", { name: /restore\.ts/ }).waitFor();
+    await shot("search");
+    await palette.getByRole("group", { name: "Threads" }).getByRole("option").first().click();
+    await page.getByRole("complementary", { name: "Threads" }).getByRole("button", { name: "Back" }).or(page.getByRole("complementary", { name: "Threads" })).first().waitFor();
+    await shot("search-opened");
     expect(problems).toEqual([]);
   }, 90_000);
 });

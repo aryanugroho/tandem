@@ -39,6 +39,38 @@ function* walk(directory: string, policy: Policy): Generator<string> {
   }
 }
 
+export type FoundLine = { path: string; line: number; text: string };
+
+/**
+ * For the app's own search: files under a folder whose name or content has the text. The same files are left
+ * out as for agents, and secrets are cut from what is shown. Line 0 is a match by name.
+ */
+export async function findInFiles(folder: string, text: string, { denied, limit, signal }: { denied: string[]; limit: number; signal: AbortSignal }): Promise<FoundLine[]> {
+  const needle = text.toLowerCase();
+  const found: FoundLine[] = [];
+  let seen = 0;
+  // shortcut: reads every file each time and skips build folders but not what git ignores; index when a project
+  // is too big to get through before the time the caller allows.
+  for (const file of walk(folder, { folders: [], rules: [], allowedHosts: [], denied })) {
+    if (signal.aborted || found.length >= limit) break;
+    // Reading is synchronous: let the daemon answer others between files.
+    if (++seen % 50 === 0) await new Promise((resolve) => setImmediate(resolve));
+    const relative = path.relative(folder, file);
+    let content = "";
+    try {
+      content = readText(file);
+    } catch {
+      // Too big or unreadable: it can still be found by name.
+    }
+    const lines = content.includes("\0") ? [] : content.split("\n");
+    const at = lines.findIndex((line) => line.toLowerCase().includes(needle));
+    // One row a file: the line that matched, else its name. Redacted first, so that a secret cut short is still recognised.
+    if (at >= 0) found.push({ path: relative, line: at + 1, text: redact(lines[at]!).trim().slice(0, 160) });
+    else if (relative.toLowerCase().includes(needle)) found.push({ path: relative, line: 0, text: "" });
+  }
+  return found;
+}
+
 export const object = (properties: Record<string, string>) => ({
   type: "object",
   properties: Object.fromEntries(Object.entries(properties).map(([k, d]) => [k, { type: "string", description: d }])),

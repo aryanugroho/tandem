@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { readAllowed, readTools } from "../src/index.ts";
+import { findInFiles, readAllowed, readTools } from "../src/index.ts";
 
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "tandem-files-")));
 const project = path.join(root, "project");
@@ -71,5 +71,31 @@ describe("search_files", () => {
     expect((await run("search_files", { path: ".", text: "needle" })).match(/needle/g)).toHaveLength(200);
     expect(await run("search_files", { path: "src", text: "absent" })).toContain("no matches");
     await expect(run("search_files", { path: ".", text: "a" }, AbortSignal.abort())).rejects.toThrow();
+  });
+});
+
+describe("findInFiles", () => {
+  const find = (text: string, over: { limit?: number; signal?: AbortSignal; denied?: string[] } = {}) =>
+    findInFiles(project, text, { denied: [], limit: 20, signal: new AbortController().signal, ...over });
+
+  it("finds by name and by the first line, leaving out what agents may not read", async () => {
+    expect(await find("token")).toEqual([{ path: path.join("src", "a.ts"), line: 1, text: "const Token = 1;" }]);
+    expect(await find("MANY")).toEqual([{ path: "many.txt", line: 0, text: "" }]);
+    expect(await find("big.b")).toEqual([{ path: "big.bin", line: 0, text: "" }]);
+    expect(await find("a.ts")).toEqual([{ path: path.join("src", "a.ts"), line: 0, text: "" }]);
+    expect(await find("secret")).toEqual([]);
+    expect(await find("token", { denied: [path.join(project, "src")] })).toEqual([]);
+  });
+
+  it("cuts secrets, stops at the limit and when told to", async () => {
+    writeFileSync(path.join(project, "src", "needle.txt"), `key needle sk-${"a".repeat(30)}`);
+    writeFileSync(path.join(project, "src", "zz.bin"), "needle\0");
+    const found = await find("needle");
+    expect(found.find((each) => each.path.endsWith("needle.txt") && each.line === 1)?.text).toBe("key needle [redacted]");
+    expect(found.some((each) => each.path.endsWith("zz.bin"))).toBe(false);
+    expect(await find("needle", { limit: 1 })).toHaveLength(1);
+    expect(await find("needle", { signal: AbortSignal.abort() })).toEqual([]);
+    for (let index = 0; index < 60; index++) writeFileSync(path.join(project, "src", `n${index}`), "");
+    expect(await find("nowhere at all")).toEqual([]);
   });
 });

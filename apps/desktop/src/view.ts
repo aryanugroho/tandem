@@ -206,3 +206,14 @@ export function duration(milliseconds: number): string {
 export const compactCount = (count: number) => (count < 1000 ? String(count) : `${Math.round(count / 1000)}k`);
 
 export const spent = (cost: number | null) => (cost === null ? "cost unknown" : cost < 0.01 ? "<$0.01" : `$${cost.toFixed(2)}`);
+
+/** When something last happened, as a list shows it. */
+export function ago(at: number, now: number): string {
+  const minutes = Math.floor((now - at) / 60_000);
+  if (minutes < 1) return "now";
+  if (minutes < 60) return `${minutes}m`;
+  const days = Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 86_400_000);
+  if (days === 0) return `${Math.floor(minutes / 60)}h`;
+  if (days === 1) return "yesterday";
+  return new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+}

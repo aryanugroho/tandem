@@ -32,6 +32,7 @@
 - **The daily spend limit** ($5, on once an API key exists) stops Claude calls once today's recorded cost reaches it. It can overshoot by the calls already running, records nothing for a call that is cancelled or fails partway, and does not count other providers, outside agents or MCP servers.
 - **The quota guard** uses the plan window an outside agent reports about itself (only known window names and numbers are read). At 95% a thread waits between two steps. It is a convenience against running out mid-task, not a limit an agent cannot misreport.
 - **Handing a thread to another agent** sends that provider the brief and what the first thread wrote, marked as data, plus its branch. It happens when the user clicks "Continue on …", or by itself only with "switch on my own" turned on, and then only to an installed outside agent, never to the per-use API key. The new thread has the same sandbox and asks the same way.
+- **Search** (⌘K) reads project folders only. It matches plain text (no patterns from the user are run), skips what agents may never read, links and Tandem's own folders, redacts what it shows, and stops after a time limit. A file result is pointed at in Finder and never opened, so a script in a cloned repository cannot be started from a search.
 
 ## Known limits
 

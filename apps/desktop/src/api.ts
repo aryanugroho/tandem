@@ -1,4 +1,4 @@
-import type { Answer, CheckpointFile, ProjectSettings, UndoMode, AgentSettings, ProviderCheck, ProviderInfo, PermissionSettings, Spend, Quota } from "@tandem/core";
+import type { Answer, CheckpointFile, ProjectSettings, UndoMode, AgentSettings, ProviderCheck, ProviderInfo, PermissionSettings, Spend, Quota, SearchResults } from "@tandem/core";
 import type { Memory, Project, Rule, Session, SessionSummary, StoredEvent } from "@tandem/store";
 
 export type ProjectDetails = Project & { settings: ProjectSettings; instructions: string[]; memories: number; git: boolean };
@@ -66,6 +66,8 @@ export function createClient({ port, token }: Connection, fetcher: typeof fetch 
 
   return {
     model: () => json<{ model: string }>("/model"),
+    search: (query: string, projectId: string | null) => json<SearchResults>("/search", { query, projectId }),
+    revealFile: (projectId: string, path: string) => json(`/projects/${projectId}/reveal`, { path }),
     projects: () => json<Project[]>("/projects"),
     sessions: () => json<SessionSummary[]>("/sessions"),
     /** A folder the user picked themselves, so agents may read and trust it. */
