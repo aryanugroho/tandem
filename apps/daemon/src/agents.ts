@@ -1,11 +1,13 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { type AgentSettings, defaultAgentSettings, maxThreadsAtOnce } from "@tandem/core";
+import { isModelSpec } from "@tandem/providers";
 
 /** The known settings, or null when a value is not allowed. */
 function checked(value: Record<string, unknown>): AgentSettings | null {
-  const { showPlan, threads } = value;
+  const { showPlan, threads, model } = value;
   if (typeof showPlan !== "boolean" || !Number.isInteger(threads) || (threads as number) < 1 || (threads as number) > maxThreadsAtOnce) return null;
-  return { showPlan, threads: threads as number };
+  if (model !== undefined && !isModelSpec(model)) return null;
+  return { showPlan, threads: threads as number, ...(model === undefined ? {} : { model }) };
 }
 
 export function loadAgentSettings(file: string): AgentSettings {

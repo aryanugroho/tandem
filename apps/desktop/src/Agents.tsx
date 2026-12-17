@@ -1,7 +1,8 @@
 import { type AgentSettings, maxThreadsAtOnce } from "@tandem/core";
 import { useEffect, useState } from "react";
 import type { Client } from "./api.ts";
-import { BrandMark, modelName, Toggle, vendorName } from "./parts.tsx";
+import { BrandMark, Toggle } from "./parts.tsx";
+import { useProviders } from "./useProviders.ts";
 
 const row = "flex min-h-[52px] items-center gap-space-3 px-space-3 py-space-2 [&+&]:border-t [&+&]:border-line";
 
@@ -13,7 +14,12 @@ export function Agents({ client, onError }: { client: Client; onError(cause: unk
     client.agents().then(setSettings, onError);
     client.model().then((found) => setModel(found.model), onError);
   }, [client, onError]);
-  const save = (change: Partial<AgentSettings>) => client.saveAgents(change).then(setSettings, onError);
+  const [providers] = useProviders(client, onError);
+  const save = (change: Partial<AgentSettings>) =>
+    client.saveAgents(change).then((saved) => {
+      setSettings(saved);
+      if (saved.model) setModel(saved.model);
+    }, onError);
   if (!settings) return null;
   return (
     <div className="flex flex-col gap-space-2">
@@ -26,7 +32,21 @@ export function Agents({ client, onError }: { client: Client; onError(cause: unk
           </div>
           <span className="ml-auto flex shrink-0 items-center gap-space-1">
             <BrandMark model={model} />
-            {modelName(model)} <span className="text-ink-2">{vendorName(model)}</span>
+            <select aria-label="Model" className="max-w-[260px] rounded-radius-md border border-line bg-surface px-space-2" value={model} onChange={(event) => void save({ model: event.target.value })}>
+              {/* The one in use stays listed while its provider is asked, or if it cannot answer. */}
+              {!providers.some((provider) => provider.check?.models.some((each) => `${provider.id}:${each.id}` === model)) && (
+                <option value={model}>{model}</option>
+              )}
+              {providers.map((provider) => (
+                <optgroup key={provider.id} label={provider.name}>
+                  {provider.check?.models.map((each) => (
+                    <option key={each.id} value={`${provider.id}:${each.id}`}>
+                      {each.name}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
           </span>
         </div>
         <div className={row}>

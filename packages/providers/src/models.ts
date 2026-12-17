@@ -28,12 +28,20 @@ export const anthropicPrices: Record<string, Price> = {
   "claude-haiku-5-5": (inputTokens) => (inputTokens > 100_000 ? [0.5, 2.5] : [0.1, 0.5]),
 };
 
-type Run = (file: string, args: string[]) => string;
-export const runFile: Run = (file, args) => execFileSync(file, args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+export type Run = (file: string, args: string[], input?: string) => string;
+export const runFile: Run = (file, args, input = "") => execFileSync(file, args, { encoding: "utf8", input, stdio: ["pipe", "pipe", "ignore"] });
+export const envKey = (provider: ProviderName) => `${provider.toUpperCase().replace("-", "_")}_API_KEY`;
+
+/** "provider:model-id", as saved and as sent with a message. */
+export function isModelSpec(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const separator = value.indexOf(":");
+  return providerNames.includes(value.slice(0, separator) as ProviderName) && /^(?!.*\.\.)[\w.:/-]{1,200}$/.test(value.slice(separator + 1));
+}
 
 /** Keys live in the macOS Keychain. An environment variable is accepted for development. */
 export function apiKey(provider: ProviderName, env: NodeJS.ProcessEnv = process.env, run: Run = runFile) {
-  const fromEnv = env[`${provider.toUpperCase().replace("-", "_")}_API_KEY`];
+  const fromEnv = env[envKey(provider)];
   if (fromEnv) return fromEnv;
   try {
     return run("/usr/bin/security", ["find-generic-password", "-s", keychainService, "-a", provider, "-w"]).trim();
@@ -55,7 +63,9 @@ export function resolveModel(
   }
   const key = (options.key ?? apiKey)(name);
   const known = key ? [key] : [];
-  const custom = options.fetch ? { fetch: options.fetch } : {};
+  // Following a redirect would carry the key header to another host.
+  const send: typeof fetch = (input, init) => (options.fetch ?? fetch)(input, { ...init, redirect: "error" });
+  const custom = { fetch: send };
   if (name === "openai-compatible") {
     // A local server such as Ollama needs a URL and usually no key.
     if (!options.baseURL) throw new Error("openai-compatible needs a base URL");

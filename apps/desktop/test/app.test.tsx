@@ -1,3 +1,4 @@
+import type { AgentSettings, ProviderCheck, ProviderInfo } from "@tandem/core";
 import type { AgentEvent, CheckpointFile } from "@tandem/core";
 import type { Memory, Rule, StoredEvent } from "@tandem/store";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -71,14 +72,18 @@ function fakeClient(overrides: Partial<Client> = {}) {
     mcp: vi.fn(async (): Promise<McpList> => ({ servers: [], errors: [], coordinator: true, askAll: false, askReads: false })),
     changeMcp: vi.fn(async (): Promise<McpList> => ({ servers: [], errors: [], coordinator: true, askAll: false, askReads: false })),
     testMcp: vi.fn(async (): Promise<McpTest> => ({ status: "connected", tools: [], error: "" })),
-    agents: vi.fn(async () => ({ showPlan: true, threads: 3 })),
-    saveAgents: vi.fn(async (change: { showPlan?: boolean; threads?: number }) => ({ showPlan: true, threads: 3, ...change })),
+    providers: vi.fn(async (): Promise<ProviderInfo[]> => []),
+    checkProvider: vi.fn(async (_id: string): Promise<ProviderCheck> => ({ status: "ok", models: [] })),
+    saveKey: vi.fn(async (_id: string, _key: string): Promise<ProviderCheck> => ({ status: "ok", models: [] })),
+    removeKey: vi.fn(async (_id: string): Promise<ProviderInfo[]> => []),
+    agents: vi.fn(async (): Promise<AgentSettings> => ({ showPlan: true, threads: 3 })),
+    saveAgents: vi.fn(async (change: Partial<AgentSettings>): Promise<AgentSettings> => ({ showPlan: true, threads: 3, ...change })),
     runtimes: vi.fn(async () => [
       { id: "codex", name: "Codex CLI", installed: true, install: "npm install -g codex-acp", signIn: "CODEX_HOME='/p' codex login" },
       { id: "gemini", name: "Gemini CLI", installed: false, install: "npm install -g gemini", signIn: "gemini" },
     ]),
     send: vi.fn(
-      (_id: string, _text: string, onEvent: (event: StoredEvent) => void, _runtime?: string) =>
+      (_id: string, _text: string, onEvent: (event: StoredEvent) => void, _runtime?: string, _model?: string) =>
         new Promise<void>((resolve) => {
           state.running = true;
           emit = onEvent;
@@ -906,7 +911,7 @@ describe("coordinator settings", () => {
     await me.click(await screen.findByRole("button", { name: "Settings" }));
     await me.click(screen.getByRole("button", { name: "Agents" }));
     const plan = await screen.findByRole("switch", { name: "Show a plan before starting threads" });
-    expect(await screen.findByText("claude-test")).toBeTruthy();
+    expect(await screen.findByRole("option", { name: "anthropic:claude-test" })).toBeTruthy();
     await me.click(plan);
     expect(fake.client.saveAgents).toHaveBeenLastCalledWith({ showPlan: false });
     await waitFor(() => expect(plan.getAttribute("aria-checked")).toBe("false"));
@@ -1120,5 +1125,171 @@ describe("MCP servers", () => {
 
     fake.emit(stored({ type: "plan", planId: "p", tasks: [{ title: "Triage", brief: "b", servers: ["linear", "sentry"] }] }));
     expect(screen.getByText("Uses linear, sentry")).toBeTruthy();
+  });
+});
+
+describe("providers and models", () => {
+  const info = (id: string, name: string, key: string | null, over: Partial<ProviderInfo> = {}): ProviderInfo => ({ id, name, key, local: false, fromEnv: false, ...over });
+  const providers = () => [
+    info("anthropic", "Anthropic", "sk-ant-…cdef"),
+    info("openai", "OpenAI", "sk-proj…3f9a"),
+    info("google", "Google", null),
+    info("openai-compatible", "Ollama", null, { local: true }),
+  ];
+  const checks: Record<string, ProviderCheck> = {
+    anthropic: { status: "ok", models: [{ id: "claude-opus-5-5", name: "Claude Opus" }, { id: "claude-test", name: "Claude Test" }] },
+    openai: { status: "rejected", message: "401 invalid", models: [] },
+    "openai-compatible": { status: "unreachable", message: "could not reach it", models: [] },
+  };
+  const setup = async (over: Partial<Client> = {}) => {
+    const me = userEvent.setup();
+    const fake = fakeClient({ providers: vi.fn(async () => providers()), checkProvider: vi.fn(async (id: string) => checks[id]!), ...over });
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    return { me, fake };
+  };
+  const openPage = async (me: ReturnType<typeof userEvent.setup>) => {
+    await me.click(await screen.findByRole("button", { name: "Settings" }));
+    await me.click(screen.getByRole("button", { name: "Providers" }));
+  };
+
+  it("shows each provider's state and the runtimes", async () => {
+    const { me } = await setup();
+    await openPage(me);
+    expect(await screen.findByText("Connected")).toBeTruthy();
+    expect(screen.getByText("Key rejected")).toBeTruthy();
+    expect(screen.getByText("Not set up")).toBeTruthy();
+    expect(screen.getByText("Not running")).toBeTruthy();
+    expect(await screen.findByText("Not installed. npm install -g gemini")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Manage OpenAI" }).textContent).toBe("Update key");
+    expect(screen.getByRole("button", { name: "Add key for Google" })).toBeTruthy();
+  });
+  it("saves a key and keeps the sheet open while it does not work", async () => {
+    const saveKey = vi.fn(async (): Promise<ProviderCheck> => ({ status: "rejected", message: "401 invalid", models: [] }));
+    const { me } = await setup({ saveKey });
+    await openPage(me);
+    await me.click(await screen.findByRole("button", { name: "Add key for Google" }));
+    const sheet = () => screen.getByRole("dialog", { name: "Google API key" });
+    const field = within(sheet()).getByPlaceholderText("Paste the key") as HTMLInputElement;
+    expect(field.type).toBe("password");
+    await me.click(within(sheet()).getByRole("button", { name: "Show the key" }));
+    expect(field.type).toBe("text");
+    await me.click(within(sheet()).getByRole("button", { name: "Hide the key" }));
+    await me.type(field, "AIza-wrong-key{Enter}");
+    expect(saveKey).toHaveBeenCalledWith("google", "AIza-wrong-key");
+    expect((await within(sheet()).findByRole("alert")).textContent).toBe("Google said 401 invalid");
+    expect(field.value).toBe("");
+    saveKey.mockResolvedValueOnce({ status: "no-credit", models: [] });
+    await me.type(field, "AIza-other-key{Enter}");
+    expect(await within(sheet()).findByText("Google said no-credit")).toBeTruthy();
+    saveKey.mockRejectedValueOnce(new Error("that does not look like an API key"));
+    await me.type(field, "x{Enter}");
+    expect(await within(sheet()).findByText("that does not look like an API key")).toBeTruthy();
+    saveKey.mockResolvedValueOnce({ status: "ok", models: [] });
+    await me.type(field, "y{Enter}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+  it("removes a key, and closes the sheet with Escape, Cancel or Close", async () => {
+    const { me, fake } = await setup();
+    await openPage(me);
+    const open = async () => me.click(await screen.findByRole("button", { name: "Manage Anthropic" }));
+    await open();
+    await me.keyboard("{Escape}");
+    await open();
+    await me.click(screen.getByRole("button", { name: "Cancel" }));
+    await open();
+    await me.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await open();
+    await me.click(screen.getByRole("button", { name: "Remove key" }));
+    expect(fake.client.removeKey).toHaveBeenCalledWith("anthropic");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+  it("does not offer to remove a key that comes from the environment, and says when a list fails", async () => {
+    const { me } = await setup({ providers: vi.fn(async () => [info("anthropic", "Anthropic", "…", { fromEnv: true })]) });
+    await openPage(me);
+    expect(await screen.findByText("API key … · from the environment")).toBeTruthy();
+    await me.click(screen.getByRole("button", { name: "Manage Anthropic" }));
+    expect(screen.queryByRole("button", { name: "Remove key" })).toBeNull();
+  });
+  it("reports a failure to list providers", async () => {
+    const { me } = await setup({ providers: vi.fn(async () => Promise.reject(new Error("daemon gone"))) });
+    await openPage(me);
+    expect(await screen.findByRole("alert")).toHaveProperty("textContent", expect.stringContaining("daemon gone"));
+  });
+  it("picks a model for the next message", async () => {
+    const { me, fake } = await setup();
+    await screen.findByRole("option", { name: "tandem" });
+    const chip = () => screen.getByRole("button", { name: /claude-/ });
+    await me.click(chip());
+    const chooser = () => screen.getByRole("dialog", { name: "Model" });
+    const opus = await within(chooser()).findByRole("button", { name: /Claude Opus/ });
+    expect(opus.textContent).toContain("Best at planning");
+    expect(within(chooser()).getByRole("button", { name: /Claude Test/ }).textContent).toContain("Coordinator");
+    await me.click(within(chooser()).getByRole("button", { name: /OpenAI/ }));
+    expect(within(chooser()).getByText("401 invalid")).toBeTruthy();
+    await me.click(within(chooser()).getByRole("button", { name: /Google/ }));
+    expect(within(chooser()).getByText("Add a key in Providers to use these models.")).toBeTruthy();
+    await me.click(within(chooser()).getByRole("button", { name: /Anthropic/ }));
+    await me.click(within(chooser()).getByRole("button", { name: /Claude Opus/ }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await me.type(message(), "go{Enter}");
+    expect(fake.client.send).toHaveBeenLastCalledWith("s1", "go", expect.any(Function), undefined, "anthropic:claude-opus-5-5");
+    // The pick was for that message only.
+    expect(await screen.findByRole("button", { name: /claude-test/ })).toBeTruthy();
+  });
+  it("closes the chooser and goes to the providers page", async () => {
+    const { me } = await setup({ checkProvider: vi.fn(() => new Promise<ProviderCheck>(() => {})) });
+    await screen.findByRole("option", { name: "tandem" });
+    await me.click(screen.getByRole("button", { name: /claude-test/ }));
+    expect(await screen.findByText("Looking for models…")).toBeTruthy();
+    await me.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await me.click(screen.getByRole("button", { name: /claude-test/ }));
+    await me.click(screen.getByRole("button", { name: "Manage providers" }));
+    expect(screen.getByRole("heading", { name: "Providers", level: 2 })).toBeTruthy();
+    expect(screen.getAllByText("Checking…").length).toBeGreaterThan(0);
+  });
+  it("tells apart out of credit, unreachable and a running local server", async () => {
+    const answers: Record<string, ProviderCheck> = {
+      anthropic: { status: "no-credit", models: [] },
+      openai: { status: "unreachable", models: [] },
+      "openai-compatible": { status: "ok", models: [{ id: "qwen", name: "Qwen" }] },
+    };
+    const { me } = await setup({ checkProvider: vi.fn(async (id: string) => answers[id]!) });
+    await screen.findByRole("option", { name: "tandem" });
+    await me.click(screen.getByRole("button", { name: /claude-test/ }));
+    const chooser = screen.getByRole("dialog", { name: "Model" });
+    expect((await within(chooser).findByRole("button", { name: /Ollama/ })).textContent).toContain("local");
+    expect(within(chooser).getByRole("button", { name: /OpenAI/ }).textContent).toContain("unavailable");
+    await me.click(within(chooser).getByRole("button", { name: /Ollama/ }));
+    await me.click(await within(chooser).findByRole("button", { name: "Qwen" }));
+    // The one picked is marked, apart from the coordinator's.
+    await me.click(screen.getByRole("button", { name: /qwen/ }));
+    expect((await screen.findByRole("button", { name: "Qwen" })).getAttribute("aria-pressed")).toBe("true");
+    await me.keyboard("{Escape}");
+    await openPage(me);
+    expect(await screen.findByText("Out of credit")).toBeTruthy();
+    expect(screen.getByText("Not reachable")).toBeTruthy();
+    expect(screen.getByText("Running")).toBeTruthy();
+  });
+  it("goes from the chooser to where threads run", async () => {
+    const { me } = await setup();
+    await screen.findByRole("option", { name: "tandem" });
+    await me.click(screen.getByRole("button", { name: /claude-test/ }));
+    await me.click(screen.getByRole("button", { name: /Runs on/ }));
+    expect(screen.getByRole("dialog", { name: "Where threads run" })).toBeTruthy();
+    expect(screen.queryByRole("dialog", { name: "Model" })).toBeNull();
+  });
+  it("saves the coordinator's model", async () => {
+    const { me, fake } = await setup();
+    await me.click(await screen.findByRole("button", { name: "Settings" }));
+    await me.click(screen.getByRole("button", { name: "Agents" }));
+    await screen.findByRole("option", { name: "Claude Opus" });
+    await me.selectOptions(screen.getByRole("combobox", { name: "Model" }), "anthropic:claude-opus-5-5");
+    expect(fake.client.saveAgents).toHaveBeenLastCalledWith({ model: "anthropic:claude-opus-5-5" });
+    await waitFor(() => expect((screen.getByRole("combobox", { name: "Model" }) as HTMLSelectElement).value).toBe("anthropic:claude-opus-5-5"));
+    fake.client.model.mockResolvedValue({ model: "anthropic:claude-opus-5-5" });
+    await me.click(screen.getByRole("button", { name: /^Back/ }));
+    expect(await screen.findByRole("button", { name: /claude-opus-5-5/ })).toBeTruthy();
   });
 });

@@ -10,6 +10,7 @@ import { loadAgentSettings } from "../src/agents.ts";
 import { createApiServer } from "../src/server.ts";
 import { defaultPaths, start } from "../src/start.ts";
 import { listen } from "../../../packages/agent/test/fake-mcp.ts";
+import { fakeKeychain } from "../../../packages/providers/test/fake-keychain.ts";
 
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "tandem-daemon-")));
 const project = path.join(root, "app");
@@ -19,7 +20,14 @@ symlinkSync(path.join(root, "gone"), path.join(root, "dangling"));
 
 let script: () => AsyncIterable<ModelEvent>;
 let startError: unknown;
-const provider = (): ModelProvider => {
+const askedModels: (string | undefined)[] = [];
+const keychain = fakeKeychain();
+const listing = (async (url: unknown) =>
+  String(url).includes("anthropic")
+    ? Response.json({ data: [{ id: "claude-test" }] })
+    : Response.json({ error: { message: "nope" } }, { status: 401 })) as typeof fetch;
+const provider = (model?: string): ModelProvider => {
+  askedModels.push(model);
   if (startError !== undefined) throw startError;
   return { stream: script };
 };
@@ -36,7 +44,7 @@ beforeAll(async () => {
     if (app === "vscode") throw new Error("not installed");
     opened.push([app, directory]);
   };
-  daemon = await start({ dataDirectory: path.join(root, "data"), storageRoot: path.join(root, "Tandem"), userHome: root, provider, open });
+  daemon = await start({ dataDirectory: path.join(root, "data"), storageRoot: path.join(root, "Tandem"), userHome: root, provider, open, keychain: keychain.run, fetch: listing, env: {} });
 });
 afterAll(async () => {
   await daemon.stop();
@@ -724,6 +732,78 @@ describe("MCP servers", () => {
       expect(await servers()).toEqual([expect.objectContaining({ name: "Mine", missing: ["TANDEM_TEST_UNSET"] })]);
     } finally {
       vi.unstubAllEnvs();
+      daemon = previous;
+      await own.stop();
+    }
+  });
+});
+
+describe("providers", () => {
+  const key = "sk-ant-0123456789abcdef";
+
+  it("saves, tests and removes a key, and only ever answers with a masked one", async () => {
+    expect((await call("/providers")).body[0]).toEqual({ id: "anthropic", name: "Anthropic", local: false, key: null, fromEnv: false });
+    expect((await call("/providers/anthropic/check")).body).toEqual({ status: "unreachable", message: "no key yet", models: [] });
+    const saved = await call("/providers/anthropic/key", { body: { key: ` ${key} ` } });
+    expect(saved.body).toEqual({ status: "ok", models: [{ id: "claude-test", name: "claude-test" }] });
+    const listed = await call("/providers");
+    expect(listed.body[0]).toMatchObject({ key: "sk-ant-…cdef" });
+    expect(JSON.stringify(listed.body)).not.toContain(key);
+    expect((await call("/providers/anthropic/remove", { body: {} })).body[0]).toMatchObject({ key: null });
+    expect((await call("/providers/anthropic/remove", { body: {} })).status).toBe(400);
+    expect(keychain.items).toEqual({});
+  });
+  it("says when a key comes from the environment", async () => {
+    const data = path.join(root, "env-providers");
+    const own = await start({ dataDirectory: data, storageRoot: path.join(root, "Tandem"), userHome: root, env: { OPENAI_API_KEY: key }, keychain: fakeKeychain().run });
+    const previous = daemon;
+    daemon = own;
+    try {
+      expect((await call("/providers")).body[1]).toMatchObject({ key: "sk-ant-…cdef", fromEnv: true });
+    } finally {
+      daemon = previous;
+      await own.stop();
+    }
+  });
+  it("asks a local server without a key, and refuses what it does not know", async () => {
+    expect((await call("/providers/openai-compatible/check")).body).toEqual({ status: "rejected", message: "401 nope", models: [] });
+    expect((await call("/providers/nope/check")).status).toBe(404);
+    const refused = await call("/providers/openai/key", { body: { key: 'bad key " here' } });
+    expect(refused).toEqual({ status: 400, body: { error: "that does not look like an API key" } });
+    expect((await call("/providers/openai-compatible/key", { body: { key } })).body).toEqual({ error: "the local server takes no key" });
+  });
+  it("uses the saved model, and the one sent with a message", async () => {
+    expect((await call("/agents", { body: { model: "nope" } })).status).toBe(400);
+    expect((await call("/agents", { body: { model: "openai:gpt-test" } })).body.model).toBe("openai:gpt-test");
+    expect((await call("/model")).body).toEqual({ model: "openai:gpt-test" });
+    reply();
+    const id = await newSession();
+    await call(`/sessions/${id}/messages`, { body: { text: "hi", model: "google:gemini-test" } });
+    expect(askedModels.at(-1)).toBe("google:gemini-test");
+    expect((await call(`/sessions/${id}/messages`, { body: { text: "hi", model: 3 } })).status).toBe(400);
+  });
+  it("reaches the chosen provider with its saved key", async () => {
+    const asked: string[] = [];
+    const data = path.join(root, "own-providers");
+    const own = await start({
+      dataDirectory: data,
+      storageRoot: path.join(root, "Tandem"),
+      userHome: root,
+      env: {},
+      keychain: fakeKeychain({ anthropic: key }).run,
+      fetch: (async (url: unknown, init: RequestInit) => {
+        asked.push(`${url} ${JSON.parse(String(init.body)).model}`);
+        return new Response("{}", { status: 401 });
+      }) as typeof fetch,
+    });
+    const previous = daemon;
+    daemon = own;
+    try {
+      await call("/agents", { body: { model: "anthropic:claude-saved" } });
+      const id = await newSession();
+      await call(`/sessions/${id}/messages`, { body: { text: "hi" } });
+      expect(asked[0]).toContain("api.anthropic.com/v1/messages claude-saved");
+    } finally {
       daemon = previous;
       await own.stop();
     }

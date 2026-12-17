@@ -21,7 +21,7 @@ Milestones here are a plan, not the PRD's contract.
 | S2v7Se | Project memory | M3 | done | "Add a fact" also on the filled tab. No "Edits in files stay live": the files are read on each request. |
 | EymOCM | Project settings, Folders | M3 | partial | No "Start from" or editable worktree folder and branch name |
 | mkbx9Z | Project settings, General | M3 | partial | No coordinator model, Quota guard, "After merge" or Tandem Bot yet (later milestones) |
-| a7W8lf | Settings, Agents | M4 | partial | Choosing the model, routing by task, fallback and compare (they come with providers, quota and media) |
+| a7W8lf | Settings, Agents | M4 | partial | Routing by task, fallback and compare (they come with quota and media) |
 | 31yDbz | Tools and MCP in chat | M4 | partial | Server logos, one-line arguments, approval inside the call row, "Always for a server", the "Using tools" pill. Lists from a server show as text |
 | iJBWlK | Settings, MCP servers | M4 | partial | "Sign in" for OAuth servers, server logos |
 | 73AgqY | Project settings, MCP servers | M4 | partial | Server logos, the tool names under "Tools that write" and choosing other than "Ask each time" for them |
@@ -30,9 +30,10 @@ Milestones here are a plan, not the PRD's contract.
 | CgAfo7 | Quota guard | M5 | todo |  |
 | Cl4IVF | Quota monitor | M5 | todo |  |
 | 0ACYb1 | Out of quota, switch and continue | M5 | todo |  |
-| Gn1UMp | Model chooser | M5 | todo |  |
-| UiEjLh | Settings, Providers | M5 | todo |  |
+| Gn1UMp | Model chooser | M5 | partial | No context size. Notes only for Claude models |
+| UiEjLh | Settings, Providers | M5 | partial | No usage bars (quota), ElevenLabs (media), "Add provider" or "Add ACP agent". Ollama's "Models" is in the chooser |
 | RItons | Compare on request | M5 | todo |  |
+| WF59LK | Settings, Providers, API key states | M5 | partial | No last-worked time, rejected-at time or "Open billing" |
 | B3fUFh | Home | M6 | todo |  |
 | eKpP69 | Global search | M6 | todo |  |
 | 36iAmp | Sidebar minimized | M6 | todo |  |

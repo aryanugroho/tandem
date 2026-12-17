@@ -24,13 +24,13 @@ Needs Rust and the Xcode command line tools. Apple silicon only for now.
 npx pnpm@12 app
 ```
 
-The app is built at `apps/desktop/src-tauri/target/release/bundle/macos/Tandem.app`. You need your own provider API key, kept in the macOS Keychain:
+The app is built at `apps/desktop/src-tauri/target/release/bundle/macos/Tandem.app`. You need your own provider API key, kept in the macOS Keychain. Add it in the app under Settings, Providers, or from a terminal:
 
 ```bash
 node apps/cli/src/bin.ts key set anthropic
 ```
 
-Then open the app and add a project folder with the + next to Projects.
+Then add a project folder with the + next to Projects.
 
 `npx pnpm@12 check:shell` lints the Rust shell.
 

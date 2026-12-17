@@ -1,4 +1,4 @@
-import type { Answer, CheckpointFile, ProjectSettings, UndoMode, AgentSettings } from "@tandem/core";
+import type { Answer, CheckpointFile, ProjectSettings, UndoMode, AgentSettings, ProviderCheck, ProviderInfo } from "@tandem/core";
 import type { Memory, Project, Rule, Session, SessionSummary, StoredEvent } from "@tandem/store";
 
 export type ProjectDetails = Project & { settings: ProjectSettings; instructions: string[]; memories: number; git: boolean };
@@ -81,9 +81,13 @@ export function createClient({ port, token }: Connection, fetcher: typeof fetch 
     checkpoint: (id: number) => json<{ files: CheckpointFile[] }>(`/checkpoints/${id}`),
     undo: (id: number, mode: UndoMode, path?: string) => json(`/checkpoints/${id}/undo`, { mode, path }),
     redo: (id: number) => json(`/checkpoints/${id}/redo`, {}),
+    providers: () => json<ProviderInfo[]>("/providers"),
+    checkProvider: (id: string) => json<ProviderCheck>(`/providers/${id}/check`),
+    saveKey: (id: string, key: string) => json<ProviderCheck>(`/providers/${id}/key`, { key }),
+    removeKey: (id: string) => json<ProviderInfo[]>(`/providers/${id}/remove`, {}),
     /** Sends a message and reports each event of the turn until it ends. */
-    async send(id: string, text: string, onEvent: (event: StoredEvent) => void, runtime?: string): Promise<void> {
-      const reader = (await request(`/sessions/${id}/messages`, { text, runtime })).body!.getReader();
+    async send(id: string, text: string, onEvent: (event: StoredEvent) => void, runtime?: string, model?: string): Promise<void> {
+      const reader = (await request(`/sessions/${id}/messages`, { text, runtime, model })).body!.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
       for (;;) {
