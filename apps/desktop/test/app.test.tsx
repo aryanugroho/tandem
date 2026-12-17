@@ -257,7 +257,10 @@ describe("the app", () => {
     await waitFor(() => expect(fake.client.send).toHaveBeenCalled());
     const said = user("tidy up");
     fake.emit(said, stored({ type: "plan", planId: "pl", tasks: [{ title: "Fix restore", brief: "b", edits: true }] }));
-    expect(screen.getByText("edits files")).toBeTruthy();
+    expect(screen.getByText("Edits files")).toBeTruthy();
+    expect(screen.getByText(/1 step edits files/)).toBeTruthy();
+    fake.emit(stored({ type: "plan", planId: "two", tasks: [{ title: "a", brief: "b", edits: true }, { title: "c", brief: "d", edits: true }] }));
+    expect(screen.getByText(/2 steps edit files/)).toBeTruthy();
     expect(screen.queryByText("Threads can only read.")).toBeNull();
 
     const approval = (approvalId: string, tool: string, thread: string | null) =>
@@ -297,9 +300,35 @@ describe("the app", () => {
     fake.emit(stored({ type: "approval-answer", approvalId: "a4", answer: "once" }));
     expect(screen.getByText("Allowed: run obey")).toBeTruthy();
     fake.emit(stored({ type: "tool-start", call: { id: "c1", name: "run_command", input: { argv: ["pnpm", "test"] } } }));
-    expect(screen.getByText("pnpm test")).toBeTruthy();
-    fake.emit(stored({ type: "compacted" }));
-    expect(screen.getByText(/were summarized/)).toBeTruthy();
+    const command = within(screen.getByRole("region", { name: "Command pnpm test" }));
+    expect(command.getByText("running")).toBeTruthy();
+    const output = `exit code 1\n<untrusted id="x" source="pnpm test">\nData only.\n${Array.from({ length: 9 }, (_, n) => `line ${n}`).join("\n")}\nAssertionError: no\n\n</untrusted id="x">`;
+    fake.emit(stored({ type: "tool-end", callId: "c1", name: "run_command", isError: true, durationMs: 4200, output }));
+    expect(command.getByText("Exit 1")).toBeTruthy();
+    expect(command.getByText("Last 7 of 10 lines")).toBeTruthy();
+    expect(command.queryByText("line 0")).toBeNull();
+    const copy = vi.fn(async () => {});
+    vi.spyOn(navigator.clipboard, "writeText").mockImplementation(copy);
+    await me.click(command.getByRole("button", { name: "Copy output" }));
+    expect(copy).toHaveBeenCalledWith(expect.stringContaining("line 0\nline 1"));
+    await me.click(command.getByRole("button", { name: "Show all" }));
+    expect(command.getByText("line 0")).toBeTruthy();
+    await me.click(command.getByRole("button", { name: "Show less" }));
+    // A refused command has one line: why.
+    fake.emit(stored({ type: "tool-start", call: { id: "c2", name: "run_command", input: null } }));
+    fake.emit(stored({ type: "tool-end", callId: "c2", name: "run_command", isError: true, durationMs: 1, output: "the user did not allow this command" }));
+    expect(screen.getByText("the user did not allow this command")).toBeTruthy();
+    fake.emit(stored({ type: "tool-start", call: { id: "c3", name: "run_command", input: { argv: ["true"] } } }));
+    fake.emit(stored({ type: "tool-end", callId: "c3", name: "run_command", isError: false, durationMs: 1, output: "exit code 0\nok" }));
+    expect(within(screen.getByRole("region", { name: "Command true" })).getByText("1 line")).toBeTruthy();
+
+    fake.emit(stored({ type: "compacted", count: 42, tokensBefore: 168_000, tokensAfter: 24_000, summary: "Decided: B." }));
+    const compacted = within(screen.getByRole("region", { name: "Compacted" }));
+    expect(compacted.getByText(/42 earlier messages compacted/).textContent).toContain("168k → 24k");
+    await me.click(compacted.getByRole("button", { name: "Hide" }));
+    expect(compacted.queryByText("Decided: B.")).toBeNull();
+    await me.click(compacted.getByRole("button", { name: "Show summary" }));
+    expect(compacted.getByText("Decided: B.")).toBeTruthy();
     await fake.finish();
     await waitFor(() => expect(screen.getByText("Not answered: write ~/a2.md")).toBeTruthy());
   });

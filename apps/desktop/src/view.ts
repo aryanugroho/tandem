@@ -2,7 +2,7 @@ import type { AgentEvent, Answer, PlanTask, ToolCall } from "@tandem/core";
 import type { StoredEvent } from "@tandem/store";
 
 export type ThreadState = "running" | "completed" | "failed" | "cancelled" | "interrupted";
-export type Step = { call: ToolCall; done: boolean; isError: boolean; durationMs: number };
+export type Step = { call: ToolCall; done: boolean; isError: boolean; durationMs: number; output?: string };
 export type ThreadView = {
   id: string;
   title: string;
@@ -36,7 +36,8 @@ export type Item =
   | { kind: "finished"; seq: number; at: number; threadId: string }
   | ApprovalItem
   | ChangesItem
-  | { kind: "notice"; seq: number; text: string; tone: "danger" | "muted" };
+  | ({ kind: "compaction"; seq: number; at: number } & Omit<Extract<AgentEvent, { type: "compacted" }>, "type">)
+  | { kind: "notice"; seq: number; text: string };
 
 export type View = { items: Item[]; threads: Map<string, ThreadView>; tokens: number };
 
@@ -53,10 +54,10 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
   // The card comes after everything its message led to, so it is placed when the next message starts.
   const unplaced: ChangesItem[] = [];
   const started = (call: ToolCall): Step => ({ call, done: false, isError: false, durationMs: 0 });
-  const ended = (steps: Step[], end: { callId: string; isError: boolean; durationMs: number }) => {
+  const ended = (steps: Step[], end: { callId: string; isError: boolean; durationMs: number; output?: string }) => {
     // The plan's own call shows as the plan, so it has no step to end.
     const step = steps.find((candidate) => candidate.call.id === end.callId && !candidate.done);
-    if (step) Object.assign(step, { done: true, isError: end.isError, durationMs: end.durationMs });
+    if (step) Object.assign(step, { done: true, isError: end.isError, durationMs: end.durationMs, output: end.output });
   };
 
   for (const { seq, at, threadId, event } of events) {
@@ -126,10 +127,11 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
       items.push(plan);
     }
     if (event.type === "plan-answer") plan!.approved = event.approved;
-    if (event.type === "failed") items.push({ kind: "notice", seq, tone: "danger", text: event.reason });
-    if (event.type === "cancelled") items.push({ kind: "notice", seq, tone: "danger", text: "Stopped." });
+    if (event.type === "failed") items.push({ kind: "notice", seq, text: event.reason });
+    if (event.type === "cancelled") items.push({ kind: "notice", seq, text: "Stopped." });
     if (event.type === "compacted") {
-      items.push({ kind: "notice", seq, tone: "muted", text: "Earlier messages were summarized to save context. Nothing was deleted." });
+      const { type, ...compaction } = event;
+      items.push({ kind: "compaction", seq, at, ...compaction });
     }
   }
 
@@ -142,6 +144,16 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
 
 /** A path under the home folder, the way people read it. */
 export const tilde = (path: string) => path.replace(/^\/Users\/[^/]+/, "~");
+
+/** A command's result as its parts: how it ended, and what it printed, without the wrapper around it. */
+export function commandResult(output: string): { status: string; lines: string[] } {
+  const [status, ...rest] = output.split("\n");
+  // Opening tag, the data notice, the output, closing tag (which a very long result loses).
+  const body = rest[0]?.startsWith("<untrusted ") ? rest.slice(2) : rest;
+  if (body.at(-1)?.startsWith("</untrusted ")) body.pop();
+  while (body.at(-1) === "") body.pop();
+  return { status: status!, lines: body };
+}
 
 export const clock = (at: number) => new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 

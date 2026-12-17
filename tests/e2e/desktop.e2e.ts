@@ -27,6 +27,10 @@ function reply(request: ModelRequest): ModelEvent[] {
     if (request.messages.at(-1)!.role === "tool") return [{ type: "text", text: "Fixed. restore() now reads status first." }, usage];
     return [call("fix", "edit_file", { path: "restore.ts", old_text: "() => checkout()", new_text: "() => {\n  if (dirty()) throw new RestoreConflict();\n  return checkout();\n}" }), usage];
   }
+  if (request.messages.findLast((message) => message.role === "user")!.text === "Check it") {
+    if (request.messages.at(-1)!.role === "tool") return [{ type: "text", text: "It prints the file." }, usage];
+    return [call("run", "run_command", { argv: ["/bin/cat", "restore.ts", "missing.ts"] }), usage];
+  }
   if (request.system.startsWith("You are the coordinator")) {
     if (results > 0) return [{ type: "text", text: "Both threads are back: restore() overwrites without asking." }, usage];
     const tasks = [
@@ -135,6 +139,14 @@ describe("the desktop UI, end to end", () => {
     await changed.getByText("Undid 1 of 1 file").waitFor();
     await shot("undone");
     expect(readFileSync(path.join(project, "restore.ts"), "utf8")).toBe(original);
+
+    await page.getByRole("textbox", { name: "Message" }).fill("Check it");
+    await page.keyboard.press("Enter");
+    await card.getByRole("button", { name: "Allow once" }).click({ timeout: 5000 });
+    const command = page.getByRole("region", { name: "Command /bin/cat restore.ts missing.ts" });
+    await command.getByText("Exit 1").waitFor();
+    await command.getByText(/No such file/).waitFor();
+    await shot("command");
     expect(problems).toEqual([]);
   }, 90_000);
 });

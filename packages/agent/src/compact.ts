@@ -18,6 +18,11 @@ function line(message: Message): string {
   return `Assistant: ${message.text}${calls.join("")}`;
 }
 
+// About four characters to a token: only for telling the user how much room was made.
+const tokens = (value: unknown) => Math.round(JSON.stringify(value).length / 4);
+
+export type Compaction = { count: number; tokensBefore: number; tokensAfter: number; summary: string };
+
 export type CompactOptions = {
   store: Store;
   provider: ModelProvider;
@@ -30,10 +35,10 @@ export type CompactOptions = {
  * The history for the next model call. When it has grown too long, everything before the previous turn
  * is replaced by a summary; the messages themselves are kept.
  */
-export async function history(options: CompactOptions): Promise<{ messages: Message[]; compacted: boolean }> {
+export async function history(options: CompactOptions): Promise<{ messages: Message[]; compacted: Compaction | null }> {
   const { store, provider, sessionId, signal, limit = compactAfterChars } = options;
   let { summary, messages } = store.context(sessionId);
-  let compacted = false;
+  let done: { count: number; before: number } | null = null;
 
   // Cutting where a turn starts keeps every tool call together with its result.
   // shortcut: the last two turns are never summarized, so one huge turn can still be too long;
@@ -56,8 +61,8 @@ export async function history(options: CompactOptions): Promise<{ messages: Mess
     if (next) {
       summary = redact(next);
       store.summarize(sessionId, older.at(-1)!.seq, summary);
+      done = { count: older.length, before: tokens(messages) };
       messages = messages.slice(cut);
-      compacted = true;
     }
   }
 
@@ -66,5 +71,7 @@ export async function history(options: CompactOptions): Promise<{ messages: Mess
   const lead: Message[] = summary
     ? [{ role: "user", text: `Summary of the earlier conversation:\n${wrapUntrusted("earlier conversation", summary)}` }]
     : [];
-  return { messages: [...lead, ...kept], compacted };
+  const next = [...lead, ...kept];
+  const compacted = done && { count: done.count, tokensBefore: done.before, tokensAfter: tokens(next), summary: summary! };
+  return { messages: next, compacted };
 }

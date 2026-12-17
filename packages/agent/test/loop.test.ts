@@ -64,4 +64,11 @@ describe("runAgent", () => {
     expect(events.at(-1)).toEqual({ type: "cancelled" });
     expect(messages.filter((message) => message.role === "tool")).toHaveLength(2);
   });
+  it("keeps a command's output with its event, and no other tool's", async () => {
+    const tool = (name: string) => ({ name, description: "", parameters: {}, run: async () => "printed" });
+    const fake = fakeProvider([callTool("run_command", {}), callTool("read_file", {}), say("done")]);
+    const run = runAgent({ provider: fake.provider, system: "", messages: [], tools: [tool("run_command"), tool("read_file")] });
+    const ends = (await collect(run)).flatMap((event) => (event.type === "tool-end" ? [event.output] : []));
+    expect(ends).toEqual(["printed", undefined]);
+  });
 });
