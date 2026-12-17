@@ -1,0 +1,241 @@
+import {
+  addedServer,
+  connectMcp,
+  definitionHash,
+  findMcpServers,
+  isServerOn,
+  loadMcpSettings,
+  type McpAdded,
+  type McpHost,
+  type McpServer,
+  type McpSettings,
+  openMcp,
+  resolveServer,
+  saveMcpSettings,
+  variablesOf,
+} from "@tandem/agent";
+import type { Store } from "@tandem/store";
+import { redact, showCommand } from "@tandem/tools";
+import { HttpError } from "./server.ts";
+
+export type McpStatus = "connected" | "failed" | "sign-in" | "off" | "unknown";
+
+/** One server as settings show it. It never carries a value from its environment or headers. */
+export type McpItem = {
+  id: string;
+  name: string;
+  from: string[];
+  scope: McpServer["scope"];
+  /** The exact command or address. */
+  line: string;
+  on: boolean;
+  /** A global server switched off for every project. */
+  offEverywhere: boolean;
+  /** Projects where it is turned off. */
+  offIn: string[];
+  /** A repository server whose definition changed after the user turned it on. */
+  changed: boolean;
+  /** Variables it reads, and those of them nobody has set. */
+  reads: string[];
+  missing: string[];
+  status: McpStatus;
+  tools: { name: string; writes: boolean }[];
+  error: string;
+  removable: boolean;
+};
+
+export type McpList = {
+  servers: McpItem[];
+  errors: { file: string; message: string }[];
+  coordinator: boolean;
+  askAll: boolean;
+  askReads: boolean;
+};
+
+type Seen = { status: McpStatus; tools: McpItem["tools"]; error: string };
+
+const variable = /^[A-Za-z_]\w{0,63}$/;
+
+/** Splits a typed command into arguments. Quotes group; nothing else is interpreted. */
+const argumentsOf = (line: string) => [...line.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((match) => match[1] ?? match[2] ?? match[3]!);
+
+/** An address without the parts that often carry a key. */
+function shownUrl(value: string): string {
+  try {
+    const address = new URL(value);
+    return `${address.origin}${address.pathname}${address.search || address.username ? " (rest hidden)" : ""}`;
+  } catch {
+    return value;
+  }
+}
+
+/** A server typed into the add form, checked. */
+function fromForm(body: Record<string, unknown>): McpAdded {
+  const string = (key: string) => (typeof body[key] === "string" ? (body[key] as string).trim() : "");
+  const name = string("name");
+  if (name === "" || name.length > 60) throw new HttpError(400, "give the server a name of up to 60 characters");
+  const env = Array.isArray(body["env"]) ? body["env"].map(String).map((key) => key.trim()).filter(Boolean) : [];
+  const token = string("token") || null;
+  if (![...env, ...(token ? [token] : [])].every((key) => variable.test(key))) {
+    throw new HttpError(400, "variable names have letters, digits and underscores; the values stay in the Keychain");
+  }
+  const url = string("url") || null;
+  const command = url ? [] : argumentsOf(string("command"));
+  if (!url && command.length === 0) throw new HttpError(400, "give a command or an address");
+  if (url && !/^https?:\/\//.test(url)) throw new HttpError(400, "the address must start with https:// or http://");
+  const line = url ?? command.join(" ");
+  if (redact(line) !== line) throw new HttpError(400, "this looks like it holds a secret; keep it in the Keychain and name it as a variable");
+  return { name, projectId: typeof body["projectId"] === "string" ? body["projectId"] : null, command, url, env, token };
+}
+
+export function createMcpService({ file, host, store, storageRoot }: { file: string; host: McpHost; store: Store; storageRoot: string }) {
+  // What the last connection to each definition showed. Gone with the daemon.
+  const seen = new Map<string, Seen>();
+  const keyOf = (server: McpServer) => `${server.id}:${definitionHash(server)}`;
+  const load = () => loadMcpSettings(file);
+  const projectOf = (projectId: string | null) => {
+    if (projectId === null) return null;
+    const project = store.project(projectId);
+    if (!project) throw new HttpError(404, "unknown project");
+    return { id: projectId, folders: project.folders.map((folder) => folder.path) };
+  };
+  const find = (settings: McpSettings, projectId: string | null) =>
+    findMcpServers(settings, { env: host.env, project: projectOf(projectId) });
+  const foldersOf = (projectId: string | null) => projectOf(projectId)?.folders ?? [storageRoot];
+  const tools = (list: { name: string; writes: boolean }[]) => list.map(({ name, writes }) => ({ name, writes }));
+
+  function item(server: McpServer, settings: McpSettings, projectId: string | null): McpItem {
+    const on = isServerOn(server, settings, projectId);
+    const { missing } = resolveServer(server, (name) => host.secret(name) ?? (server.scope === "repo" ? undefined : host.env[name]));
+    const last = seen.get(keyOf(server));
+    const before = projectId === null ? undefined : settings.repoOn[projectId]?.[server.id];
+    return {
+      id: server.id,
+      name: server.name,
+      from: server.from,
+      scope: server.scope,
+      line: redact(server.command ? showCommand(server.command) : shownUrl(server.url!)),
+      on,
+      offEverywhere: server.scope !== "repo" && settings.off.includes(server.id),
+      offIn: Object.entries(settings.projectOff).flatMap(([id, off]) => (off.includes(server.id) ? [id] : [])),
+      changed: before !== undefined && before !== definitionHash(server),
+      reads: variablesOf(server),
+      missing,
+      status: on ? (last?.status ?? "unknown") : "off",
+      tools: last?.tools ?? [],
+      error: on ? (last?.error ?? "") : "",
+      removable: server.from.includes("Tandem"),
+    };
+  }
+
+  function list(projectId: string | null): McpList {
+    const settings = load();
+    const { servers, errors } = find(settings, projectId);
+    return {
+      servers: servers.map((server) => item(server, settings, projectId)),
+      errors,
+      coordinator: settings.coordinator,
+      askAll: settings.askAll,
+      askReads: projectId !== null && settings.askReads.includes(projectId),
+    };
+  }
+
+  const change = (edit: (settings: McpSettings) => void) => {
+    const settings = load();
+    edit(settings);
+    saveMcpSettings(file, settings);
+  };
+  const without = (values: string[] | undefined, value: string, add: boolean) => [
+    ...(values ?? []).filter((other) => other !== value),
+    ...(add ? [value] : []),
+  ];
+
+  async function tryServer(server: McpServer, projectId: string | null, signal: AbortSignal): Promise<Seen> {
+    try {
+      const connection = await connectMcp(server, { host, folders: foldersOf(projectId), signal });
+      await connection.close();
+      return { status: "connected", tools: tools(connection.tools), error: "" };
+    } catch (error) {
+      const failed = error as Error & { signIn?: boolean };
+      return { status: failed.signIn ? "sign-in" : "failed", tools: [], error: failed.message };
+    }
+  }
+
+  const projectIn = (body: Record<string, unknown>) => (typeof body["projectId"] === "string" ? body["projectId"] : null);
+
+  return {
+    list,
+
+    /** The changes settings can ask for. */
+    async change(action: string, body: Record<string, unknown>, signal: AbortSignal): Promise<unknown> {
+      const projectId = projectIn(body);
+      projectOf(projectId);
+      switch (action) {
+        case "toggle": {
+          const on = body["on"] === true;
+          const server = find(load(), projectId).servers.find((candidate) => candidate.id === body["id"]);
+          if (!server) throw new HttpError(404, "unknown server");
+          change((settings) => {
+            if (server.scope === "repo") {
+              const chosen = { ...settings.repoOn[projectId!] };
+              if (on) chosen[server.id] = definitionHash(server);
+              else delete chosen[server.id];
+              settings.repoOn[projectId!] = chosen;
+            } else if (projectId === null) settings.off = without(settings.off, server.id, !on);
+            else settings.projectOff[projectId] = without(settings.projectOff[projectId], server.id, !on);
+          });
+          return list(projectId);
+        }
+        case "settings":
+          change((settings) => {
+            if (typeof body["coordinator"] === "boolean") settings.coordinator = body["coordinator"];
+            if (typeof body["askAll"] === "boolean") settings.askAll = body["askAll"];
+            if (typeof body["askReads"] === "boolean" && projectId) settings.askReads = without(settings.askReads, projectId, body["askReads"]);
+          });
+          return list(projectId);
+        case "add": {
+          const added = fromForm(body);
+          change((settings) => {
+            if (settings.added.some((other) => other.name === added.name && other.projectId === added.projectId)) {
+              throw new HttpError(400, "there is already a server with this name");
+            }
+            settings.added.push(added);
+          });
+          return list(projectId);
+        }
+        case "remove": {
+          const server = find(load(), projectId).servers.find((candidate) => candidate.id === body["id"] && candidate.from.includes("Tandem"));
+          if (!server) throw new HttpError(404, "only servers added in Tandem can be removed");
+          change((settings) => {
+            settings.added = settings.added.filter((other) => addedServer(other).id !== server.id);
+          });
+          return list(projectId);
+        }
+        case "test": {
+          const result = await tryServer(addedServer(fromForm(body)), projectId, signal);
+          return result;
+        }
+        case "check": {
+          const settings = load();
+          const on = find(settings, projectId).servers.filter((server) => isServerOn(server, settings, projectId));
+          await Promise.all(on.map(async (server) => seen.set(keyOf(server), await tryServer(server, projectId, signal))));
+          return list(projectId);
+        }
+        default:
+          throw new HttpError(404, "not found");
+      }
+    },
+
+    /** Connects the servers one turn may use. Undefined when there are none. */
+    async open(projectId: string | null, signal: AbortSignal) {
+      const settings = load();
+      const servers = find(settings, projectId).servers.filter((server) => isServerOn(server, settings, projectId));
+      if (servers.length === 0) return undefined;
+      const askReads = projectId !== null && settings.askReads.includes(projectId);
+      const session = await openMcp(servers, { host, folders: foldersOf(projectId), signal, askReads });
+      return { session, coordinator: settings.coordinator, askAll: settings.askAll };
+    },
+  };
+}
+
+export type McpService = ReturnType<typeof createMcpService>;

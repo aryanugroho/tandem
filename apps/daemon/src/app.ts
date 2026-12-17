@@ -18,6 +18,7 @@ import {
   undoChanges,
   whyNoRule,
 } from "@tandem/tools";
+import type { McpService } from "./mcp.ts";
 import { isEditor, openWith } from "./open.ts";
 import { type Handler, HttpError, sendJson } from "./server.ts";
 
@@ -34,6 +35,7 @@ export type AppOptions = {
   runtimes?: Record<string, Runtime>;
   /** Where each outside agent keeps the profile Tandem gives it. */
   agentHomes: string;
+  mcp: McpService;
 };
 
 const maxBodyBytes = 1024 * 1024;
@@ -84,7 +86,7 @@ function projectFolder(value: unknown, own: string[]): Folder {
   return { path: real, access: input["access"] === "ro" ? "ro" : "rw", trusted: input["trusted"] === true };
 }
 
-export function createApp({ store, storageRoot, denied, provider, model, open = openWith, runtimes = installable, agentHomes }: AppOptions): Handler {
+export function createApp({ store, storageRoot, denied, provider, model, open = openWith, runtimes = installable, agentHomes, mcp }: AppOptions): Handler {
   const running = new Map<string, AbortController>();
   // Keyed by plan or approval id. A client that reconnects finds what is still waiting on its session.
   const approvals = new Map<string, { sessionId: string; answer: (answer: Answer) => void }>();
@@ -125,7 +127,9 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
         approvals.set(id, { sessionId, answer });
         controller.signal.addEventListener("abort", () => answer("deny"), { once: true });
       });
+    let servers: Awaited<ReturnType<McpService["open"]>>;
     try {
+      servers = await mcp.open(store.session(sessionId)!.projectId, controller.signal);
       await runTurn({
         store,
         storageRoot,
@@ -133,6 +137,7 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
         sessionId,
         text: message,
         ...(runtime ? { runtime } : {}),
+        ...(servers ? { mcp: servers } : {}),
         provider: provider(),
         signal: controller.signal,
         approve,
@@ -141,6 +146,7 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
     } catch (error) {
       emit(null, { type: "failed", reason: redact(error instanceof Error ? error.message : String(error)) });
     } finally {
+      await servers?.session.close();
       running.delete(sessionId);
     }
   }
@@ -251,6 +257,17 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
         }
         store.saveProjectSettings(id!, changedSettings(id!, body));
         return sendJson(response, 200, described(id!));
+      }
+      case "GET mcp":
+        return sendJson(response, 200, mcp.list(null));
+      case "GET projects/:id/mcp":
+        return sendJson(response, 200, mcp.list(id!));
+      // toggle, settings, add, remove, test and check. A client that leaves stops what was started for it.
+      case "POST mcp/:id": {
+        const body = await readBody(request);
+        const gone = new AbortController();
+        response.on("close", () => gone.abort());
+        return sendJson(response, 200, await mcp.change(id!, body, gone.signal));
       }
       case "GET projects/:id/memory":
         return sendJson(response, 200, listMemory(storageRoot, projectNamed(id!)));

@@ -13,6 +13,7 @@ let client: Client;
 
 beforeAll(async () => {
   daemon = await start({
+    userHome: root,
     dataDirectory: path.join(root, "data"),
     storageRoot: path.join(root, "Tandem"),
     provider: () => ({
@@ -44,6 +45,13 @@ describe("the desktop client against a real daemon", () => {
     expect((await client.session(id)).running).toBe(false);
     expect(await client.sessions()).toEqual([{ id, projectId: null, title: "hi" }]);
     await client.cancel(id);
+  });
+  it("lists, changes and tests MCP servers", async () => {
+    expect((await client.mcp(null)).servers).toEqual([]);
+    const { id } = await client.addProject("mcp", path.join(root, "app"));
+    expect((await client.mcp(id)).coordinator).toBe(true);
+    expect((await client.changeMcp("settings", { coordinator: false })).coordinator).toBe(false);
+    await expect(client.testMcp({})).rejects.toThrow("give the server a name");
   });
   it("passes the daemon's own message on when it refuses", async () => {
     await expect(client.session("nope")).rejects.toThrow("unknown session");

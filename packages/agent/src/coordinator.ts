@@ -20,6 +20,7 @@ import {
 import { type PreparedRuntime, runAcp } from "./acp.ts";
 import { history } from "./compact.ts";
 import { buildContext, projectSections } from "./context.ts";
+import type { McpRequest, McpSession } from "./mcp.ts";
 import { runAgent } from "./loop.ts";
 
 export const maxTasksPerPlan = 5;
@@ -36,6 +37,8 @@ export type TurnOptions = {
   signal: AbortSignal;
   /** Overrides how long history may grow before it is summarized. */
   compactAfter?: number;
+  /** The MCP servers connected for this turn, and who may use them. */
+  mcp?: { session: McpSession; coordinator: boolean; askAll: boolean };
   /** The outside agent that runs this turn's threads, instead of the native loop. */
   runtime?: PreparedRuntime;
   /** Waits for the user's answer to a plan or an action. `deny` is also the answer after a cancel. */
@@ -46,8 +49,9 @@ export type TurnOptions = {
 function planTasks(input: unknown): PlanTask[] {
   const tasks = (input as { tasks?: unknown } | null)?.tasks;
   const valid = (task: unknown) => {
-    const { title, brief, edits = false } = (task ?? {}) as Partial<PlanTask>;
-    return typeof title === "string" && typeof brief === "string" && title !== "" && brief !== "" && typeof edits === "boolean";
+    const { title, brief, edits = false, servers = [] } = (task ?? {}) as Partial<PlanTask>;
+    const named = Array.isArray(servers) && servers.every((server) => typeof server === "string");
+    return typeof title === "string" && typeof brief === "string" && title !== "" && brief !== "" && typeof edits === "boolean" && named;
   };
   if (!Array.isArray(tasks) || tasks.length < 1 || tasks.length > maxTasksPerPlan || !tasks.every(valid)) {
     throw new Error(`"tasks" must be 1 to ${maxTasksPerPlan} items, each with a title and a brief`);
@@ -158,6 +162,22 @@ function rememberTool(options: TurnOptions, project: Project, threadId: string |
   };
 }
 
+/** Asks before an MCP tool runs. "Allow for this plan" covers that one tool for the rest of the run. */
+function mcpAsker(options: TurnOptions) {
+  const allowed = new Set<string>();
+  return (threadId: string | null) =>
+    async ({ server, tool, preview, reason }: McpRequest) => {
+      const key = `${server}\n${tool}`;
+      if (allowed.has(key)) return true;
+      const approvalId = randomUUID();
+      options.emit(threadId, { type: "approval", approvalId, tool: "mcp", path: `${server} · ${tool}`, reason, preview });
+      const answer = await options.approve(approvalId);
+      options.emit(threadId, { type: "approval-answer", approvalId, answer });
+      if (answer === "turn") allowed.add(key);
+      return answer !== "deny";
+    };
+}
+
 const slugOf = (title: string, id: string) =>
   `${title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40).replace(/^-|-$/g, "") || "thread"}-${id.slice(0, 6)}`;
 
@@ -183,10 +203,18 @@ async function isolate(policy: Policy, project: Project, storageRoot: string, ti
   return { worktree, policy: own };
 }
 
-function threadTool(options: TurnOptions, policy: Policy, tools: FileTools, origin: number, project: Project | undefined): Tool {
+function threadTool(
+  options: TurnOptions,
+  policy: Policy,
+  tools: FileTools,
+  asker: ReturnType<typeof mcpAsker>,
+  origin: number,
+  project: Project | undefined,
+): Tool {
   // Read when each thread starts, so it includes what was saved earlier in this turn.
   const known = () => (project ? { memory: listMemory(options.storageRoot, project.name), settings: store.projectSettings(project.id) } : {});
-  const { store, provider, sessionId, runtime } = options;
+  const { store, provider, sessionId, runtime, mcp } = options;
+  const servers = mcp?.session.servers ?? [];
 
   /** A thread on an outside agent: its own tools, held to the thread's checkout by the sandbox. */
   function outside(agent: PreparedRuntime, scope: Policy, own: boolean, thread: string, edits: boolean, prompt: string, signal: AbortSignal) {
@@ -265,6 +293,8 @@ function threadTool(options: TurnOptions, policy: Policy, tools: FileTools, orig
         tools: [
           ...(task.edits ? tools("executor", thread.id, isolated?.policy) : readTools("researcher", policy, policy.folders[0]!.path)),
           ...(project && task.edits ? [rememberTool(options, project, thread.id, task.title)] : []),
+          // A research thread gets the tools that only read.
+          ...(mcp?.session.tools(asker(thread.id), { only: task.servers ?? [], readsOnly: !task.edits, askAll: mcp.askAll }) ?? []),
         ],
         signal,
       });
@@ -279,6 +309,7 @@ function threadTool(options: TurnOptions, policy: Policy, tools: FileTools, orig
         if (event.type === "failed") result = event.reason;
         if (event.type === "cancelled") status = "cancelled";
       }
+      if (runtime && task.servers?.length) result += `\n\nMCP servers are not available to ${runtime.name} yet, so it had none.`;
       // It may have changed things without asking, so saved rules ask again.
       if (runtime && isolated) store.touch([isolated.worktree.path], project!.id);
       if (isolated) {
@@ -302,7 +333,9 @@ function threadTool(options: TurnOptions, policy: Policy, tools: FileTools, orig
 
   return {
     name: "start_threads",
-    description: "Run threads and get their reports. Set edits on a thread that has to change files.",
+    description:
+      "Run threads and get their reports. Set edits on a thread that has to change files." +
+      (servers.length ? ` A thread has no MCP server unless "servers" names it: ${servers.join(", ")}.` : ""),
     parameters: {
       type: "object",
       properties: {
@@ -312,7 +345,12 @@ function threadTool(options: TurnOptions, policy: Policy, tools: FileTools, orig
           maxItems: maxTasksPerPlan,
           items: {
             type: "object",
-            properties: { title: { type: "string" }, brief: { type: "string" }, edits: { type: "boolean" } },
+            properties: {
+              title: { type: "string" },
+              brief: { type: "string" },
+              edits: { type: "boolean" },
+              ...(servers.length ? { servers: { type: "array", items: { type: "string", enum: servers } } } : {}),
+            },
             required: ["title", "brief"],
           },
         },
@@ -396,13 +434,17 @@ export async function runTurn(options: TurnOptions): Promise<void> {
   if (project && memory.length) files.push(memoryFolder(options.storageRoot, project.name));
   emit(null, { type: "context", files });
   const tools = fileTools(options, policy, cwd, origin, projectId);
+  const asker = mcpAsker(options);
+  const { mcp } = options;
+  const down = mcp?.session.failed.map(({ name }) => name) ?? [];
   const events = runAgent({
     provider: options.provider,
-    system,
+    system: down.length ? `${system}\n\nThese MCP servers could not start this time: ${down.join(", ")}.` : system,
     messages,
     tools: [
       ...tools("coordinator", null),
-      threadTool(options, policy, tools, origin, project),
+      threadTool(options, policy, tools, asker, origin, project),
+      ...(mcp?.coordinator ? mcp.session.tools(asker(null)) : []),
       ...(project ? [rememberTool(options, project, null, "a chat")] : []),
     ],
     signal: options.signal,

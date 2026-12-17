@@ -1,10 +1,10 @@
 import type { Answer } from "@tandem/core";
-import { Copy, FileText, ListTodo, Lock, ScrollText, SquarePen } from "@wonderblok/icons/react";
+import { Copy, FileText, ListTodo, Lock, Plug, ScrollText, SquarePen } from "@wonderblok/icons/react";
 import { useState } from "react";
 import type { Client } from "./api.ts";
 import { Approval } from "./Approval.tsx";
 import { ChangesCard } from "./Changes.tsx";
-import { BrandMark, StateIcon, StepRow, TandemMark } from "./parts.tsx";
+import { BrandMark, mcpCall, StateIcon, StepRow, TandemMark } from "./parts.tsx";
 import { clock, compactCount, type Item, tilde, type ThreadView, type View } from "./view.ts";
 
 type Props = {
@@ -47,6 +47,9 @@ function Plan({ item, view, running, onAnswer, onOpenThread }: PlanProps) {
             <li key={index} className="flex min-h-[26px] items-center gap-space-2">
               <StateIcon state={thread?.needsYou ? "needsYou" : (thread?.status ?? "waiting")} />
               <span className={thread?.status === "completed" ? "text-ink-2 line-through" : ""}>{task.title}</span>
+              {task.servers?.length ? (
+                <span className="shrink-0 rounded-radius-full border border-line px-space-2 text-ui-meta text-ink-2">Uses {task.servers.join(", ")}</span>
+              ) : null}
               {task.edits && (
                 <span className="flex shrink-0 items-center gap-space-1 rounded-radius-full bg-warn-bg px-space-2 text-ui-meta text-warn">
                   <SquarePen size={12} aria-hidden="true" />
@@ -130,7 +133,7 @@ export function Transcript(props: Props) {
   let spoken = false;
   return (
     <div role="log" aria-label="Conversation" className="selectable flex flex-col gap-space-5">
-      {view.items.map((item) => {
+      {view.items.map((item, index) => {
         if (item.kind === "user") {
           spoken = false;
           return (
@@ -153,7 +156,28 @@ export function Transcript(props: Props) {
             </div>
           );
         }
-        if (item.kind === "step") return <StepRow key={item.seq} step={item.step} />;
+        if (item.kind === "step") {
+          // Calls in a row are one group, headed by how many they were.
+          const server = (other: Item | undefined) => (other?.kind === "step" ? mcpCall(other.step.call.name)?.server : undefined);
+          if (!server(item)) return <StepRow key={item.seq} step={item.step} />;
+          if (server(view.items[index - 1])) return null;
+          let end = index;
+          while (server(view.items[end])) end++;
+          const run = view.items.slice(index, end) as Extract<Item, { kind: "step" }>[];
+          const servers = new Set(run.map(server)).size;
+          const taken = run.reduce((sum, { step }) => sum + step.durationMs, 0);
+          return (
+            <div key={item.seq} className="flex flex-col gap-space-1">
+              <p className="flex items-center gap-space-1 text-ui-meta text-ink-2">
+                <Plug size={12} aria-hidden="true" />
+                {run.length} tool {run.length === 1 ? "call" : "calls"} · {servers} {servers === 1 ? "server" : "servers"} · {(taken / 1000).toFixed(1)}s
+              </p>
+              {run.map(({ step }) => (
+                <StepRow key={step.call.id} step={step} />
+              ))}
+            </div>
+          );
+        }
         if (item.kind === "approval") {
           const who = item.threadId ? view.threads.get(item.threadId)!.title : "Coordinator";
           return <Approval key={item.seq} item={item} who={who} running={running} onAnswer={props.onDecide} project={props.project} onSaveRule={props.onSaveRule} />;

@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import type { AgentEvent, ModelEvent, ModelProvider } from "@tandem/core";
 import { addMemory, ensureStorage, listMemory, openStore } from "@tandem/store";
 import { afterAll, describe, expect, it } from "vitest";
-import { type PreparedRuntime, runTurn, type TurnOptions } from "../src/index.ts";
+import { type McpSession, type PreparedRuntime, runTurn, type TurnOptions } from "../src/index.ts";
 import { callTool, fakeProvider, say } from "./fake.ts";
 
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "tandem-turn-")));
@@ -382,6 +382,14 @@ describe("writing threads in a git project", () => {
     expect(store.rules()[0]).toMatchObject({ stale: true });
   });
 
+  it("says an outside agent had none of the servers its task named", async () => {
+    const task = { title: "t", brief: `@@${JSON.stringify([{ say: "ok" }])}`, servers: ["linear"] };
+    const fake = fakeProvider([callTool("start_threads", { tasks: [task] }), say("summary")]);
+    const { options, store, session } = setup(fake.provider);
+    await runTurn({ ...options, runtime: outside });
+    expect(toolOutputs(store, session.id)[0]).toContain("MCP servers are not available to Fake yet, so it had none.");
+  });
+
   it("do not let an outside agent write without a checkout, or at all for research", async () => {
     const writing = fakeProvider([brief([], true), say("summary")]);
     const first = setup(writing.provider);
@@ -577,4 +585,63 @@ describe("project settings in a turn", () => {
     expect(started).toMatchObject({ inPlace: "worktrees are off for this project" });
   });
 
+});
+
+describe("MCP servers in a turn", () => {
+  const session = (asked: unknown[], failed: { name: string; reason: string }[] = []): McpSession => ({
+    servers: ["linear"],
+    failed,
+    tools: (ask, options = {}) => [
+      {
+        name: "mcp__linear__comment",
+        description: "Comments.",
+        parameters: { type: "object" },
+        async run() {
+          asked.push(options);
+          const allowed = await ask({ server: "linear", tool: "comment", preview: "{}", reason: "this tool can change things" });
+          return allowed ? "sent" : "refused";
+        },
+      },
+    ],
+    async close() {},
+  });
+  const comment = (id: string): ModelEvent[] => callTool("mcp__linear__comment", {}, id);
+  const threadsWith = (...tasks: object[]) => callTool("start_threads", { tasks });
+
+  it("asks once per tool when allowed for the run, and tells the model which servers are down", async () => {
+    const fake = fakeProvider([comment("1"), comment("2"), say("done")]);
+    const { options, events, store, session: chat } = setup(fake.provider);
+    const answers = ["turn"] as const;
+    let asked = 0;
+    await runTurn({
+      ...options,
+      approve: async () => answers[asked++]!,
+      mcp: { session: session([], [{ name: "sentry", reason: "offline" }]), coordinator: true, askAll: false },
+    });
+    expect(asked).toBe(1);
+    expect(fake.requests[0]!.system).toContain("could not start this time: sentry");
+    expect(events.filter((entry) => entry.event.type === "approval")).toHaveLength(1);
+    expect(toolOutputs(store, chat.id)).toEqual(["sent", "sent"]);
+  });
+
+  it("asks again after a single yes, and keeps them from the coordinator when it is set so", async () => {
+    const fake = fakeProvider([say("done")]);
+    const { options } = setup(fake.provider);
+    await runTurn({ ...options, mcp: { session: session([]), coordinator: false, askAll: false } });
+    expect(fake.requests[0]!.tools.map((tool) => tool.name)).not.toContain("mcp__linear__comment");
+  });
+
+  it("gives a thread only the servers its task names, reading only unless it edits", async () => {
+    const asked: unknown[] = [];
+    const fake = fakeProvider([
+      threadsWith({ title: "a", brief: "b", servers: ["linear"] }, { title: "c", brief: "d" }),
+      comment("1"),
+      say("one"),
+      say("two"),
+      say("done"),
+    ]);
+    const { options } = setup(fake.provider);
+    await runTurn({ ...options, mcp: { session: session(asked), coordinator: false, askAll: true } });
+    expect(asked[0]).toEqual({ only: expect.any(Array), readsOnly: true, askAll: true });
+  });
 });

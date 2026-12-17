@@ -16,6 +16,9 @@ let model: Server;
 let daemon: ChildProcess;
 const env: NodeJS.ProcessEnv = {
   ...process.env,
+  // No real tool configs: none of the user's MCP servers start in a test.
+  // Never created: the project is the folder of the same name without the suffix.
+  HOME: `${root}-home`,
   TANDEM_DATA: path.join(root, "..", `${path.basename(root)}-data`),
   TANDEM_STORAGE: path.join(root, "..", `${path.basename(root)}-storage`),
   TANDEM_MODEL: "openai-compatible:fake",

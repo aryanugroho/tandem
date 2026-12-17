@@ -5,9 +5,10 @@ import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ModelEvent, ModelProvider } from "@tandem/core";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApiServer } from "../src/server.ts";
 import { defaultPaths, start } from "../src/start.ts";
+import { listen } from "../../../packages/agent/test/fake-mcp.ts";
 
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "tandem-daemon-")));
 const project = path.join(root, "app");
@@ -34,7 +35,7 @@ beforeAll(async () => {
     if (app === "vscode") throw new Error("not installed");
     opened.push([app, directory]);
   };
-  daemon = await start({ dataDirectory: path.join(root, "data"), storageRoot: path.join(root, "Tandem"), provider, open });
+  daemon = await start({ dataDirectory: path.join(root, "data"), storageRoot: path.join(root, "Tandem"), userHome: root, provider, open });
 });
 afterAll(async () => {
   await daemon.stop();
@@ -351,7 +352,7 @@ describe("turns", () => {
   });
 
   it("builds the configured model when none is injected", async () => {
-    const own = await start({ dataDirectory: path.join(root, "own"), storageRoot: path.join(root, "Tandem"), key: () => undefined });
+    const own = await start({ dataDirectory: path.join(root, "own"), storageRoot: path.join(root, "Tandem"), userHome: root, key: () => undefined });
     const previous = daemon;
     daemon = own;
     try {
@@ -371,7 +372,7 @@ describe("turns", () => {
   });
 
   it("looks keys up itself unless told where they come from", async () => {
-    const own = await start({ dataDirectory: path.join(root, "plain"), storageRoot: path.join(root, "Tandem") });
+    const own = await start({ dataDirectory: path.join(root, "plain"), storageRoot: path.join(root, "Tandem"), userHome: root });
     const previous = daemon;
     daemon = own;
     // An invalid spec fails before any key is looked up, so the real Keychain is never read.
@@ -525,7 +526,7 @@ describe("outside agents", () => {
       locked: [],
     };
     const before = daemon;
-    daemon = await start({ dataDirectory: path.join(root, "data2"), storageRoot: path.join(root, "Tandem2"), provider, runtimes: { fake: runtime } });
+    daemon = await start({ dataDirectory: path.join(root, "data2"), storageRoot: path.join(root, "Tandem2"), userHome: root, provider, runtimes: { fake: runtime } });
     try {
       const signIn = `FAKE_HOME='${path.join(root, "data2 Agents", "fake")}' fake login`;
       expect((await call("/runtimes")).body).toEqual([{ id: "fake", name: "Fake", installed: true, install: "add it", signIn }]);
@@ -543,6 +544,169 @@ describe("outside agents", () => {
     } finally {
       await daemon.stop();
       daemon = before;
+    }
+  });
+});
+
+describe("MCP servers", () => {
+  const server = fileURLToPath(new URL("../../../packages/agent/test/fake-mcp.ts", import.meta.url));
+  const fake = [process.execPath, server, "stdio"];
+  const userHome = path.join(root, "home");
+  const folder = path.join(root, "mcp-project");
+  const before = () => daemon;
+  let shared: Awaited<ReturnType<typeof start>>;
+  let remote: Awaited<ReturnType<typeof listen>>;
+  let projectId: string;
+
+  beforeAll(async () => {
+    remote = await listen("s3cret-value");
+    mkdirSync(userHome);
+    mkdirSync(folder);
+    writeFileSync(path.join(userHome, ".claude.json"), JSON.stringify({ mcpServers: { Fake: { command: fake[0], args: fake.slice(1) } } }));
+    writeFileSync(path.join(folder, ".mcp.json"), JSON.stringify({ mcpServers: { Repo: { command: fake[0], args: fake.slice(1) } } }));
+    shared = before();
+    daemon = await start({
+      dataDirectory: path.join(root, "mcp-data"),
+      storageRoot: path.join(root, "Tandem3"),
+      userHome,
+      provider,
+      secret: (name) => (name === "REMOTE_TOKEN" ? "s3cret-value" : undefined),
+    });
+    projectId = (await call("/projects", { body: { name: "mcp", folders: [{ path: folder }] } })).body.id;
+  });
+  afterAll(async () => {
+    await daemon.stop();
+    await remote.close();
+    daemon = shared;
+  });
+
+  const servers = async (route = "/mcp") => (await call(route)).body.servers as Record<string, any>[];
+  const change = (action: string, body: unknown) => call(`/mcp/${action}`, { body });
+  const byName = (list: Record<string, any>[], name: string) => list.find((server) => server.name === name)!;
+
+  it("lists what other tools set up, checks it and never shows a value", async () => {
+    const [server] = await servers();
+    expect(server).toMatchObject({ name: "Fake", from: ["Claude Code"], on: true, status: "unknown", removable: false });
+    expect(server!.line).toContain("fake-mcp.ts stdio");
+    const checked = (await change("check", {})).body.servers[0];
+    expect(checked.status).toBe("connected");
+    expect(checked.tools).toContainEqual({ name: "write file", writes: true });
+  });
+
+  it("adds, tests and removes servers of its own, keeping variable names only", async () => {
+    const form = { name: "Remote", url: `${remote.url}?key=abc`, token: "REMOTE_TOKEN" };
+    expect((await change("test", form)).body).toMatchObject({ status: "connected" });
+    expect((await change("test", { ...form, token: "NOT_SET" })).body).toMatchObject({ status: "failed", tools: [] });
+    expect((await change("test", { ...form, token: undefined })).body.status).toBe("sign-in");
+
+    const added = byName((await change("add", form)).body.servers, "Remote");
+    const elsewhere = [
+      { name: "Plain", url: "https://a.example/mcp", projectId },
+      { name: "Signed", url: "https://me@b.example/mcp" },
+      { name: "Unset", url: "http://" },
+    ];
+    for (const other of elsewhere) await change("add", other);
+    const own = await servers(`/projects/${projectId}/mcp`);
+    expect([byName(own, "Plain").line, byName(own, "Signed").line]).toEqual(["https://a.example/mcp", "https://b.example/mcp (rest hidden)"]);
+    // Not an address yet: it is shown as written.
+    expect(byName(own, "Unset").line).toBe("http://");
+    for (const { name } of elsewhere) await change("remove", { id: byName(own, name).id, projectId });
+    expect(added).toMatchObject({ from: ["Tandem"], removable: true, reads: ["REMOTE_TOKEN"], missing: [] });
+    expect(added.line).toBe(`${remote.url} (rest hidden)`);
+    expect(readFileSync(path.join(root, "mcp-data", "mcp.json"), "utf8")).not.toContain("s3cret-value");
+    expect((await change("add", form)).body.error).toContain("already");
+
+    await change("add", { name: "Local", command: `node "a b.js" 'c d'`, env: ["A_KEY", ""] });
+    const local = byName(await servers(), "Local");
+    expect(local).toMatchObject({ line: 'node "a b.js" "c d"', missing: ["A_KEY"] });
+    await change("remove", { id: local.id });
+    await change("remove", { id: added.id });
+    expect((await servers()).map((server) => server.name)).toEqual(["Fake"]);
+    expect((await change("remove", { id: (await servers())[0]!.id })).status).toBe(404);
+  });
+
+  it("refuses forms that are incomplete or hold a secret", async () => {
+    for (const body of [
+      {},
+      { name: "x".repeat(61), command: "a" },
+      { name: "x" },
+      { name: "x", url: "file:///etc" },
+      { name: "x", command: "a", env: ["1BAD"] },
+      { name: "x", url: "https://a.example", token: "not a name" },
+      { name: "x", command: "a --token ghp_abcdefghijklmnopqrstuvwxyz0123456789" },
+    ]) {
+      expect((await change("add", body)).status).toBe(400);
+    }
+    expect((await change("nonsense", {})).status).toBe(404);
+    expect((await change("toggle", { id: "none" })).status).toBe(404);
+    expect((await change("check", { projectId: "nope" })).status).toBe(404);
+  });
+
+  it("turns global servers off per project, and repository servers on only there", async () => {
+    const route = `/projects/${projectId}/mcp`;
+    const fakeId = byName(await servers(route), "Fake").id;
+    const repo = byName(await servers(route), "Repo");
+    expect(repo).toMatchObject({ scope: "repo", on: false, status: "off" });
+    expect((await change("toggle", { id: repo.id, on: true })).status).toBe(404);
+
+    expect(byName((await change("toggle", { id: repo.id, on: true, projectId })).body.servers, "Repo").on).toBe(true);
+    writeFileSync(path.join(folder, ".mcp.json"), JSON.stringify({ mcpServers: { Repo: { command: fake[0], args: fake.slice(1), env: { X: "${TANDEM_TEST_UNSET}" } } } }));
+    expect(byName(await servers(route), "Repo")).toMatchObject({ on: false, changed: true });
+    await change("toggle", { id: repo.id, on: false, projectId });
+    expect(byName(await servers(route), "Repo").changed).toBe(false);
+
+    await change("toggle", { id: fakeId, on: false, projectId });
+    expect(byName(await servers(), "Fake")).toMatchObject({ on: true, offIn: [projectId] });
+    await change("toggle", { id: fakeId, on: true, projectId });
+    await change("toggle", { id: fakeId, on: false });
+    expect(byName(await servers(route), "Fake")).toMatchObject({ on: false, offEverywhere: true });
+    await change("toggle", { id: fakeId, on: true });
+
+    expect((await change("settings", {})).body).toMatchObject({ coordinator: true, askAll: false });
+    const settings = (await change("settings", { coordinator: false, askAll: true, askReads: true, projectId })).body;
+    expect(settings).toMatchObject({ coordinator: false, askAll: true, askReads: true });
+    expect((await change("settings", { coordinator: true, askAll: false, askReads: false, projectId })).body).toMatchObject({ askReads: false });
+  });
+
+  it("gives the coordinator the servers that are on, asking before a tool that writes", async () => {
+    const seen: string[][] = [];
+    const turns: ModelEvent[][] = [
+      [
+        { type: "tool-call", call: { id: "1", name: "mcp__Fake__echo", input: { text: "hi" } } },
+        { type: "tool-call", call: { id: "2", name: "mcp__Fake__write_file", input: { path: "/nowhere" } } },
+      ],
+      [{ type: "text", text: "done" }],
+    ];
+    script = async function* (request?: { tools: { name: string }[] }) {
+      seen.push(request!.tools.map((tool) => tool.name));
+      yield* turns.shift()!;
+    } as typeof script;
+    const id = await newSession(projectId);
+    const sent = call(`/sessions/${id}/messages`, { body: { text: "go" } });
+    await until(async () => (await call(`/sessions/${id}`)).body.pending.length === 1);
+    await call(`/approvals/${(await call(`/sessions/${id}`)).body.pending[0]}`, { body: { approved: "turn" } });
+    const events = (await sent).body.map((line: { event: unknown }) => line.event);
+    expect(seen[0]).toContain("mcp__Fake__echo");
+    expect(events).toContainEqual(expect.objectContaining({ type: "approval", tool: "mcp", path: "Fake · write file" }));
+    expect(events).toContainEqual(expect.objectContaining({ type: "tool-end", name: "mcp__Fake__echo", output: expect.stringContaining("echo: hi") }));
+    expect(events.at(-1)).toMatchObject({ type: "done" });
+  });
+
+  it("reads the configs of whoever runs it, and asks the Keychain before the environment", async () => {
+    const mine = path.join(root, "mine");
+    mkdirSync(mine);
+    writeFileSync(path.join(mine, ".claude.json"), JSON.stringify({ mcpServers: { Mine: { command: "x", env: { A: "${TANDEM_TEST_UNSET}" } } } }));
+    // Nothing of the machine running the tests is read.
+    for (const name of ["HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME"]) vi.stubEnv(name, mine);
+    const own = await start({ dataDirectory: path.join(root, "mine-data"), storageRoot: path.join(root, "Tandem4") });
+    const previous = daemon;
+    daemon = own;
+    try {
+      expect(await servers()).toEqual([expect.objectContaining({ name: "Mine", missing: ["TANDEM_TEST_UNSET"] })]);
+    } finally {
+      vi.unstubAllEnvs();
+      daemon = previous;
+      await own.stop();
     }
   });
 });
