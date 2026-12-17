@@ -5,6 +5,7 @@ import type { Client } from "./api.ts";
 import { Approval } from "./Approval.tsx";
 import { ChangesCard } from "./Changes.tsx";
 import { HeldCard } from "./HeldCard.tsx";
+import { QuotaCard } from "./QuotaCard.tsx";
 import { BrandMark, mcpCall, StateIcon, StepRow, TandemMark } from "./parts.tsx";
 import { clock, compactCount, type Item, tilde, type ThreadView, type View } from "./view.ts";
 
@@ -23,7 +24,8 @@ type Props = {
   onSaveRule(approvalId: string): Promise<boolean>;
   onOpenThread(id: string): void;
   /** Goes on after a run stopped at the spend limit, and changes that limit. */
-  onContinue(): void;
+  /** `agent` names the outside agent the work was held on. */
+  onContinue(text: string, agent?: string): void;
   onLimit(): void;
 };
 
@@ -202,9 +204,15 @@ export function Transcript(props: Props) {
             </p>
           );
         }
+        if (item.kind === "quota") {
+          const current = !running && view.items.slice(index).every((later) => later.kind !== "user");
+          const goOn = () => props.onContinue("Continue the work that was held back.", item.agent);
+          return <QuotaCard key={item.seq} {...props} onContinue={goOn} agent={item.agent} current={current} />;
+        }
         if (item.kind === "notice" && item.text === heldBack) {
           // Only the last one can still be acted on.
-          return <HeldCard key={item.seq} {...props} current={!running && index === view.items.length - 1} />;
+          const goOn = () => props.onContinue("Continue where you stopped at the spend limit.");
+          return <HeldCard key={item.seq} {...props} onContinue={goOn} current={!running && index === view.items.length - 1} />;
         }
         if (item.kind === "notice") {
           return (

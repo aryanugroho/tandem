@@ -2,7 +2,7 @@
 import { spawn } from "node:child_process";
 import { renameSync, writeFileSync } from "node:fs";
 import { Readable, Writable } from "node:stream";
-import { agent, ndJsonStream, PROTOCOL_VERSION, type RequestPermissionResponse, type SessionUpdate } from "@agentclientprotocol/sdk";
+import { agent, ndJsonStream, PROTOCOL_VERSION, RequestError, type RequestPermissionResponse, type SessionUpdate } from "@agentclientprotocol/sdk";
 
 type Step = {
   say?: string;
@@ -14,6 +14,8 @@ type Step = {
   env?: string;
   move?: { from: string; to: string };
   stop?: string;
+  /** Fails the prompt with this error data. */
+  fail?: Record<string, unknown>;
   crash?: string;
   hang?: boolean;
   /** Leaves a process of its own group running and says its id; it may keep the pipes open. */
@@ -79,6 +81,7 @@ agent({ name: "fake" })
         process.exit(1);
       }
       if (step.hang) await new Promise(() => {});
+      if (step.fail) throw new RequestError(-32603, "Internal error", step.fail);
       if (step.stop) return { stopReason: step.stop as "refusal" };
     }
     return { stopReason: "end_turn" };

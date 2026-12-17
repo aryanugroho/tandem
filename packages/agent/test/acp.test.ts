@@ -80,6 +80,27 @@ describe("runAcp", () => {
     expect(last).toEqual({ type: "done", text: "Reading. Done." });
   });
 
+  const limit = (info: unknown) => ({ update: { sessionUpdate: "usage_update", used: 1, size: 2, _meta: { "_claude/rateLimit": info } } });
+
+  it("passes on the plan window an agent reports, and waits between steps when told", async () => {
+    const info = { status: "allowed_warning", rateLimitType: "five_hour", utilization: 0.96, resetsAt: 2051222400 };
+    const call = (status: string) => ({ update: { sessionUpdate: "tool_call", toolCallId: "1", title: "Read", status } });
+    const held = () => "held back: full";
+    const steps = [limit(info), limit(undefined), { update: { sessionUpdate: "usage_update", used: 1, size: 2 } }, call("completed"), { say: "after" }];
+    const { events, said, last } = await run(steps, { held });
+    expect(events.filter((event) => event.type === "quota")).toEqual([
+      { type: "quota", agent: "Fake", windows: [{ kind: "five_hour", used: 0.96, resetsAt: 2051222400_000, blocked: false }] },
+    ]);
+    expect(last).toEqual({ type: "failed", reason: "held back: full", quota: "Fake" });
+    expect(said).toBe("");
+  });
+
+  it("says when a turn was refused for the plan's limit", async () => {
+    const { events, last } = await run([{ fail: { errorKind: "rate_limit", rateLimit: { status: "rejected", rateLimitType: "five_hour", resetsAt: 2051222400 } } }]);
+    expect(events[0]).toMatchObject({ type: "quota", windows: [{ blocked: true }] });
+    expect(last).toMatchObject({ type: "failed", quota: "Fake" });
+  });
+
   it("asks the user, answers once and remembers for the run only what was said", async () => {
     const ask = { toolCallId: "1", title: "Run tests", kind: "execute", rawInput: { command: "npm test​" } };
     const once = await run([{ ask }, { ask }]);

@@ -1,4 +1,4 @@
-import { type AgentSettings, defaultPermissions, heldBack, type PermissionSettings, type ProviderCheck, type ProviderInfo, type Spend } from "@tandem/core";
+import { type AgentSettings, defaultGuard, defaultPermissions, heldBack, type PermissionSettings, type Quota, type QuotaReading, type ProviderCheck, type ProviderInfo, type Spend } from "@tandem/core";
 import type { AgentEvent, CheckpointFile } from "@tandem/core";
 import type { Memory, Rule, StoredEvent } from "@tandem/store";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -61,8 +61,10 @@ function fakeClient(overrides: Partial<Client> = {}) {
     openWorktree: vi.fn(async (): Promise<unknown> => ({})),
     removeWorktree: vi.fn(async (): Promise<unknown> => ({})),
     rules: vi.fn(async (): Promise<Rule[]> => []),
-    permissions: vi.fn(async (): Promise<PermissionSettings> => ({ ...defaultPermissions, limitSpend: false, dailyLimitUsd: 5 })),
-    savePermissions: vi.fn(async (change: Partial<PermissionSettings>): Promise<PermissionSettings> => ({ ...defaultPermissions, limitSpend: false, dailyLimitUsd: 5, ...change })),
+    permissions: vi.fn(async (): Promise<PermissionSettings> => ({ ...defaultPermissions, ...defaultGuard, limitSpend: false, dailyLimitUsd: 5 })),
+    quota: vi.fn(async (): Promise<Quota> => ({ ...defaultGuard, windows: [] })),
+    continueQuota: vi.fn(async (): Promise<Quota> => ({ ...defaultGuard, windows: [] })),
+    savePermissions: vi.fn(async (change: Partial<PermissionSettings>): Promise<PermissionSettings> => ({ ...defaultPermissions, ...defaultGuard, limitSpend: false, dailyLimitUsd: 5, ...change })),
     spend: vi.fn(async (): Promise<Spend> => ({ limited: true, limitUsd: 5, spentUsd: 5.02 })),
     allowSpend: vi.fn(async (): Promise<Spend> => ({ limited: true, limitUsd: 6, spentUsd: 5.02 })),
     saveRule: vi.fn(async (): Promise<Rule> => ({}) as Rule),
@@ -534,7 +536,7 @@ describe("permissions and the spend limit", () => {
   it("saves a choice and the daily limit, and links to the saved rules", async () => {
     const me = userEvent.setup();
     const fake = fakeClient();
-    let settings: PermissionSettings = { ...defaultPermissions, limitSpend: true, dailyLimitUsd: 5 };
+    let settings: PermissionSettings = { ...defaultPermissions, ...defaultGuard, limitSpend: true, dailyLimitUsd: 5 };
     fake.client.permissions.mockImplementation(async () => settings);
     fake.client.savePermissions.mockImplementation(async (change) => (settings = { ...settings, ...change }));
     fake.client.rules.mockResolvedValue([{ id: 1, projectId: "p1", project: "tandem", argv: ["pnpm", "test"], origin: "a chat", createdAt: 0, uses: 0, usedAt: null, stale: false }]);
@@ -601,6 +603,102 @@ describe("permissions and the spend limit", () => {
     await fake.emit(stored({ type: "user", text: "later" }));
     await vi.waitFor(() => expect(screen.queryByText(/starts again tomorrow/)).toBeNull());
     expect(screen.getByText("Held back by the spend limit")).toBeTruthy();
+  });
+});
+
+describe("plan windows", () => {
+  const soon = Date.now() + 60_000;
+  const reading = (over: Partial<QuotaReading> = {}): QuotaReading => ({ agent: "Claude Code", kind: "five_hour", used: 0.96, resetsAt: soon, blocked: false, at: 0, passed: false, ...over });
+  const claude = { id: "claude", name: "Claude Code", installed: true, install: "", signIn: "" };
+  const codex = { id: "codex", name: "Codex CLI", installed: true, install: "", signIn: "" };
+  const held = () => [
+    stored({ type: "user", text: "fix it" }),
+    stored({ type: "thread-start", title: "Trace", brief: "b" }, "t1"),
+    stored({ type: "quota", agent: "Claude Code", windows: [] }, "t1"),
+    stored({ type: "failed", reason: "held back: full", quota: "Claude Code" }, "t1"),
+    stored({ type: "thread-end", status: "held" }, "t1"),
+    say("One thread is waiting."),
+  ];
+  async function start(windows: QuotaReading[]) {
+    const me = userEvent.setup();
+    const fake = fakeClient();
+    fake.client.runtimes.mockResolvedValue([claude, codex]);
+    fake.client.quota.mockResolvedValue({ ...defaultGuard, windows });
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    return { me, fake };
+  }
+
+  it("warns, holds the thread's card and goes on when told", async () => {
+    const { me, fake } = await start([reading(), reading({ kind: "seven_day", used: 0.2 })]);
+    expect((await screen.findByRole("status")).textContent).toMatch(/Claude Code window 96% used · resets/);
+    await me.type(message(), "fix it{Enter}");
+    await fake.emit(...held());
+    await fake.finish();
+    const card = within(await screen.findByRole("region", { name: "Quota guard" }));
+    expect(await card.findByText("The 5-hour window is 96% used.")).toBeTruthy();
+    await me.click(card.getByRole("button", { name: "Keep going" }));
+    expect(fake.client.continueQuota).toHaveBeenCalledWith("Claude Code");
+    // It goes on with the agent it was held on, not whatever the composer had.
+    expect(fake.client.send).toHaveBeenLastCalledWith("s1", "Continue the work that was held back.", expect.anything(), "claude", undefined);
+  });
+
+  it("offers only waiting when the plan refused it, and nothing once it has reset", async () => {
+    const { me, fake } = await start([reading({ used: null, blocked: true, resetsAt: Date.now() + 3 * 86_400_000 })]);
+    await me.type(message(), "fix it{Enter}");
+    await fake.emit(...held());
+    await fake.finish();
+    const card = within(await screen.findByRole("region", { name: "Quota guard" }));
+    expect(await card.findByText("The 5-hour window is used up.")).toBeTruthy();
+    expect(card.getByRole("button", { name: "Try anyway" })).toBeTruthy();
+    await me.click(card.getByRole("button", { name: "Wait until it resets" }));
+    expect(card.getByText(/Send a message after it resets/)).toBeTruthy();
+
+    cleanup();
+    const later = await start([reading({ resetsAt: Date.now() - 1 })]);
+    await later.me.type(message(), "fix it{Enter}");
+    await later.fake.emit(...held());
+    expect(await screen.findByText("The window has reset. Send a message to try again.")).toBeTruthy();
+    expect(screen.queryByText(/window \d+% used|window used up/)).toBeNull();
+  });
+
+  it("shows every plan and key in the monitor", async () => {
+    const { me, fake } = await start([reading({ used: null, resetsAt: null, at: Date.now() })]);
+    fake.client.providers.mockResolvedValue([
+      { id: "anthropic", name: "Anthropic", local: false, key: "sk…1", fromEnv: false },
+      { id: "openai", name: "OpenAI", local: false, key: "sk…2", fromEnv: false },
+      { id: "google", name: "Google", local: false, key: null, fromEnv: false },
+      { id: "openai-compatible", name: "Local server", local: true, key: null, fromEnv: false },
+    ]);
+    await me.click(screen.getByRole("button", { name: "Quota" }));
+    const monitor = within(await screen.findByRole("region", { name: "Quota" }));
+    expect(await monitor.findByText("$5.02 today (estimated)")).toBeTruthy();
+    expect(monitor.getByText("billed per use, not counted")).toBeTruthy();
+    expect(monitor.getByText("no limit")).toBeTruthy();
+    expect(monitor.queryByText("Google")).toBeNull();
+    expect(monitor.getByText("No reading yet")).toBeTruthy();
+    expect(monitor.getByText("not said")).toBeTruthy();
+
+    await me.click(monitor.getByRole("button", { name: "Refresh" }));
+    await me.selectOptions(monitor.getByRole("combobox", { name: "When one runs out" }), "continue");
+    expect(fake.client.savePermissions).toHaveBeenLastCalledWith({ atLimit: "continue" });
+    await me.keyboard("{Escape}");
+    expect(screen.queryByRole("region", { name: "Quota" })).toBeNull();
+    await me.click(screen.getByRole("button", { name: "Quota" }));
+    await me.click(screen.getByRole("button", { name: "Quota" }));
+    expect(screen.queryByRole("region", { name: "Quota" })).toBeNull();
+    await me.click(screen.getByRole("button", { name: "Quota" }));
+    await me.keyboard("a");
+    await me.click(screen.getByRole("button", { name: "Open Providers" }));
+    expect((await screen.findAllByRole("heading", { name: "Providers" })).length).toBeGreaterThan(0);
+  });
+
+  it("saves the guard in Settings", async () => {
+    const { me, fake } = await start([reading({ used: 0.5 })]);
+    await me.click(screen.getByRole("button", { name: "Settings" }));
+    await me.selectOptions(await screen.findByRole("combobox", { name: "Warn me at" }), "90");
+    expect(fake.client.savePermissions).toHaveBeenLastCalledWith({ warnAt: 90 });
+    await me.selectOptions(screen.getByRole("combobox", { name: "When a window is almost out" }), "continue");
+    expect(fake.client.savePermissions).toHaveBeenLastCalledWith({ atLimit: "continue" });
   });
 });
 

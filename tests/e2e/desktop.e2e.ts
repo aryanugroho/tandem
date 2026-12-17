@@ -257,6 +257,10 @@ describe("the desktop UI, end to end", () => {
     await page.getByText("Noted for next time.").waitFor();
 
     // What was kept is a Markdown file, listed in the project's settings; both can be edited.
+    await page.getByRole("button", { name: "Quota", exact: true }).click();
+    await page.getByRole("region", { name: "Quota" }).getByText("When one runs out").waitFor();
+    await shot("quota");
+    await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Settings" }).click();
     await page.getByRole("combobox", { name: "Language" }).selectOption("English");
     await page.getByRole("button", { name: "Add file or folder" }).click();

@@ -11,6 +11,8 @@ type Props = {
   onNewChat(projectId: string | null): void;
   onOpen(session: SessionSummary): void;
   onSettings(): void;
+  /** The quota gauge, beside Settings. */
+  monitor: ReactNode;
 };
 
 function Row({ current, onClick, children }: { current: boolean; onClick(): void; children: ReactNode }) {
@@ -26,7 +28,7 @@ function Row({ current, onClick, children }: { current: boolean; onClick(): void
   );
 }
 
-export function Sidebar({ projects, sessions, projectId, sessionId, onAddProject, onNewChat, onOpen, onSettings }: Props) {
+export function Sidebar({ projects, sessions, projectId, sessionId, onAddProject, onNewChat, onOpen, onSettings, monitor }: Props) {
   const chats = (id: string | null) => sessions.filter((session) => session.projectId === id);
   const chatRow = (session: SessionSummary) => (
     <Row key={session.id} current={session.id === sessionId} onClick={() => onOpen(session)}>
@@ -60,11 +62,14 @@ export function Sidebar({ projects, sessions, projectId, sessionId, onAddProject
       ))}
       <p className="mt-space-4 px-space-2 text-ui-label text-ink-2">Chats</p>
       {chats(null).map(chatRow)}
-      <div className="mt-auto pt-space-4">
-        <Row current={false} onClick={onSettings}>
-          <Settings size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
-          Settings
-        </Row>
+      <div className="mt-auto flex items-center gap-space-1 pt-space-4">
+        <div className="min-w-0 flex-1">
+          <Row current={false} onClick={onSettings}>
+            <Settings size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
+            Settings
+          </Row>
+        </div>
+        {monitor}
       </div>
     </nav>
   );

@@ -26,9 +26,9 @@ Milestones here are a plan, not the PRD's contract.
 | iJBWlK | Settings, MCP servers | M4 | partial | "Sign in" for OAuth servers, server logos |
 | 73AgqY | Project settings, MCP servers | M4 | partial | Server logos, the tool names under "Tools that write" and choosing other than "Ask each time" for them |
 | CytXTS | Add an MCP server | M4 | partial | "On in" (a server added from a project belongs to it), a value field per variable |
-| LzVLYQ | Settings, Permissions and quota | M5 | partial | No Quota guard card yet (M5c). Choices are only as strict as the default or stricter, bar the thread question. Project pages have no permissions of their own |
-| CgAfo7 | Quota guard | M5 | todo |  |
-| Cl4IVF | Quota monitor | M5 | todo |  |
+| LzVLYQ | Settings, Permissions and quota | M5 | partial | Choices are only as strict as the default or stricter, bar the thread question. Project pages have no permissions of their own |
+| CgAfo7 | Quota guard | M5 | partial | Card, composer chip and waiting work for outside agents that report a plan window (Claude Code). No switch to another provider yet, and no Context panel section |
+| Cl4IVF | Quota monitor | M5 | partial | Windows as agents report them, today's estimated API spend for Claude. No menu bar item; other providers' usage is not known |
 | fTetsr | Chat, held back by the spend limit | M5 | partial | Claude calls only; held once the limit is reached, not when a call would cross it; no composer chip or threads panel count yet |
 | 0ACYb1 | Out of quota, switch and continue | M5 | todo |  |
 | Gn1UMp | Model chooser | M5 | partial | No context size. Notes only for Claude models |

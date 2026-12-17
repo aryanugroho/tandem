@@ -7,6 +7,7 @@ import { client, ndJsonStream, PROTOCOL_VERSION, type RequestPermissionRequest, 
 import type { AgentEvent } from "@tandem/core";
 import { agentProfile, commandEnvironment, isDenied, isNeverRead, type Policy, redact } from "@tandem/tools";
 import { killTree, visible } from "./process.ts";
+import { quotaWindows } from "./quota.ts";
 
 /** An agent with its own tools, run through the Agent Client Protocol. */
 export type Runtime = {
@@ -126,6 +127,8 @@ export type AcpOptions = {
   signal: AbortSignal;
   /** Asks the user about one action the agent wants to take. */
   approve(request: AcpRequest): Promise<"once" | "turn" | "deny">;
+  /** Why a thread on this agent waits for its plan window, or null. */
+  held?(): string | null;
   env?: NodeJS.ProcessEnv;
   /** Overrides `sandbox-exec`, for tests. */
   sandbox?: string;
@@ -158,6 +161,10 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
     yield { type: "failed", reason: `${runtime.name} is not installed. To add it: ${runtime.install}` };
     return;
   }
+  const hold = () => {
+    const reason = options.held?.();
+    return reason ? ({ type: "failed", reason, quota: runtime.name } as const) : null;
+  };
   // The agent can write inside its profile but not replace it, so a link here was never its doing to follow.
   mkdirSync(runtime.profile, { recursive: true, mode: 0o700 });
   if (!lstatSync(runtime.profile).isDirectory()) {
@@ -247,6 +254,10 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
         text += update.content.text;
         yield { type: "text", text: update.content.text };
       }
+      if (update.sessionUpdate === "usage_update") {
+        const windows = quotaWindows(update._meta?.["_claude/rateLimit"]);
+        if (windows.length) yield { type: "quota", agent: runtime.name, windows };
+      }
       if (update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update") {
         const { toolCallId, status } = update;
         let call = calls.get(toolCallId);
@@ -258,6 +269,12 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
         if (status === "completed" || status === "failed") {
           const durationMs = Math.round(performance.now() - call.started);
           yield { type: "tool-end", callId: toolCallId, name: call.name, isError: status === "failed", durationMs };
+          // Between two steps is where it can stop without cutting one in half.
+          const waiting = hold();
+          if (waiting) {
+            yield waiting;
+            return;
+          }
         }
       }
     }
@@ -267,7 +284,11 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
     const said = redact(errors.trim().split("\n").slice(-3).join("\n"));
     const reason = `${runtime.name}: ${redact((error as Error).message)}${said ? `\n${said}` : ""}`;
     const hint = signedOut.test(reason) ? `\nSign in once for Tandem, in Terminal: ${signInCommand(runtime, runtime.profile)}` : "";
-    yield signal.aborted ? { type: "cancelled" } : { type: "failed", reason: reason + hint };
+    // A turn refused for the plan's limit says when it can run again.
+    const windows = quotaWindows((error as { data?: { rateLimit?: unknown } }).data?.rateLimit);
+    if (windows.length) yield { type: "quota", agent: runtime.name, windows };
+    const limited = windows.some((window) => window.blocked) ? { quota: runtime.name } : {};
+    yield signal.aborted ? { type: "cancelled" } : { type: "failed", reason: reason + hint, ...limited };
   } finally {
     signal.removeEventListener("abort", stop);
     connection.close();

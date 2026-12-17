@@ -43,6 +43,8 @@ export type TurnOptions = {
   runtime?: PreparedRuntime;
   agents?: AgentSettings;
   permissions?: Permissions;
+  /** Why a thread on an outside agent waits for its plan window, or null. */
+  held?(agent: string): string | null;
   /** Waits for the user's answer to a plan or an action. `deny` is also the answer after a cancel. */
   approve(id: string): Promise<Answer>;
   emit(threadId: string | null, event: AgentEvent): void;
@@ -233,6 +235,7 @@ function threadTool(
       prompt,
       edits,
       signal,
+      held: () => options.held?.(agent.name) ?? null,
       async approve({ path: at, preview }) {
         const approvalId = randomUUID();
         const reason = `${agent.name} asks before it acts`;
@@ -256,8 +259,10 @@ function threadTool(
     };
     try {
       // Writing threads get their own checkout in a git project; otherwise they edit in place.
+      // Asked before there is a checkout, so a waiting thread leaves no empty branch behind.
+      const waiting = runtime ? (options.held?.(runtime.name) ?? null) : null;
       const place =
-        !task.edits || !project
+        !task.edits || !project || waiting
           ? null
           : store.projectSettings(project.id).worktrees
             ? await isolate(policy, project, options.storageRoot, task.title, thread.id)
@@ -300,7 +305,9 @@ function threadTool(
         ],
         signal,
       });
-      const events: AsyncIterable<AgentEvent> | AgentEvent[] = blocked
+      const events: AsyncIterable<AgentEvent> | AgentEvent[] = waiting
+        ? [{ type: "failed", reason: waiting, quota: runtime!.name }]
+        : blocked
         ? [{ type: "failed", reason: blocked }]
         : runtime
           ? outside(runtime, own, isolated !== null, thread.id, task.edits === true, `${told}\n\nYour brief:\n${task.brief}`, signal)
@@ -310,7 +317,7 @@ function threadTool(
         if (event.type === "done") [status, result] = ["completed", event.text];
         if (event.type === "failed") {
           result = event.reason;
-          if (result === heldBack) status = "held";
+          if (event.quota || result === heldBack) status = "held";
         }
         if (event.type === "cancelled") status = "cancelled";
       }

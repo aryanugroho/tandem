@@ -56,10 +56,11 @@ export type AgentEvent =
   | { type: "tool-start"; call: ToolCall }
   /** `output` is kept for commands and MCP tools, whose result the app shows. */
   | { type: "tool-end"; callId: string; name: string; isError: boolean; durationMs: number; output?: string }
+  | { type: "quota"; agent: string; windows: QuotaWindow[] }
   | ({ type: "usage" } & Usage)
   | { type: "done"; text: string }
   | { type: "cancelled" }
-  | { type: "failed"; reason: string };
+  | { type: "failed"; reason: string; quota?: string };
 
 /** One part of a file's diff. Each line starts with " ", "-" or "+". */
 export type Hunk = { oldStart: number; newStart: number; lines: string[] };
@@ -121,8 +122,17 @@ export type Permissions = {
   manyThreads: "ask" | "allow";
 };
 export const defaultPermissions: Permissions = { trustedWrites: "allow", outsideWrites: "ask", commands: "ask", network: "ask", manyThreads: "ask" };
-export type PermissionSettings = Permissions & { limitSpend: boolean; dailyLimitUsd: number };
+/** At `warnAt` percent of a plan window the user is told; near the end a thread waits, unless told to go on. */
+export type QuotaGuard = { warnAt: 70 | 80 | 90; atLimit: "pause" | "continue" };
+export const defaultGuard: QuotaGuard = { warnAt: 80, atLimit: "pause" };
+export type PermissionSettings = Permissions & QuotaGuard & { limitSpend: boolean; dailyLimitUsd: number };
 /** Today's spend on priced API calls. `limitUsd` includes what was allowed on top for today. */
 export type Spend = { limited: boolean; limitUsd: number; spentUsd: number };
 /** Why a run stopped at the daily limit. */
 export const heldBack = "held back by the spend limit";
+
+/** One plan window as an agent reported it. `used` is 0 to 1, `resetsAt` in ms; null when it did not say. */
+export type QuotaWindow = { kind: string; used: number | null; resetsAt: number | null; blocked: boolean };
+/** The last reading of a window. `passed`: the user chose to go on until it resets. */
+export type QuotaReading = QuotaWindow & { agent: string; at: number; passed: boolean };
+export type Quota = QuotaGuard & { windows: QuotaReading[] };
