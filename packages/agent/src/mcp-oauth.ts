@@ -1,14 +1,17 @@
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { auth, type OAuthClientProvider, type StoredOAuthClientInformation, type StoredOAuthTokens } from "@modelcontextprotocol/client";
-import type { McpServer } from "./mcp-config.ts";
+import { type McpServer, variablesOf } from "./mcp-config.ts";
 
 export type OAuthSaved = { client?: StoredOAuthClientInformation; tokens?: StoredOAuthTokens };
 /** Where one server definition's sign-in is kept. */
 export type OAuthKeep = { read(): OAuthSaved; write(saved: OAuthSaved): void; clear(): void };
 
-/** A server over HTTP that is given no headers of its own, which its sign-in server would be sent too. */
-export const canSignIn = (server: McpServer) => server.url !== null && Object.keys(server.headers).length === 0;
+/**
+ * A server over HTTP with a fixed address and no headers. The sign-in server would be sent the headers, and a
+ * variable in the address could send the token somewhere else later.
+ */
+export const canSignIn = (server: McpServer) => server.url !== null && !Object.keys(server.headers).length && !variablesOf(server).length;
 
 /** Where a sign-in may be sent: over TLS, or to this machine. */
 export function isSafeAddress(url: URL): boolean {
@@ -31,8 +34,6 @@ const metadata = (redirect: string) => ({
 
 /** For connecting with a sign-in already made. It can renew it, and never opens a browser. */
 export function storedAuth(keep: OAuthKeep, saved: OAuthSaved, renewed: (tokens: StoredOAuthTokens) => void): OAuthClientProvider {
-  // shortcut: two connections renewing at once may spend the same refresh token, then one asks to sign in again;
-  // share one renewal per server when a provider that rotates them makes this show up.
   let now = saved;
   return {
     // Its warnings can name what a server said.
@@ -44,7 +45,8 @@ export function storedAuth(keep: OAuthKeep, saved: OAuthSaved, renewed: (tokens:
     saveTokens(tokens) {
       now = { ...now, tokens };
       renewed(tokens);
-      keep.write(now);
+      // Signed out while this connection was open: it stays signed out.
+      if (keep.read().tokens) keep.write(now);
     },
     // Signing in is for the user to start, in Settings: the connection fails as refused.
     redirectToAuthorization() {},
@@ -52,6 +54,13 @@ export function storedAuth(keep: OAuthKeep, saved: OAuthSaved, renewed: (tokens:
     codeVerifier: () => "",
     invalidateCredentials(scope) {
       if (scope === "verifier" || scope === "discovery") return;
+      // Another connection renewed first, so only this one's copy is spent: take the newer one.
+      const kept = keep.read();
+      if (kept.tokens?.access_token !== now.tokens?.access_token) {
+        now = kept;
+        if (kept.tokens) renewed(kept.tokens);
+        return;
+      }
       now = now.client ? { client: now.client } : {};
       keep.write(now);
     },
@@ -106,10 +115,12 @@ export async function signInMcp({ url, keep, browse, signal, timeout = 300_000 }
     saveCodeVerifier: (value) => void (verifier = value),
     codeVerifier: () => verifier,
   };
+  // A server that never answers must not keep the sign-in open either.
+  const fetchFn = (address: string | URL, init?: RequestInit) => safeFetch(address, { ...init, signal: stop });
   try {
-    await auth(provider, { serverUrl: url, fetchFn: safeFetch });
+    await auth(provider, { serverUrl: url, fetchFn });
     const { code, iss } = await answered;
-    await auth(provider, { serverUrl: url, fetchFn: safeFetch, authorizationCode: code, ...(iss === undefined ? {} : { iss }) });
+    await auth(provider, { serverUrl: url, fetchFn, authorizationCode: code, ...(iss === undefined ? {} : { iss }) });
   } finally {
     listener.close();
     listener.closeAllConnections();

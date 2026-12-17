@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -73,10 +74,38 @@ describe("signing in to a server", () => {
   it("is offered only where nothing else would be sent to the sign-in server", () => {
     expect(canSignIn(server())).toBe(true);
     expect(canSignIn(server({ headers: { "X-Key": "${KEY}" } }))).toBe(false);
+    expect(canSignIn(server({ url: "https://${MCP_HOST:-a.example}/mcp" }))).toBe(false);
     expect(canSignIn(server({ url: null, command: ["x"] }))).toBe(false);
     for (const [url, safe] of [["https://a.example", true], ["http://localhost:1", true], ["http://a.example", false], ["file:///etc/passwd", false]] as const) {
       expect(isSafeAddress(new URL(url))).toBe(safe);
     }
+  });
+
+  it("keeps a newer sign-in, and a sign-out, when an older connection gives up or renews", () => {
+    const token = (access_token: string) => ({ access_token, token_type: "Bearer" });
+    const keep = memory();
+    keep.saved = { tokens: token("old") };
+    const hidden: string[] = [];
+    const provider = storedAuth(keep, keep.saved, (tokens) => hidden.push(tokens.access_token));
+
+    keep.saved = { tokens: token("new") };
+    provider.invalidateCredentials!("tokens");
+    expect([keep.saved.tokens?.access_token, hidden]).toEqual(["new", ["new"]]);
+
+    keep.clear();
+    provider.saveTokens(token("late"));
+    expect(keep.saved).toEqual({});
+    provider.invalidateCredentials!("all");
+    expect(keep.saved).toEqual({});
+  });
+
+  it("gives up on a server that never answers", async () => {
+    const silent = createServer(() => {});
+    await new Promise<void>((resolve) => silent.listen(0, "127.0.0.1", resolve));
+    const url = `http://127.0.0.1:${(silent.address() as { port: number }).port}/mcp`;
+    await expect(signInMcp({ url, keep: memory(), browse, signal: signal(), timeout: 300 })).rejects.toThrow();
+    silent.closeAllConnections();
+    silent.close();
   });
 
   it("sends no code or token in the clear", async () => {
