@@ -649,6 +649,9 @@ describe("held threads", () => {
       locked: [],
     });
     const runtimes = { a: runtime("A"), used: runtime("Used"), fresh: runtime("Fresh"), missing: runtime("Missing", "no-such-agent") };
+    // Added by the user and installed: never switched to on its own.
+    mkdirSync(path.join(root, "data4"));
+    writeFileSync(path.join(root, "data4", "custom-agents.json"), JSON.stringify([{ name: "Added", command: [process.execPath, fake, "default default"], env: [] }]));
     const before = daemon;
     daemon = await start({ dataDirectory: path.join(root, "data4"), storageRoot: path.join(root, "Tandem4"), userHome: root, provider, runtimes });
     try {

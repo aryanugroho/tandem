@@ -283,7 +283,8 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
                 running={running}
                 onContinue={(text, agent) => {
                   // Held work goes on where it was held, whatever the composer showed since.
-                  const on = agent === undefined ? runtime : runtimes.find((each) => each.name === agent)?.id ?? runtime;
+                  const on = agent === undefined ? runtime : runtimes.find((each) => each.name === agent)?.id;
+                  if (on === undefined) return fail(new Error(`${agent} has been removed. Add it again, or pick another agent and send a message.`));
                   setRuntime(on);
                   void send(text, on);
                 }}

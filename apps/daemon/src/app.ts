@@ -176,12 +176,16 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
     }
   }
 
-  /** Every outside agent: the built-in ones and those the user added. */
+  /** Every outside agent, the built-in ones and those the user added, without the values they are given. */
   const runtimes = (): Record<string, Runtime> => ({
     ...builtIn,
-    ...Object.fromEntries(loadCustomAgents(customFile).map((agent) => [customId(agent.name), customRuntime(agent, secret)])),
+    ...Object.fromEntries(loadCustomAgents(customFile).map((agent) => [customId(agent.name), customRuntime(agent, () => undefined)])),
   });
-  const outsideAgent = (id: string) => ({ ...runtimes()[id]!, profile: path.join(agentHomes, id) });
+  // The Keychain is read only for the agent about to run.
+  const outsideAgent = (id: string) => {
+    const added = loadCustomAgents(customFile).find((agent) => customId(agent.name) === id);
+    return { ...(added ? customRuntime(added, secret) : runtimes()[id]!), profile: path.join(agentHomes, id) };
+  };
 
   /** Starts an agent from the form in the sandbox and asks for its modes; no prompt is sent. */
   async function testAgent(agent: CustomAgent) {
@@ -213,7 +217,8 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
     const used = (name: string) =>
       Math.max(0, ...windows.filter((window) => window.agent === name && Number(window.resetsAt) > Date.now()).map((window) => Number(window.used)));
     const [best] = Object.entries(runtimes())
-      .filter(([, runtime]) => runtime.name !== agent && findProgram(runtime.command[0]!) !== null && quota.held(runtime.name) === null)
+      // Nor one the user added: it may be billed per use, and reports no window.
+      .filter(([, runtime]) => !runtime.fresh && runtime.name !== agent && findProgram(runtime.command[0]!) !== null && quota.held(runtime.name) === null)
       .sort(([, a], [, b]) => used(a.name) - used(b.name));
     return best ? outsideAgent(best[0]) : null;
   }

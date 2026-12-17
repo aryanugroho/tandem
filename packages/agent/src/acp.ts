@@ -174,8 +174,12 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
   const temporary = mkdtempSync(path.join(tmpdir(), "tandem-agent-"));
   const own = runtime.fresh ? path.join(temporary, "home") : runtime.profile;
   // The agent can write inside its profile but not replace it, so a link here was never its doing to follow.
-  mkdirSync(own, { recursive: true, mode: 0o700 });
-  if (!lstatSync(own).isDirectory()) {
+  try {
+    mkdirSync(own, { recursive: true, mode: 0o700 });
+  } catch {
+    // Something else is there; said below.
+  }
+  if (!lstatSync(own, { throwIfNoEntry: false })?.isDirectory()) {
     rmSync(temporary, { recursive: true });
     yield { type: "failed", reason: `${runtime.name}: ${own} is not a folder` };
     return;
@@ -247,6 +251,9 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
     }
 
     let text = "";
+    // The end of what was said waits for what follows, so a value cut in two is still hidden.
+    const tail = Math.max(0, ...(runtime.secrets ?? []).map((value) => value.length - 1));
+    let waiting = "";
     const calls = new Map<string, { name: string; started: number }>();
     const turn = session.prompt(options.prompt);
     const failed = turn.then(() => new Promise<never>(() => {}));
@@ -254,6 +261,10 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
     for (;;) {
       const message = await Promise.race([session.nextUpdate(), failed]);
       if (message.kind === "stop") {
+        if (waiting) {
+          text += waiting;
+          yield { type: "text", text: waiting };
+        }
         if (message.stopReason === "end_turn") yield { type: "done", text };
         else if (message.stopReason === "cancelled") yield { type: "cancelled" };
         else yield { type: "failed", reason: `${runtime.name} stopped: ${message.stopReason}` };
@@ -264,10 +275,12 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
         throw new Error(`it switched to "${update.currentModeId}", which acts without asking`);
       }
       if (update.sessionUpdate === "agent_message_chunk" && update.content.type === "text") {
-        // shortcut: a value split across two chunks is not caught, buffer the tail if an agent ever echoes one.
-        const delta = runtime.secrets?.length ? hidden(update.content.text) : update.content.text;
+        waiting += update.content.text;
+        if (runtime.secrets?.length) waiting = hidden(waiting);
+        const delta = waiting.slice(0, Math.max(0, waiting.length - tail));
+        waiting = waiting.slice(delta.length);
         text += delta;
-        yield { type: "text", text: delta };
+        if (delta) yield { type: "text", text: delta };
       }
       if (update.sessionUpdate === "usage_update") {
         const windows = quotaWindows(update._meta?.["_claude/rateLimit"]);

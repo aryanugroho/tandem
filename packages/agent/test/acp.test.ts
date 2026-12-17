@@ -261,6 +261,18 @@ describe("an added agent", () => {
     expect(existsSync(at("agents", "added"))).toBe(false);
   });
 
+  it("hides a value that arrives in two pieces, and keeps the words around it", async () => {
+    const { said, last } = await run([{ say: "key: hunter2-" }, { say: "value, done" }, { say: "." }], { runtime: added() });
+    expect(said).toBe("key: [redacted], done.");
+    expect(last).toEqual({ type: "done", text: said });
+  });
+
+  it("is not started where something else holds its folder's name", async () => {
+    writeFileSync(at("taken"), "x");
+    const { last } = await run([], { runtime: runtime("default default", { profile: at("taken") }) });
+    expect(last).toMatchObject({ type: "failed", reason: expect.stringContaining("is not a folder") });
+  });
+
   it("is refused everything when nobody can be asked", async () => {
     const { said } = await run([{ ask: { toolCallId: "1", title: "rm" } }], { runtime: added(), approve: undefined as never });
     expect(said).toContain("reject_once");

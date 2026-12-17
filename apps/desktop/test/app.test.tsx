@@ -701,7 +701,7 @@ describe("plan windows", () => {
     expect(fake.client.send).toHaveBeenLastCalledWith("s1", "Continue the work that was held back.", expect.anything(), "claude", undefined);
   });
 
-  it("goes on with the composer's agent when the held one has been removed", async () => {
+  it("says so, and sends nothing, when the held agent has been removed", async () => {
     const { me, fake } = await start([reading()]);
     fake.client.runtimes.mockResolvedValue([codex]);
     cleanup();
@@ -710,7 +710,8 @@ describe("plan windows", () => {
     await fake.emit(...held());
     await fake.finish();
     await me.click(await screen.findByRole("button", { name: "Keep going" }));
-    expect(fake.client.send).toHaveBeenLastCalledWith("s1", "Continue the work that was held back.", expect.anything(), undefined, undefined);
+    expect(await screen.findByText(/Claude Code has been removed/)).toBeTruthy();
+    expect(fake.client.send).toHaveBeenCalledTimes(1);
   });
 
   it("offers only waiting when the plan refused it, and nothing once it has reset", async () => {

@@ -66,7 +66,7 @@ export function AddAgent({ client, onClose, onAdded, onError }: Props) {
           <button type="button" onClick={onClose} className="h-[30px] px-space-3">
             Cancel
           </button>
-          <button type="button" onClick={test} className="flex h-[30px] items-center gap-space-1 rounded-radius-md border border-line px-space-3">
+          <button type="button" onClick={test} disabled={tested === "testing"} className="flex h-[30px] items-center gap-space-1 rounded-radius-md border border-line px-space-3">
             <RefreshCw size={14} aria-hidden="true" />
             Test
           </button>
