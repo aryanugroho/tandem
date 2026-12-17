@@ -79,9 +79,18 @@ describe("tandem", () => {
     expect(text).toContain("- look: find a.txt");
     expect(text).toContain("> start_threads");
     expect(text).toMatch(/\[\w{4}\] > read_file/);
+    expect(text).toMatch(/\[\w{4}\] < read_file (ok|failed) \d+ ms/);
     expect(text).toMatch(/\[\w{4}\] done/);
     expect(text).toContain("The answer.");
     expect(text).not.toContain("thread notes");
+  });
+  it("shows the instruction files it loaded and how each tool call went", async () => {
+    writeFileSync(path.join(project, "AGENTS.md"), "be brief");
+    turns.push(toolCall("read_file", { path: "AGENTS.md" }), toolCall("read_file", { path: "missing" }), say("ok"));
+    const text = (await cli(["chat", "app", "look"])).text();
+    expect(text).toContain(`instructions: ${path.join(project, "AGENTS.md")}`);
+    expect(text).toMatch(/< read_file ok \d+ ms/);
+    expect(text).toMatch(/< read_file failed \d+ ms/);
   });
   it("shows failures and cancellation", async () => {
     turns.push("fail");

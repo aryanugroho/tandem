@@ -1,6 +1,6 @@
-import { CircleAlert, CircleCheck, CircleDashed, CircleStop, LoaderCircle } from "@wonderblok/icons/react";
+import { CircleAlert, CircleCheck, CircleDashed, CircleStop, FileText, Folder, LoaderCircle, Search } from "@wonderblok/icons/react";
 import { brandMarks } from "./brand-marks.ts";
-import type { ThreadState } from "./view.ts";
+import type { Step, ThreadState } from "./view.ts";
 
 /** The vendor of a "vendor:model" spec, as its mark. Vendors without one show nothing. */
 export function BrandMark({ model }: { model: string }) {
@@ -14,6 +14,29 @@ export function BrandMark({ model }: { model: string }) {
 }
 
 export const modelName = (model: string) => model.slice(model.indexOf(":") + 1);
+
+const vendors: Record<string, string> = { anthropic: "Anthropic", openai: "OpenAI", google: "Google" };
+export const vendorName = (model: string) => vendors[model.split(":")[0]!];
+
+const tools = {
+  read_file: { Icon: FileText, verb: "Read", field: "path" },
+  list_directory: { Icon: Folder, verb: "Listed", field: "path" },
+  search_files: { Icon: Search, verb: "Searched", field: "query" },
+} as const;
+
+/** One tool call: what it did, to what, how long it took and whether it failed. */
+export function StepRow({ step }: { step: Step }) {
+  const { Icon, verb, field } = tools[step.call.name as keyof typeof tools] ?? { Icon: FileText, verb: step.call.name, field: "path" };
+  const input = (step.call.input ?? {}) as Record<string, unknown>;
+  return (
+    <div className={`flex min-w-0 items-center gap-space-2 text-ui-meta ${step.isError ? "text-danger" : "text-ink-2"}`}>
+      <Icon size={12} className="shrink-0" aria-hidden="true" />
+      <span>{verb}</span>
+      <span className="truncate font-mono">{String(input[field] ?? "")}</span>
+      <span className="shrink-0">· {!step.done ? "running" : `${step.isError ? "failed, " : ""}${step.durationMs} ms`}</span>
+    </div>
+  );
+}
 
 export function TandemMark() {
   return (

@@ -1,6 +1,6 @@
-import { ChevronLeft, FileText, Folder, Search, X } from "@wonderblok/icons/react";
-import { BrandMark, modelName, StateIcon, stateLabel } from "./parts.tsx";
-import { clock, duration, type Step, type ThreadView } from "./view.ts";
+import { ChevronLeft, X } from "@wonderblok/icons/react";
+import { BrandMark, modelName, StateIcon, StepRow, stateLabel } from "./parts.tsx";
+import { clock, duration, type ThreadView } from "./view.ts";
 
 type Props = {
   threads: ThreadView[];
@@ -10,25 +10,6 @@ type Props = {
   onSelect(id: string | null): void;
   onClose(): void;
 };
-
-const steps = {
-  read_file: { Icon: FileText, verb: "Read", field: "path" },
-  list_directory: { Icon: Folder, verb: "Listed", field: "path" },
-  search_files: { Icon: Search, verb: "Searched", field: "query" },
-} as const;
-
-function StepRow({ step }: { step: Step }) {
-  const { Icon, verb, field } = steps[step.call.name as keyof typeof steps] ?? { Icon: FileText, verb: step.call.name, field: "path" };
-  const input = (step.call.input ?? {}) as Record<string, unknown>;
-  return (
-    <li className={`flex items-center gap-space-2 text-ui-meta ${step.isError ? "text-danger" : "text-ink-2"}`}>
-      <Icon size={12} className="shrink-0" aria-hidden="true" />
-      <span>{verb}</span>
-      <span className="truncate font-mono">{String(input[field] ?? "")}</span>
-      {step.isError && <span>failed</span>}
-    </li>
-  );
-}
 
 const activity = (thread: ThreadView, now: number) => {
   if (thread.status !== "running") {
@@ -62,7 +43,9 @@ function Detail({ thread, model, onSelect }: { thread: ThreadView } & Pick<Props
         </div>
         <ul className="flex flex-col gap-space-1">
           {thread.steps.map((step) => (
-            <StepRow key={step.call.id} step={step} />
+            <li key={step.call.id}>
+              <StepRow step={step} />
+            </li>
           ))}
         </ul>
         {thread.report && <p className="whitespace-pre-wrap">{thread.report}</p>}

@@ -1,6 +1,6 @@
 import { ArrowUp, Laptop, Square } from "@wonderblok/icons/react";
 import { useState } from "react";
-import { BrandMark, modelName } from "./parts.tsx";
+import { BrandMark, modelName, vendorName } from "./parts.tsx";
 
 type Props = { model: string; running: boolean; onSend(text: string): void; onStop(): void };
 
@@ -32,6 +32,7 @@ export function Composer({ model, running, onSend, onStop }: Props) {
           <span className="flex items-center gap-space-1">
             <BrandMark model={model} />
             {modelName(model)}
+            <span className="text-ui-meta text-ink-2">{vendorName(model)}</span>
           </span>
           <span className="flex items-center gap-space-1 text-ui-meta text-ink-2">
             <Laptop size={12} aria-hidden="true" />

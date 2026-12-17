@@ -6,7 +6,7 @@ Milestones here are a plan, not the PRD's contract.
 | Frame | Name | Milestone | Status | Still missing |
 | --- | --- | --- | --- | --- |
 | XCRqmt | New chat | M1 | partial | Suggestion chips, model chooser, attach, voice |
-| y2pKOn | Threads per message | M1 | partial | Talking while threads run, Context/Artifacts/Browser tabs, search, memory sources, plan progress in the status chip |
+| y2pKOn | Threads per message | M1 | partial | Talking while threads run, Context/Artifacts/Browser tabs, search, memory sources, plan progress in the status chip, friendly model names |
 | m8ytFR | Thread detail | M1 | partial | Message a thread, Open in editor, cost |
 | uatn0d | Decision card from a thread | M2 | partial | Only its style, for plan approval; thread decisions not built |
 | X5En1Z | Thread needs you | M2 | todo |  |

@@ -1,6 +1,6 @@
-import { ListTodo } from "@wonderblok/icons/react";
-import { BrandMark, StateIcon, TandemMark } from "./parts.tsx";
-import { clock, type Item, type ThreadView, type View } from "./view.ts";
+import { FileText, ListTodo } from "@wonderblok/icons/react";
+import { BrandMark, StateIcon, StepRow, TandemMark } from "./parts.tsx";
+import { clock, type Item, tilde, type ThreadView, type View } from "./view.ts";
 
 type Props = {
   view: View;
@@ -69,6 +69,20 @@ export function Transcript(props: Props) {
             </div>
           );
         }
+        if (item.kind === "context") {
+          return (
+            <div key={item.seq} aria-label="Instructions" role="group" className="flex flex-wrap items-center gap-space-2">
+              <p className="text-ui-meta text-ink-2">Instructions</p>
+              {item.files.map((file) => (
+                <span key={file} title={file} className="flex h-[24px] items-center gap-space-1 rounded-radius-full border border-line px-space-2 text-ui-small">
+                  <FileText size={12} className="text-ink-2" aria-hidden="true" />
+                  {tilde(file).split("/").slice(-2).join("/")}
+                </span>
+              ))}
+            </div>
+          );
+        }
+        if (item.kind === "step") return <StepRow key={item.seq} step={item.step} />;
         if (item.kind === "plan") return <Plan key={item.seq} item={item} {...props} />;
         if (item.kind === "finished") {
           const thread = view.threads.get(item.threadId)!;

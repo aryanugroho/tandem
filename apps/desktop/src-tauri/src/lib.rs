@@ -14,7 +14,12 @@ struct Daemon {
 
 fn spawn() -> Result<Child, String> {
     let binary = std::env::current_exe().map_err(|error| error.to_string())?.with_file_name("tandemd");
-    Command::new(binary)
+    let mut command = Command::new(binary);
+    // A released app must never accept another origin, whatever its environment says.
+    command.env_remove("TANDEM_DEV_ORIGIN");
+    #[cfg(debug_assertions)]
+    command.env("TANDEM_DEV_ORIGIN", "http://localhost:1420");
+    command
         .env("TANDEM_PARENT_PIPE", "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

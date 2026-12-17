@@ -7,7 +7,7 @@ import type { Client } from "../src/api.ts";
 import { App, pollMilliseconds } from "../src/App.tsx";
 import { connection } from "../src/connect.ts";
 import { BrandMark } from "../src/parts.tsx";
-import { compactCount, duration } from "../src/view.ts";
+import { compactCount, duration, tilde } from "../src/view.ts";
 
 afterEach(() => {
   cleanup();
@@ -96,6 +96,20 @@ describe("the app", () => {
 
     fake.emit(user("check restore"), stored({ type: "context", files: [] }));
     expect(screen.getByText("Thinking…")).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "Instructions" })).toBeNull();
+    // What the coordinator loads and reads is visible, with how long it took.
+    const own = (id: string) => stored({ type: "tool-start", call: { id, name: "read_file", input: { path: "a.ts" } } });
+    fake.emit(stored({ type: "context", files: ["/Users/me/code/tandem/AGENTS.md"] }), own("o1"));
+    expect(within(screen.getByRole("group", { name: "Instructions" })).getByText("tandem/AGENTS.md")).toBeTruthy();
+    expect(screen.getByText("· running")).toBeTruthy();
+    fake.emit(stored({ type: "tool-end", callId: "o1", name: "read_file", isError: false, durationMs: 7 }));
+    expect(screen.getByText("· 7 ms")).toBeTruthy();
+    // The call that proposes a plan is shown as the plan, not as a step.
+    fake.emit(
+      stored({ type: "tool-start", call: { id: "o2", name: "start_threads", input: {} } }),
+      stored({ type: "tool-end", callId: "o2", name: "start_threads", isError: false, durationMs: 1 }),
+    );
+    expect(screen.queryByText("start_threads")).toBeNull();
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("tandem");
     expect(screen.getByText("/code/tandem")).toBeTruthy();
     expect(screen.getByRole("status").textContent).toBe("Working");
@@ -137,7 +151,7 @@ describe("the app", () => {
       stored({ type: "thread-end", status: "failed" }, "t2"),
       stored({ type: "usage", inputTokens: 1500, outputTokens: 500 }),
     );
-    for (const text of ["restore.ts", "checkout", "failed", "mystery", "src", "It overwrites.", "Follow restore", "Done"]) {
+    for (const text of ["restore.ts", "checkout", "· failed, 1 ms", "mystery", "src", "It overwrites.", "Follow restore", "Done"]) {
       expect(within(panel).getByText(text)).toBeTruthy();
     }
     expect(screen.getByText("Trace finished ·", { exact: false })).toBeTruthy();
@@ -271,6 +285,9 @@ describe("the app", () => {
 });
 
 describe("helpers", () => {
+  it("shortens the home folder only", () => {
+    expect([tilde("/Users/me/code"), tilde("/opt/code")]).toEqual(["~/code", "/opt/code"]);
+  });
   it("formats counts and durations and omits marks it does not have", () => {
     expect([compactCount(999), compactCount(61_400)]).toEqual(["999", "61k"]);
     expect([duration(52_000), duration(125_000)]).toEqual(["52s", "2m"]);
