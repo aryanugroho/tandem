@@ -6,12 +6,10 @@
   "dependencies": {
     "@agentclientprotocol/sdk": "2.15.0",
     "@modelcontextprotocol/client": "2.5.0",
+    "@modelcontextprotocol/server": "2.5.0",
     "@tandem/core": "workspace:*",
     "@tandem/store": "workspace:*",
     "@tandem/tools": "workspace:*",
     "smol-toml": "1.9.1"
-  },
-  "devDependencies": {
-    "@modelcontextprotocol/server": "2.5.0"
   }
 }

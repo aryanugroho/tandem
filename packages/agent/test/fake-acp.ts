@@ -2,6 +2,7 @@
 import { spawn } from "node:child_process";
 import { renameSync, writeFileSync } from "node:fs";
 import { Readable, Writable } from "node:stream";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { agent, ndJsonStream, PROTOCOL_VERSION, RequestError, type RequestPermissionResponse, type SessionUpdate } from "@agentclientprotocol/sdk";
 
 type Step = {
@@ -18,17 +19,40 @@ type Step = {
   fail?: Record<string, unknown>;
   crash?: string;
   hang?: boolean;
+  /** Calls a tool of the MCP server it was given, or lists them; says what came back. */
+  mcp?: { tool?: string; args?: Record<string, unknown>; token?: string; giveUp?: number };
   /** Leaves a process of its own group running and says its id; it may keep the pipes open. */
   orphan?: "ignore" | "inherit";
 };
 
 const [modes, current] = (process.argv[2] ?? "default,yolo yolo").split(" ");
 let meta: unknown;
+let given: { url: string; headers: { name: string; value: string }[] }[] = [];
+const http = !process.argv.includes("no-mcp");
+
+async function viaMcp(server: (typeof given)[number], { tool, args, token, giveUp }: { tool?: string; args?: Record<string, unknown>; token?: string; giveUp?: number }) {
+  const headers = Object.fromEntries(server.headers.map((header) => [header.name, token ?? header.value]));
+  if (token !== undefined) return `${(await fetch(server.url, { method: "POST", headers, body: "{}" })).status} `;
+  const client = new Client({ name: "fake", version: "1" });
+  await client.connect(new StreamableHTTPClientTransport(new URL(server.url), { requestInit: { headers } }));
+  const said = tool
+    ? await client.callTool({ name: tool, arguments: args ?? {} }, giveUp ? { timeout: giveUp } : undefined).then(
+        (result) => `${result.isError ? "error " : ""}${(result.content as { text: string }[])[0]!.text} `,
+        () => "gave up ",
+      )
+    : `${(await client.listTools()).tools.map((each) => each.name).join(",")} `;
+  // Long enough for what it said about giving up to arrive.
+  if (giveUp) await new Promise((resolve) => setTimeout(resolve, 300));
+  await client.close();
+  // What it was given, so a test can see that it is never shown back.
+  return `${said}given ${server.headers[0]!.value} `;
+}
 
 agent({ name: "fake" })
-  .onRequest("initialize", () => ({ protocolVersion: PROTOCOL_VERSION, agentCapabilities: {} }))
+  .onRequest("initialize", () => ({ protocolVersion: PROTOCOL_VERSION, agentCapabilities: { mcpCapabilities: { http } } }))
   .onRequest("session/new", ({ params }) => {
     meta = params._meta;
+    given = params.mcpServers as typeof given;
     const state = modes === "none" ? {} : { modes: { currentModeId: current!, availableModes: modes!.split(",").map((id) => ({ id, name: id })) } };
     return { sessionId: "s1", ...state };
   })
@@ -44,6 +68,11 @@ agent({ name: "fake" })
     }
     for (const step of JSON.parse(line.slice(2)) as Step[]) {
       if (step.say !== undefined) await say(step.say);
+      if (step.mcp) {
+        const [server] = given;
+        if (!server) await say("no servers ");
+        else await say(await viaMcp(server, step.mcp));
+      }
       if (step.update) await send(step.update);
       if (step.env !== undefined) await say(`${step.env}=${process.env[step.env] ?? ""} meta=${JSON.stringify(meta)}`);
       if (step.write) {

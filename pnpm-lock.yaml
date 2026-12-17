@@ -310,6 +310,9 @@ importers:
       '@modelcontextprotocol/client':
         specifier: 2.5.0
         version: 2.5.0
+      '@modelcontextprotocol/server':
+        specifier: 2.5.0
+        version: 2.5.0
       '@tandem/core':
         specifier: workspace:*
         version: link:../core
@@ -322,10 +325,6 @@ importers:
       smol-toml:
         specifier: 1.9.1
         version: 1.9.1
-    devDependencies:
-      '@modelcontextprotocol/server':
-        specifier: 2.5.0
-        version: 2.5.0
 
   packages/core: {}
 

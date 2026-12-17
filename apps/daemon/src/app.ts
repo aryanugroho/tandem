@@ -138,14 +138,15 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
     running.set(sessionId, controller);
     const emit = (threadId: string | null, event: AgentEvent) =>
       write(`${JSON.stringify(store.addEvent(sessionId, threadId, event))}\n`);
-    const approve = (id: string) =>
+    const approve = (id: string, signal?: AbortSignal) =>
       new Promise<Answer>((resolve) => {
         const answer = (given: Answer) => {
           approvals.delete(id);
           resolve(given);
         };
         approvals.set(id, { sessionId, answer });
-        controller.signal.addEventListener("abort", () => answer("deny"), { once: true });
+        const gone = signal ? AbortSignal.any([controller.signal, signal]) : controller.signal;
+        gone.addEventListener("abort", () => answer("deny"), { once: true });
       });
     let servers: Awaited<ReturnType<McpService["open"]>>;
     try {
