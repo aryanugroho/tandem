@@ -126,8 +126,9 @@ export async function connectMcp(
     if (command) {
       const [name, ...args] = command;
       const own = path.join(host.home, server.id);
-      // `./server.js` in a project's config is relative to the project.
-      const program = findProgram(name!.includes("/") ? path.resolve(folders[0] ?? own, name!) : name!, env);
+      // `./server.js` in a project's config is relative to the project. A global server never runs a project's file.
+      const relative = server.scope !== "global" && name!.includes("/");
+      const program = findProgram(relative ? path.resolve(folders[0] ?? own, name!) : name!, env);
       if (!program) throw new McpError(`${name} is not installed`);
       mkdirSync(own, { recursive: true, mode: 0o700 });
       temporary = mkdtempSync(path.join(tmpdir(), "tandem-mcp-"));

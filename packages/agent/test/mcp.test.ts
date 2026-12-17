@@ -182,7 +182,9 @@ describe("the servers of one turn", () => {
     const options = { host, folders: [folder], signal: signal() };
     const address = { ...local(), command: null, env: {}, url: "http://example.invalid/mcp?k=${TOKEN}" };
     await expect(connectMcp(address, options)).rejects.toThrow("use https");
-    await expect(connectMcp({ ...local(), command: ["./nope"] }, options)).rejects.toThrow("./nope is not installed");
+    for (const scope of ["global", "repo"] as const) {
+      await expect(connectMcp({ ...local(), scope, command: ["./nope"] }, options)).rejects.toThrow("./nope is not installed");
+    }
   });
 
   it("asks for every tool where the project says so", async () => {
