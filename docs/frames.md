@@ -35,7 +35,7 @@ Milestones here are a plan, not the PRD's contract.
 | UiEjLh | Settings, Providers | M5 | partial | No usage bars (quota), ElevenLabs (media) or "Add provider". "Add ACP agent" (kWvqLL) is built: variables are named, not given values in the form, and Test reports only the asking mode. Ollama's "Models" is in the chooser |
 | RItons | Compare on request | M5 | partial | No Tests row (Tandem runs none, and a thread's own claim is not one) or Recommended badge. Cost only where a price is known. "Use this" shows the branch to merge; it merges nothing and is not remembered |
 | WF59LK | Settings, Providers, API key states | M5 | partial | No last-worked time, rejected-at time or "Open billing" |
-| B3fUFh | Home | M6 | todo |  |
+| B3fUFh | Home | M6 | partial | Greeting with what happened since the window was left, Needs you (only a short plain command can be allowed from here), Recent chats, Timeline and Running now, with the all-caught-up state. Missing: companion (M8), Tandem Bot block and Jobs today (M9), media in Recent (M11), profile row in the sidebar (M8) |
 | eKpP69 | Global search | M6 | partial | ⌘K search over chats, threads, files and memory with filters, keyboard and "Start threads on". A file result is shown in Finder, not opened. Missing: artifacts (M7), "Switch model" ⌘M, agent mark on thread rows |
 | 36iAmp | Sidebar minimized | M6 | todo |  |
 | RwSKJo | Small window, Chat | M6 | todo |  |

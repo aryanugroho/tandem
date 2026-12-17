@@ -1,6 +1,7 @@
 import type { Project, SessionSummary } from "@tandem/store";
 import { Folder, MessageCircle, Plus, Search, Settings, SquarePen } from "@wonderblok/icons/react";
 import type { ReactNode } from "react";
+import { TandemMark } from "./parts.tsx";
 
 type Props = {
   projects: Project[];
@@ -8,6 +9,10 @@ type Props = {
   projectId: string | null;
   sessionId: string | null;
   onAddProject(): void;
+  atHome: boolean;
+  /** How many things wait for the user. */
+  needs: number;
+  onHome(): void;
   onSearch(): void;
   onNewChat(projectId: string | null): void;
   onOpen(session: SessionSummary): void;
@@ -32,7 +37,7 @@ function Row({ current, label, onClick, children }: { current: boolean; label?: 
   );
 }
 
-export function Sidebar({ projects, sessions, projectId, sessionId, onAddProject, onSearch, onNewChat, onOpen, onSettings, monitor }: Props) {
+export function Sidebar({ projects, sessions, projectId, sessionId, onAddProject, atHome, needs, onHome, onSearch, onNewChat, onOpen, onSettings, monitor }: Props) {
   const chats = (id: string | null) => sessions.filter((session) => session.projectId === id);
   const chatRow = (session: SessionSummary) => (
     <Row key={session.id} current={session.id === sessionId} onClick={() => onOpen(session)}>
@@ -44,6 +49,11 @@ export function Sidebar({ projects, sessions, projectId, sessionId, onAddProject
     <nav aria-label="Conversations" className="flex w-[240px] shrink-0 flex-col gap-space-1 overflow-y-auto border-r border-line bg-bg px-space-2 pb-space-2">
       {/* Room for the window buttons of the desktop shell. */}
       <div data-tauri-drag-region className="h-[48px] shrink-0" />
+      <Row current={atHome} label={needs ? `Home, ${needs} waiting` : "Home"} onClick={onHome}>
+        <TandemMark />
+        Home
+        {needs > 0 && <span className="ml-auto rounded-radius-full bg-warn-bg px-space-2 text-ui-meta text-warn" aria-hidden="true">{needs}</span>}
+      </Row>
       <Row current={false} label="Search" onClick={onSearch}>
         <Search size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
         Search
@@ -63,7 +73,7 @@ export function Sidebar({ projects, sessions, projectId, sessionId, onAddProject
       {projects.length === 0 && <p className="px-space-2 text-ui-meta text-ink-2">No projects yet</p>}
       {projects.map((project) => (
         <div key={project.id}>
-          <Row current={sessionId === null && project.id === projectId} onClick={() => onNewChat(project.id)}>
+          <Row current={!atHome && sessionId === null && project.id === projectId} onClick={() => onNewChat(project.id)}>
             <Folder size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
             <span className="truncate">{project.name}</span>
           </Row>

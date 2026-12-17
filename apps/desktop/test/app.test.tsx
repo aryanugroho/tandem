@@ -1,5 +1,5 @@
 import { type AgentSettings, defaultGuard, defaultPermissions, heldBack, type PermissionSettings, type Quota, type QuotaReading, type ProviderCheck, type ProviderInfo, type Spend } from "@tandem/core";
-import type { AgentEvent, CheckpointFile, SearchResults } from "@tandem/core";
+import type { AgentEvent, CheckpointFile, Home, SearchResults } from "@tandem/core";
 import type { Memory, Rule, StoredEvent } from "@tandem/store";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -9,6 +9,7 @@ import { App, pollMilliseconds } from "../src/App.tsx";
 import type { ProjectDetails } from "../src/api.ts";
 import { connection } from "../src/connect.ts";
 import { BrandMark } from "../src/parts.tsx";
+import { greeting } from "../src/Home.tsx";
 import { ago, compactCount, duration, tilde } from "../src/view.ts";
 
 afterEach(() => {
@@ -81,6 +82,7 @@ function fakeClient(overrides: Partial<Client> = {}) {
     changeMcp: vi.fn(async (): Promise<McpList> => ({ servers: [], errors: [], coordinator: true, askAll: false, askReads: false })),
     search: vi.fn(async (_query: string, _projectId: string | null, _signal?: AbortSignal): Promise<SearchResults> => ({ chats: [], threads: [], files: [], memory: [] })),
     revealFile: vi.fn(async (_projectId: string, _path: string) => ({})),
+    home: vi.fn(async (): Promise<Home> => ({ name: "", needs: [], running: [], chats: [], threads: [] })),
     testMcp: vi.fn(async (): Promise<McpTest> => ({ status: "connected", tools: [], error: "" })),
     providers: vi.fn(async (): Promise<ProviderInfo[]> => []),
     checkProvider: vi.fn(async (_id: string): Promise<ProviderCheck> => ({ status: "ok", models: [] })),
@@ -1931,5 +1933,110 @@ describe("when something happened", () => {
   it("counts minutes and hours today, then names the day", () => {
     const now = new Date(2026, 11, 18, 15, 0).getTime();
     expect([20_000, 5 * 60_000, 3 * 3_600_000, 20 * 3_600_000, 9 * 86_400_000].map((past) => ago(now - past, now))).toEqual(["now", "5m", "3h", "yesterday", "9 Dec"]);
+  });
+});
+
+describe("home", () => {
+  const now = Date.now();
+  const full: Home = {
+    name: "Arya",
+    needs: [
+      { id: "a1", sessionId: "s1", projectId: "p1", threadId: "t1", title: "Trace git restore wants to run a command", reason: "Outside the repo · tandem", command: "git status", at: now },
+      { id: "plan", sessionId: "s1", projectId: "p1", threadId: null, title: "Restore wants to start 2 threads", reason: "The plan is waiting for you · tandem", command: "", at: now },
+    ],
+    running: [
+      { sessionId: "s1", projectId: "p1", threadId: "t1", title: "Trace git restore", step: "waiting on you", startedAt: now - 120_000, waiting: true },
+      { sessionId: "s2", projectId: null, threadId: null, title: "A plain chat", step: "thinking", startedAt: now, waiting: false },
+    ],
+    chats: [{ sessionId: "s2", projectId: null, title: "Explain the ACP spec", at: now }],
+    threads: [
+      { id: "t2", sessionId: "s1", projectId: "p1", title: "Non-git copy path", status: "completed", at: now - 60_000 },
+      { id: "t4", sessionId: "s1", projectId: "p1", title: "Dirty-tree tests", status: "completed", at: now - 70_000 },
+      { id: "t3", sessionId: "s2", projectId: null, title: "Loose end", status: "failed", at: now - 90_000 },
+    ],
+  };
+  const quotaNow = { agent: "Claude Code", kind: "five_hour", used: 0.61, resetsAt: Date.now() + 3_600_000, blocked: false, at: Date.now(), passed: false };
+  const atHome = async (data: Home = full, windows: (typeof quotaNow | Omit<typeof quotaNow, "resetsAt"> & { resetsAt: null })[] | null = [quotaNow]) => {
+    const me = userEvent.setup();
+    const fake = fakeClient();
+    fake.client.home.mockImplementation(async () => data);
+    const usual = await fake.client.quota();
+    fake.client.quota.mockImplementation(async () => (windows ? { ...usual, windows } : new Promise<never>(() => {})));
+    render(<App start="home" client={fake.client} pickFolder={noFolder} />);
+    await screen.findByRole("heading", { name: "Home", level: 1 });
+    return { me, fake };
+  };
+  const back = (me: ReturnType<typeof userEvent.setup>) => me.click(screen.getByRole("button", { name: /^Home/ }));
+
+  it("shows what waits, what runs and what happened, and opens each", async () => {
+    localStorage.setItem("tandem.leftAt", String(now - 3_600_000));
+    const { me, fake } = await atHome();
+    await screen.findByRole("heading", { name: /^Hi Arya, good (morning|afternoon|evening)$/ });
+    await screen.findByText(/^Since you left at .* · 2 threads finished · Claude Code window 61% used, resets /);
+    screen.getByRole("button", { name: "Home, 2 waiting" });
+    expect(screen.getByRole("region", { name: "Running now" }).textContent).toContain("waiting on you");
+
+    const needs = screen.getByRole("region", { name: "Needs you" });
+    expect(within(needs).getAllByRole("button", { name: "Allow once" })).toHaveLength(1);
+    await me.click(within(needs).getByRole("button", { name: "Allow once" }));
+    expect(fake.client.approve).toHaveBeenCalledWith("a1", true);
+    fake.client.approve.mockRejectedValueOnce(new Error("nothing is waiting for that approval"));
+    await me.click(within(needs).getByRole("button", { name: "Allow once" }));
+    await screen.findByText("nothing is waiting for that approval");
+
+    const timeline = () => within(screen.getByRole("region", { name: "Timeline" }));
+    await me.click(timeline().getByRole("button", { name: "tandem" }));
+    expect(timeline().queryByText("Loose end")).toBeNull();
+    await me.click(timeline().getByRole("button", { name: "All projects" }));
+    await me.click(timeline().getByRole("button", { name: /Loose end/ }));
+    await waitFor(() => expect(fake.client.events).toHaveBeenCalledWith("s2"));
+
+    for (const [region, name] of [["Needs you", "Review"], ["Recent", /Explain the ACP spec/], ["Running now", /A plain chat/]] as const) {
+      await back(me);
+      await me.click(within(screen.getByRole("region", { name: region })).getAllByRole("button", { name })[0]!);
+      expect(screen.queryByRole("heading", { name: "Home", level: 1 })).toBeNull();
+    }
+    await back(me);
+    await me.click(within(screen.getByRole("main")).getByRole("button", { name: /New chat/ }));
+    screen.getByRole("heading", { name: "New chat", level: 1 });
+    localStorage.clear();
+  });
+
+  it("shows the fullest window, without a time when it says none", async () => {
+    await atHome(full, [{ ...quotaNow, used: 0.2 }, { ...quotaNow, resetsAt: null }]);
+    await screen.findByText("Claude Code window 61% used");
+  });
+
+  it("says when all is caught up, and notes when the window is left", async () => {
+    localStorage.clear();
+    const one = { id: "t9", sessionId: "s1", projectId: null, title: "Only one", status: "completed", at: now + 3_600_000 };
+    const { me } = await atHome({ name: "", needs: [], running: [], chats: [], threads: [one] }, null);
+    await screen.findByRole("heading", { name: /^Good (morning|afternoon|evening)$/ });
+    screen.getByText("All caught up");
+    screen.getByText("Nothing is running.");
+    expect(screen.queryByText(/Since you left/)).toBeNull();
+
+    const visible = vi.spyOn(document, "visibilityState", "get");
+    visible.mockReturnValue("visible");
+    fireEvent(document, new Event("visibilitychange"));
+    expect(screen.queryByText(/Since you left/)).toBeNull();
+    visible.mockReturnValue("hidden");
+    fireEvent(document, new Event("visibilitychange"));
+    visible.mockReturnValue("visible");
+    fireEvent(document, new Event("visibilitychange"));
+    await screen.findByText(/^Since you left at .* · 1 thread finished$/);
+    fireEvent(window, new Event("pagehide"));
+    expect(localStorage.getItem("tandem.leftAt")).toBeTruthy();
+    visible.mockRestore();
+    localStorage.clear();
+
+    await me.click(within(screen.getByRole("main")).getByRole("button", { name: /New chat/ }));
+    screen.getByRole("heading", { name: "New chat", level: 1 });
+  });
+});
+
+describe("greeting", () => {
+  it("follows the time of day", () => {
+    expect([8, 13, 20].map(greeting)).toEqual(["morning", "afternoon", "evening"]);
   });
 });

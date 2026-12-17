@@ -1,0 +1,111 @@
+import { execFileSync } from "node:child_process";
+import type { AgentEvent, Home, ToolCall } from "@tandem/core";
+import type { Store } from "@tandem/store";
+import { redact } from "@tandem/tools";
+
+type Run = { title: string; step: string; at: number };
+type Asked = { sessionId: string; threadId: string | null; event: Extract<AgentEvent, { type: "approval" | "plan" }>; at: number };
+
+/** The first name of this Mac's account, for the greeting. */
+export function firstName(command = "/usr/bin/id"): string {
+  try {
+    return execFileSync(command, ["-F"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim().split(/\s+/)[0]!;
+  } catch {
+    return "";
+  }
+}
+
+function stepOf(call: ToolCall): string {
+  const input = (call.input ?? {}) as Record<string, unknown>;
+  const target = [input["path"] ?? input["argv"] ?? input["query"] ?? ""].flat().join(" ");
+  return redact(`${call.name.replaceAll("_", " ")} ${target}`).trim().slice(0, 80);
+}
+
+// Allowing from Home shows one line, so it must be the whole command, with nothing that can hide part of it.
+function commandOf(argv: string[] | undefined): string {
+  if (!argv?.every((part) => /^[ -~]*$/.test(part))) return "";
+  const line = argv.map((part) => (/^[\w@%+=:,./-]+$/.test(part) ? part : JSON.stringify(part))).join(" ");
+  return line.length <= 160 && redact(line) === line ? line : "";
+}
+
+/** The file as the user knows it: from its project's folder, or else its end, which names it. */
+function shortPath(file: string, folders: string[]): string {
+  const folder = folders.find((each) => file.startsWith(`${each}/`));
+  const shown = redact(folder ? file.slice(folder.length + 1) : file);
+  return shown.length > 80 ? `…${shown.slice(-80)}` : shown;
+}
+
+function titleOf(event: Asked["event"], folders: string[]): string {
+  if (event.type === "plan") return `wants to start ${event.tasks.length} ${event.tasks.length === 1 ? "thread" : "threads"}`;
+  if (event.argv) return "wants to run a command";
+  if (event.tool === "remember") return "wants to remember something";
+  const [, server, name] = /^mcp__(.+?)__(.+)$/.exec(event.tool) ?? [];
+  if (server) return redact(`wants to call ${server} · ${name!.replaceAll("_", " ")}`);
+  const file = shortPath(event.path, folders);
+  if (event.tool === "write_file" || event.tool === "edit_file") return `wants to write ${file}`;
+  return redact(`wants to use ${event.tool.replaceAll("_", " ")} on ${file}`);
+}
+
+/** What is going on right now. Held in memory only: a restart ends the runs anyway. */
+export function createActivity() {
+  const sessions = new Map<string, Map<string | null, Run>>();
+  const asked = new Map<string, Asked>();
+
+  return {
+    begin(sessionId: string) {
+      sessions.set(sessionId, new Map([[null, { title: "", step: "thinking", at: Date.now() }]]));
+    },
+    end(sessionId: string) {
+      sessions.delete(sessionId);
+      for (const [id, waiting] of asked) if (waiting.sessionId === sessionId) asked.delete(id);
+    },
+    note(sessionId: string, threadId: string | null, event: AgentEvent) {
+      const runs = sessions.get(sessionId)!;
+      const run = runs.get(threadId);
+      if (event.type === "thread-start") runs.set(threadId, { title: event.title, step: "starting", at: Date.now() });
+      else if (event.type === "thread-end") runs.delete(threadId);
+      else if (event.type === "tool-start" && run) run.step = stepOf(event.call);
+      else if (event.type === "approval") asked.set(event.approvalId, { sessionId, threadId, event, at: Date.now() });
+      else if (event.type === "plan") asked.set(event.planId, { sessionId, threadId, event, at: Date.now() });
+      else if (event.type === "approval-answer") asked.delete(event.approvalId);
+      else if (event.type === "plan-answer") asked.delete(event.planId);
+    },
+    home(store: Store): Home {
+      const listed = store.sessions();
+      const chat = (id: string) => listed.find((session) => session.id === id)?.title ?? "New chat";
+      const projectOf = (id: string) => store.session(id)?.projectId ?? null;
+      const projects = store.projects();
+      const found = store.find("", undefined, 30);
+      return {
+        name: "",
+        needs: [...asked].map(([id, { sessionId, threadId, event, at }]) => {
+          const projectId = projectOf(sessionId);
+          const who = (threadId && sessions.get(sessionId)?.get(threadId)?.title) || "Coordinator";
+          const project = projects.find((each) => each.id === projectId);
+          const why = event.type === "approval" ? redact(event.reason) : "The plan is waiting for you";
+          return {
+            id,
+            sessionId,
+            projectId,
+            threadId,
+            title: `${who} ${titleOf(event, project?.folders.map((folder) => folder.path) ?? [])}`,
+            reason: [why, project?.name].filter(Boolean).join(" · "),
+            command: event.type === "approval" ? commandOf(event.argv) : "",
+            at,
+          };
+        }),
+        running: [...sessions].flatMap(([sessionId, runs]) => {
+          // While threads run, the coordinator only waits for them.
+          const rows = [...runs].filter(([threadId]) => threadId !== null || runs.size === 1);
+          return rows.map(([threadId, run]) => {
+            const waiting = [...asked.values()].some((each) => each.sessionId === sessionId && each.threadId === threadId);
+            const step = waiting ? "waiting on you" : run.step;
+            return { sessionId, projectId: projectOf(sessionId), threadId, title: threadId ? run.title : chat(sessionId), step, startedAt: run.at, waiting };
+          });
+        }),
+        chats: found.chats.slice(0, 4),
+        threads: found.threads.filter((thread) => thread.status !== "running"),
+      };
+    },
+  };
+}

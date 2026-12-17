@@ -168,3 +168,25 @@ export type SearchResults = {
   files: { projectId: string; root: string; path: string; line: number; text: string }[];
   memory: { projectId: string; text: string; at: number }[];
 };
+
+/** What Home shows. */
+export type Home = {
+  /** The first name on this Mac's account, or nothing. */
+  name: string;
+  needs: {
+    /** The approval or plan that is waiting. */
+    id: string;
+    sessionId: string;
+    projectId: string | null;
+    threadId: string | null;
+    title: string;
+    reason: string;
+    /** A command in full, only when it is short and plain enough to be allowed from here. */
+    command: string;
+    at: number;
+  }[];
+  running: { sessionId: string; projectId: string | null; threadId: string | null; title: string; step: string; startedAt: number; waiting: boolean }[];
+  chats: SearchResults["chats"];
+  /** Finished threads, newest first. */
+  threads: SearchResults["threads"];
+};

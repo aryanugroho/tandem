@@ -1,21 +1,30 @@
 import type { Project, SessionSummary, StoredEvent } from "@tandem/store";
-import type { Quota } from "@tandem/core";
+import type { Home, Quota, QuotaReading } from "@tandem/core";
 import { ArrowDown, ChevronDown, LoaderCircle, PanelRight } from "@wonderblok/icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Client, RuntimeChoice } from "./api.ts";
 import { ChangesPanel } from "./Changes.tsx";
 import { Transcript } from "./Chat.tsx";
 import { Composer } from "./Composer.tsx";
+import { HomeScreen } from "./Home.tsx";
 import { Palette } from "./Palette.tsx";
 import { type SettingsPage, SettingsNav, SettingsScreen } from "./Settings.tsx";
 import { QuotaMonitor } from "./QuotaMonitor.tsx";
 import { Sidebar } from "./Sidebar.tsx";
 import { ThreadsPanel } from "./Threads.tsx";
 import { compactCount, deriveView, tilde, spent } from "./view.ts";
-import { filled, openWindows, resetText, usedText } from "./windows.ts";
+import { filled, open, openWindows, resetText, usedText } from "./windows.ts";
 
 /** How often a conversation that works without this window's stream is read again. */
 export const pollMilliseconds = 1000;
+
+const leftKey = "tandem.leftAt";
+
+/** The fullest plan window that is still running, for Home's summary line. */
+function windowLine(windows: QuotaReading[]): string {
+  const [top] = windows.filter(open).sort((a, b) => filled(b) - filled(a));
+  return top ? [`${top.agent} window ${usedText(top)}`, resetText(top.resetsAt)].filter(Boolean).join(", ") : "";
+}
 
 const merge = (known: StoredEvent[], more: StoredEvent[]) => {
   const last = known.at(-1)?.seq ?? 0;
@@ -26,7 +35,7 @@ const merge = (known: StoredEvent[], more: StoredEvent[]) => {
 /** The shell's folder picker; null when the user closes it. */
 export type PickFolder = () => Promise<string | null>;
 
-export function App({ client, pickFolder }: { client: Client; pickFolder: PickFolder }) {
+export function App({ client, pickFolder, start }: { client: Client; pickFolder: PickFolder; start?: "home" }) {
   const [model, setModel] = useState("");
   // A model picked in the composer for the next message. Empty follows the coordinator's.
   const [picked, setPicked] = useState("");
@@ -44,6 +53,10 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
   const [reviewing, setReviewing] = useState<number | null>(null);
   const [settings, setSettings] = useState<SettingsPage | null>(null);
   const [searching, setSearching] = useState(false);
+  const [atHome, setAtHome] = useState(start === "home");
+  const [home, setHome] = useState<Home>();
+  // When this window was last left: Home says what happened since.
+  const [leftAt, setLeftAt] = useState(() => Number(localStorage.getItem(leftKey)) || null);
   // Answers that arrive for a conversation the user has left are dropped.
   const shown = useRef<string | null>(null);
 
@@ -60,6 +73,7 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
   const show = useCallback((id: string | null) => {
     shown.current = id;
     setSettings(null);
+    setAtHome(false);
     setSessionId(id);
     setEvents([]);
     atEnd.current = true;
@@ -170,6 +184,36 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
 
   const reread = useCallback(() => void catchUp(shown.current!).catch(fail), [catchUp, fail]);
 
+  const readHome = useCallback(() => void client.home().then(setHome, fail), [client, fail]);
+  useEffect(() => {
+    readHome();
+    const timer = setInterval(readHome, pollMilliseconds * 3);
+    return () => clearInterval(timer);
+  }, [readHome, atHome]);
+  useEffect(() => {
+    const changed = () => {
+      if (document.visibilityState === "hidden") localStorage.setItem(leftKey, String(Date.now()));
+      else setLeftAt(Number(localStorage.getItem(leftKey)) || null);
+    };
+    const gone = () => localStorage.setItem(leftKey, String(Date.now()));
+    document.addEventListener("visibilitychange", changed);
+    window.addEventListener("pagehide", gone);
+    return () => {
+      document.removeEventListener("visibilitychange", changed);
+      window.removeEventListener("pagehide", gone);
+    };
+  }, []);
+
+  const openHome = () => {
+    show(null);
+    setAtHome(true);
+  };
+  const openThread = (id: string, project: string | null, thread: string | null) => {
+    openChat(id, project);
+    if (!thread) return;
+    setPanel(true);
+    setThreadId(thread);
+  };
   const openChat = (id: string, project: string | null) => {
     setProjectId(project);
     show(id);
@@ -261,6 +305,9 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
           sessionId={sessionId}
           onAddProject={() => void addProject().catch(fail)}
           onSearch={() => setSearching(true)}
+          atHome={atHome && !settings}
+          needs={home?.needs.length ?? 0}
+          onHome={openHome}
           onNewChat={newChat}
           onOpen={(session) => openChat(session.id, session.projectId)}
         />
@@ -268,7 +315,9 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
       <main className="flex min-w-0 flex-1 flex-col">
         <header data-tauri-drag-region className="flex h-[48px] shrink-0 items-center gap-space-1 pr-space-3 pl-space-4">
           <h1 className="text-ui-strong">
-            {!settings && sessionId && project ? (
+            {atHome && !settings ? (
+              "Home"
+            ) : !settings && sessionId && project ? (
               <button type="button" aria-haspopup="dialog" onClick={() => setSearching(true)} className="flex h-[26px] items-center gap-space-1">
                 {project.name}
                 <ChevronDown size={14} className="text-ink-2" aria-hidden="true" />
@@ -289,7 +338,22 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
             </button>
           )}
         </header>
-        {settings ? (
+        {atHome && !settings ? (
+          <>
+            {alert && <div className="px-space-6">{alert}</div>}
+            {home && (
+              <HomeScreen
+                home={home}
+                projects={projects}
+                leftAt={leftAt}
+                quota={windowLine(quota?.windows ?? [])}
+                onNewChat={() => newChat(null)}
+                onOpen={openThread}
+                onAllow={(id) => void client.approve(id, true).then(readHome, fail)}
+              />
+            )}
+          </>
+        ) : settings ? (
           <>
             {alert && <div className="px-space-6">{alert}</div>}
             <SettingsScreen
@@ -420,11 +484,7 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
           sessionId={sessionId}
           onClose={() => setSearching(false)}
           onChat={openChat}
-          onThread={(id, project, thread) => {
-            openChat(id, project);
-            setPanel(true);
-            setThreadId(thread);
-          }}
+          onThread={openThread}
           onMemory={(id) => setSettings({ projectId: id, tab: "memory" })}
           onProject={newChat}
           onAddProject={() => void addProject().catch(fail)}
