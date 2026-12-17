@@ -71,6 +71,8 @@ function fakeClient(overrides: Partial<Client> = {}) {
     mcp: vi.fn(async (): Promise<McpList> => ({ servers: [], errors: [], coordinator: true, askAll: false, askReads: false })),
     changeMcp: vi.fn(async (): Promise<McpList> => ({ servers: [], errors: [], coordinator: true, askAll: false, askReads: false })),
     testMcp: vi.fn(async (): Promise<McpTest> => ({ status: "connected", tools: [], error: "" })),
+    agents: vi.fn(async () => ({ showPlan: true, threads: 3 })),
+    saveAgents: vi.fn(async (change: { showPlan?: boolean; threads?: number }) => ({ showPlan: true, threads: 3, ...change })),
     runtimes: vi.fn(async () => [
       { id: "codex", name: "Codex CLI", installed: true, install: "npm install -g codex-acp", signIn: "CODEX_HOME='/p' codex login" },
       { id: "gemini", name: "Gemini CLI", installed: false, install: "npm install -g gemini", signIn: "gemini" },
@@ -895,6 +897,23 @@ describe("project settings", () => {
   });
 });
 
+
+describe("coordinator settings", () => {
+  it("shows the model and saves what is switched", async () => {
+    const me = userEvent.setup();
+    const fake = fakeClient();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.click(await screen.findByRole("button", { name: "Settings" }));
+    await me.click(screen.getByRole("button", { name: "Agents" }));
+    const plan = await screen.findByRole("switch", { name: "Show a plan before starting threads" });
+    expect(await screen.findByText("claude-test")).toBeTruthy();
+    await me.click(plan);
+    expect(fake.client.saveAgents).toHaveBeenLastCalledWith({ showPlan: false });
+    await waitFor(() => expect(plan.getAttribute("aria-checked")).toBe("false"));
+    await me.selectOptions(screen.getByRole("combobox", { name: "Threads at once" }), "1");
+    expect(fake.client.saveAgents).toHaveBeenLastCalledWith({ threads: 1 });
+  });
+});
 
 describe("MCP servers", () => {
   const server = (name: string, over: Partial<McpItem> = {}): McpItem => ({

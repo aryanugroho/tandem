@@ -53,6 +53,10 @@ describe("the desktop client against a real daemon", () => {
     expect((await client.changeMcp("settings", { coordinator: false })).coordinator).toBe(false);
     await expect(client.testMcp({})).rejects.toThrow("give the server a name");
   });
+  it("reads and changes the coordinator settings", async () => {
+    expect((await client.agents()).showPlan).toBe(true);
+    expect((await client.saveAgents({ threads: 2 })).threads).toBe(2);
+  });
   it("passes the daemon's own message on when it refuses", async () => {
     await expect(client.session("nope")).rejects.toThrow("unknown session");
     await expect(client.approve("nope", true)).rejects.toThrow("nothing is waiting");

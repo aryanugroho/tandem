@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ModelEvent, ModelProvider } from "@tandem/core";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { loadAgentSettings } from "../src/agents.ts";
 import { createApiServer } from "../src/server.ts";
 import { defaultPaths, start } from "../src/start.ts";
 import { listen } from "../../../packages/agent/test/fake-mcp.ts";
@@ -423,6 +424,24 @@ describe("project memory", () => {
     expect((await call(route)).body).toEqual([]);
     expect((await call("/projects/none/memory")).status).toBe(404);
     expect((await call("/projects", { body: { name: "Remembering", folders: [] } })).status).toBe(400);
+  });
+});
+
+describe("coordinator settings", () => {
+  it("refuses a file edited to something it does not allow", () => {
+    const file = path.join(root, "bad-agents.json");
+    writeFileSync(file, '{"threads":0}');
+    expect(() => loadAgentSettings(file)).toThrow("not allowed");
+  });
+
+  it("saves what it knows and refuses the rest", async () => {
+    expect((await call("/agents")).body).toEqual({ showPlan: true, threads: 3 });
+    expect((await call("/agents", { body: { showPlan: false, extra: 1 } })).body).toEqual({ showPlan: false, threads: 3 });
+    for (const body of [{ threads: 0 }, { threads: 6 }, { threads: 1.5 }, { threads: "2" }, { showPlan: "yes" }]) {
+      expect((await call("/agents", { body })).status).toBe(400);
+    }
+    expect((await call("/agents", { body: { showPlan: true, threads: 5 } })).body).toEqual({ showPlan: true, threads: 5 });
+    expect((await call("/agents")).body).toEqual({ showPlan: true, threads: 5 });
   });
 });
 

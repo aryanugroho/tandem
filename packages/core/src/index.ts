@@ -90,3 +90,13 @@ export type ProjectSettings = {
   context: { path: string; mode: "always" | "relevant" }[];
 };
 
+
+/** The app's coordinator settings. */
+export type AgentSettings = {
+  /** Off: threads start without waiting for a yes to the plan. */
+  showPlan: boolean;
+  /** How many threads that only read run together. */
+  threads: number;
+};
+export const defaultAgentSettings: AgentSettings = { showPlan: true, threads: 3 };
+export const maxThreadsAtOnce = 5;

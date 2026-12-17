@@ -2,7 +2,7 @@ import type { Project } from "@tandem/store";
 import { CircleCheck, Plug, Plus, RefreshCw, Settings, Trash, X } from "@wonderblok/icons/react";
 import { type FormEvent, type ReactNode, useCallback, useEffect, useState } from "react";
 import type { Client, McpItem, McpList, McpTest } from "./api.ts";
-import { BrandMark } from "./parts.tsx";
+import { BrandMark, Toggle } from "./parts.tsx";
 
 const select = "h-[26px] rounded-radius-md border border-line bg-surface px-space-2";
 const plain = "flex h-[26px] items-center gap-space-1 rounded-radius-md px-space-2";
@@ -18,22 +18,6 @@ const statuses = {
   off: ["Off", "border border-line text-ink-2"],
   unknown: ["Checking…", "text-ink-2"],
 } as const;
-
-function Toggle({ label, on, disabled, onChange }: { label: string; on: boolean; disabled?: boolean; onChange(on: boolean): void }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={on}
-      aria-label={label}
-      disabled={disabled}
-      onClick={() => onChange(!on)}
-      className={`flex h-[18px] w-[30px] shrink-0 items-center rounded-radius-full px-[2px] disabled:opacity-40 ${on ? "justify-end bg-accent" : "justify-start bg-line"}`}
-    >
-      <span className="size-[14px] rounded-radius-full bg-surface" />
-    </button>
-  );
-}
 
 function Group({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
   return (

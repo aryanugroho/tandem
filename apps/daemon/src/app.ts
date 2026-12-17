@@ -18,6 +18,7 @@ import {
   undoChanges,
   whyNoRule,
 } from "@tandem/tools";
+import { loadAgentSettings, saveAgentSettings } from "./agents.ts";
 import type { McpService } from "./mcp.ts";
 import { isEditor, openWith } from "./open.ts";
 import { type Handler, HttpError, sendJson } from "./server.ts";
@@ -36,6 +37,8 @@ export type AppOptions = {
   /** Where each outside agent keeps the profile Tandem gives it. */
   agentHomes: string;
   mcp: McpService;
+  /** Where the coordinator settings are kept. */
+  agentsFile: string;
 };
 
 const maxBodyBytes = 1024 * 1024;
@@ -86,7 +89,7 @@ function projectFolder(value: unknown, own: string[]): Folder {
   return { path: real, access: input["access"] === "ro" ? "ro" : "rw", trusted: input["trusted"] === true };
 }
 
-export function createApp({ store, storageRoot, denied, provider, model, open = openWith, runtimes = installable, agentHomes, mcp }: AppOptions): Handler {
+export function createApp({ store, storageRoot, denied, provider, model, open = openWith, runtimes = installable, agentHomes, mcp, agentsFile }: AppOptions): Handler {
   const running = new Map<string, AbortController>();
   // Keyed by plan or approval id. A client that reconnects finds what is still waiting on its session.
   const approvals = new Map<string, { sessionId: string; answer: (answer: Answer) => void }>();
@@ -138,6 +141,7 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
         text: message,
         ...(runtime ? { runtime } : {}),
         ...(servers ? { mcp: servers } : {}),
+        agents: loadAgentSettings(agentsFile),
         provider: provider(),
         signal: controller.signal,
         approve,
@@ -214,6 +218,13 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
         return sendJson(response, 200, { ok: true });
       case "GET model":
         return sendJson(response, 200, { model: model() });
+      case "GET agents":
+        return sendJson(response, 200, loadAgentSettings(agentsFile));
+      case "POST agents": {
+        const saved = saveAgentSettings(agentsFile, await readBody(request));
+        if (!saved) throw new HttpError(400, "unknown coordinator setting");
+        return sendJson(response, 200, saved);
+      }
       case "GET projects":
         return sendJson(response, 200, store.projects());
       case "POST projects": {
