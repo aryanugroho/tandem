@@ -867,7 +867,7 @@ describe("saved rules", () => {
   it("offers always for a server where the daemon can keep the rule, and lists those kept", async () => {
     const me = userEvent.setup();
     const fake = fakeClient();
-    let kept: McpRule[] = [{ projectId: "p1", project: "tandem", key: "s1:abc", name: "linear", origin: "the coordinator", at: 1_700_000_000_000 }];
+    let kept: McpRule[] = [{ projectId: "p1", project: "tandem", key: "s1:abc", name: "linear", line: "npx linear-mcp", origin: "the coordinator", at: 1_700_000_000_000 }];
     fake.client.mcpRules.mockImplementation(async () => kept);
     render(<App client={fake.client} pickFolder={noFolder} />);
     await me.type(message(), "file it{Enter}");
@@ -885,6 +885,7 @@ describe("saved rules", () => {
     await me.click(screen.getByRole("button", { name: "Permissions and quota" }));
     await me.click(await screen.findByRole("button", { name: /saved rules/ }));
     expect(await screen.findByText(/saved from the coordinator/)).toBeTruthy();
+    expect(screen.getByText("npx linear-mcp")).toBeTruthy();
     await me.click(screen.getByRole("button", { name: "tandem", pressed: false }));
     expect(screen.getByText(/saved from the coordinator/)).toBeTruthy();
     kept = [];

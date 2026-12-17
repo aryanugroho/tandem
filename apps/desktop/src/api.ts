@@ -6,7 +6,7 @@ export type ProjectDetails = Project & { settings: ProjectSettings; instructions
 export type AgentForm = { name: string; command: string; env: string[] };
 export type RuntimeChoice = { id: string; name: string; installed: boolean; install: string; signIn: string; added?: { line: string; missing: string[] } };
 
-export type McpRule = { projectId: string; project: string; key: string; name: string; origin: string; at: number };
+export type McpRule = { projectId: string; project: string; key: string; name: string; line: string; origin: string; at: number };
 
 export type McpItem = {
   id: string;

@@ -99,8 +99,9 @@ export function Rules({ client, projects, onError, onBack }: Props) {
         <ul className="rounded-radius-ml border border-line">
           {allowed.map((rule) => (
               <li key={`${rule.projectId} ${rule.key}`} className="flex items-center gap-space-2 p-space-2 [&+&]:border-t [&+&]:border-line">
-                <span className="flex flex-col">
+                <span className="flex min-w-0 flex-col">
                   <code className="font-mono text-ui-code">{rule.name}</code>
+                  <code className="selectable font-mono text-ui-meta break-all text-ink-2">{rule.line}</code>
                   <span className="text-ui-meta text-ink-2">
                     {rule.project} · saved from {rule.origin} · {day(rule.at)}
                   </span>

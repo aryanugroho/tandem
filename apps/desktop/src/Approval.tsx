@@ -69,19 +69,24 @@ export function Approval({ item, who, running, onAnswer, project, onSaveRule }: 
         <CornerDownRight size={12} aria-hidden="true" />
         Your safety rules ask first: {item.reason}.
       </p>
+      {item.remember && (
+        <p className="text-ui-meta text-ink-2">
+          "Always" stops asking for every tool of this server in {project}, writes too, until you revoke it in saved rules.
+        </p>
+      )}
       <div className="flex items-center gap-space-2">
         <button type="button" onClick={() => onAnswer(item.approvalId, "once")} className="h-[26px] rounded-radius-md bg-accent px-space-3 text-ui-strong text-surface">
           Allow once
         </button>
-        {item.remember && (
-          <button type="button" onClick={() => onAnswer(item.approvalId, "always")} className="h-[26px] rounded-radius-md border border-line bg-surface px-space-3">
-            Always for {item.path.split(" · ")[0]}
-          </button>
-        )}
         {/* Every memory is asked about on its own. */}
         {!memory && (
           <button type="button" onClick={() => onAnswer(item.approvalId, "turn")} className="h-[26px] rounded-radius-md border border-line bg-surface px-space-3">
             Allow for this plan
+          </button>
+        )}
+        {item.remember && (
+          <button type="button" onClick={() => onAnswer(item.approvalId, "always")} className="h-[26px] rounded-radius-md border border-line bg-surface px-space-3">
+            Always for {item.path.split(" · ")[0]}
           </button>
         )}
         <button type="button" onClick={() => onAnswer(item.approvalId, "deny")} className="h-[26px] rounded-radius-md border border-line bg-surface px-space-3 text-danger">

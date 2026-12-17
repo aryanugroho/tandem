@@ -107,6 +107,10 @@ export function createMcpService({ file, host, store, storageRoot }: { file: str
   const foldersOf = (projectId: string | null) => projectOf(projectId)?.folders ?? [storageRoot];
   const tools = (list: { name: string; writes: boolean }[]) => list.map(({ name, writes }) => ({ name, writes }));
 
+  /** The command or address as it may be shown. */
+  const lineOf = (server: McpServer, secrets: string[] = resolveServer(server, host.secret).secrets) =>
+    redact(server.command ? showCommand(server.command) : shownUrl(server.url!), secrets);
+
   function item(server: McpServer, settings: McpSettings, projectId: string | null): McpItem {
     const on = isServerOn(server, settings, projectId);
     const { missing, secrets } = resolveServer(server, (name) => host.secret(name) ?? (server.scope === "repo" ? undefined : host.env[name]));
@@ -117,7 +121,7 @@ export function createMcpService({ file, host, store, storageRoot }: { file: str
       name: server.name,
       from: server.from,
       scope: server.scope,
-      line: redact(server.command ? showCommand(server.command) : shownUrl(server.url!), secrets),
+      line: lineOf(server, secrets),
       on,
       offEverywhere: server.scope !== "repo" && settings.off.includes(server.id),
       offIn: Object.entries(settings.projectOff).flatMap(([id, off]) => (off.includes(server.id) ? [id] : [])),
@@ -179,7 +183,9 @@ export function createMcpService({ file, host, store, storageRoot }: { file: str
       }),
 
     forget(projectId: string, key: string): boolean {
-      const known = Object.hasOwn(load().always[projectId] ?? {}, key);
+      const { always } = load();
+      // Own properties only: an id such as "__proto__" would reach every object.
+      const known = Object.hasOwn(always, projectId) && Object.hasOwn(always[projectId]!, key);
       if (known) change((settings) => delete settings.always[projectId]![key]);
       return known;
     },
@@ -258,7 +264,8 @@ export function createMcpService({ file, host, store, storageRoot }: { file: str
               has: (key: string) => Object.hasOwn(load().always[projectId] ?? {}, key),
               add: (key: string, name: string, origin: string) =>
                 change((settings) => {
-                  settings.always[projectId] = { ...settings.always[projectId], [key]: { name, origin, at: Date.now() } };
+                  const line = lineOf(servers.find((server) => serverKey(server) === key)!);
+                  settings.always[projectId] = { ...settings.always[projectId], [key]: { name, line, origin, at: Date.now() } };
                 }),
             };
       const session = await openMcp(servers, { host, folders: foldersOf(projectId), signal, askReads, cache, ...(rules ? { rules } : {}) });

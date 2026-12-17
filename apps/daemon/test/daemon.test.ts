@@ -910,16 +910,16 @@ describe("MCP servers", () => {
     expect((await call("/mcp-rules")).body).toEqual([]);
     expect(await run(projectId, "always")).toBe(true);
     const [rule] = (await call("/mcp-rules")).body;
-    expect(rule).toMatchObject({ projectId, project: "mcp", name: "Fake", origin: "the coordinator" });
+    expect(rule).toMatchObject({ projectId, project: "mcp", name: "Fake", origin: "the coordinator", line: expect.stringContaining("fake-mcp.ts stdio") });
     expect(await run(projectId, "once")).toBe("not asked");
     expect((await call("/mcp-rules", { body: { projectId, key: rule.key } })).status).toBe(200);
-    for (const [project, key] of [[projectId, rule.key], [projectId, "toString"], ["nope", rule.key]]) {
+    for (const [project, key] of [[projectId, rule.key], [projectId, "toString"], ["nope", rule.key], ["__proto__", "toString"]]) {
       expect((await call("/mcp-rules", { body: { projectId: project, key } })).status).toBe(404);
     }
     // A rule of a project this database does not know is not shown.
     const file = path.join(root, "mcp-data", "mcp.json");
     const settings = JSON.parse(readFileSync(file, "utf8"));
-    writeFileSync(file, JSON.stringify({ ...settings, always: { gone: { k: { name: "x", origin: "y", at: 0 } } } }));
+    writeFileSync(file, JSON.stringify({ ...settings, always: { gone: { k: { name: "x", line: "x", origin: "y", at: 0 } } } }));
     expect((await call("/mcp-rules")).body).toEqual([]);
     expect(await run(projectId, "once")).toBe(true);
   });

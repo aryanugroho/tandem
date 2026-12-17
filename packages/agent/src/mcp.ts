@@ -251,20 +251,29 @@ export async function openMcp(
   options: { host: McpHost; folders: string[]; signal: AbortSignal; askReads?: boolean; rules?: McpRules; cache?: Map<string, McpToolInfo[]> },
 ): Promise<McpSession> {
   const failed: McpSession["failed"] = [];
-  const opened: McpConnection[] = [];
+  const started: Promise<McpConnection>[] = [];
+  let closed = false;
   type Ready = { server: McpServer; key: string; connect(): Promise<McpConnection>; tools: McpToolInfo[] };
   const results = await Promise.all(
     servers.map(async (server): Promise<Ready | { server: McpServer; reason: string }> => {
       const key = serverKey(server);
       let connecting: Promise<McpConnection> | undefined;
-      const connect = () =>
-        (connecting ??= connectMcp(server, options).then(
-          (connection) => (opened.push(connection), options.cache?.set(key, connection.tools), connection),
-          (error: Error) => {
-            connecting = undefined;
-            throw error;
-          },
-        ));
+      const connect = () => {
+        if (closed) return Promise.reject(new McpError("the turn is over"));
+        if (!connecting) {
+          connecting = connectMcp(server, options).then(
+            (connection) => (options.cache?.set(key, connection.tools), connection),
+            (error: Error) => {
+              // Next time it is tried afresh, and reported if it is still down.
+              options.cache?.delete(key);
+              connecting = undefined;
+              throw error;
+            },
+          );
+          started.push(connecting);
+        }
+        return connecting;
+      };
       try {
         return { server, key, connect, tools: options.cache?.get(key) ?? (await connect()).tools };
       } catch (error) {
@@ -336,7 +345,10 @@ export async function openMcp(
         );
     },
     async close() {
-      await Promise.all(opened.map((connection) => connection.close()));
+      closed = true;
+      // One still starting is waited for, or its process would outlive the turn.
+      const settled = await Promise.allSettled(started);
+      await Promise.all(settled.map((each) => (each.status === "fulfilled" ? each.value.close() : undefined)));
     },
   };
 }

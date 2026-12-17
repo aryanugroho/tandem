@@ -200,6 +200,9 @@ describe("the servers of one turn", () => {
     const tools = gone.tools(async () => true);
     for (let again = 0; again < 2; again++) await expect(tools[0]!.run({}, signal())).rejects.toThrow(/^<untrusted /);
     await gone.close();
+    // A list that could not be used is dropped, so the next turn reports the server as down.
+    expect(cache.size).toBe(0);
+    await (await openMcp([server], options)).close();
 
     // What the server says when it starts decides, not the kept list.
     const changed = [...cache.values()][0].map((tool: { name: string }) =>
@@ -212,6 +215,18 @@ describe("the servers of one turn", () => {
       await expect(reading.find((tool) => tool.name === name)!.run({}, signal())).rejects.toThrow("no longer offers");
     }
     await later.close();
+  });
+
+  it("leaves no server behind when the turn ends while one is starting", async () => {
+    const cache = new Map();
+    const options = { host, folders: [folder], signal: signal(), cache };
+    await (await openMcp([local()], options)).close();
+    const session = await openMcp([local(), local({ id: "fake-2" })], options);
+    const [first, second] = ["Fake_Server", "Fake_Server_2"].map((name) => session.tools(async () => true, { only: [name] })[0]!);
+    const calling = first!.run({ text: "x" }, signal()).catch((error: Error) => error.message);
+    await session.close();
+    expect(await calling).toContain("<untrusted");
+    await expect(second!.run({}, signal())).rejects.toThrow("the turn is over");
   });
 
   it("does not ask again for a server saved as always, unless everything asks or it is the project's own", async () => {
