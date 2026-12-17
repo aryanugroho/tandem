@@ -46,6 +46,9 @@ const migrations = [
   `CREATE TABLE changes (seq INTEGER PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
      checkpoint INTEGER NOT NULL, path TEXT NOT NULL, before TEXT, after TEXT NOT NULL,
      undone INTEGER NOT NULL DEFAULT 0);`,
+  // Older messages stay; the model is given this summary in their place.
+  `ALTER TABLE sessions ADD COLUMN summary TEXT;
+   ALTER TABLE sessions ADD COLUMN summarized_to INTEGER NOT NULL DEFAULT 0;`,
 ];
 
 export function openStore(file: string) {
@@ -130,6 +133,23 @@ export function openStore(file: string) {
       all<{ body: string }>("SELECT body FROM messages WHERE session_id = ? ORDER BY seq", sessionId).map(
         (row) => JSON.parse(row.body) as Message,
       ),
+
+    /** What the model should be given: a summary of older messages, if any, then the rest in order. */
+    context(sessionId: string): { summary: string | null; messages: { seq: number; message: Message }[] } {
+      const [session] = all<{ summary: string | null; upto: number }>(
+        "SELECT summary, summarized_to AS upto FROM sessions WHERE id = ?",
+        sessionId,
+      );
+      const rows = all<{ seq: number; body: string }>(
+        "SELECT seq, body FROM messages WHERE session_id = ? AND seq > ? ORDER BY seq",
+        sessionId,
+        session!.upto,
+      );
+      return { summary: session!.summary, messages: rows.map(({ seq, body }) => ({ seq, message: JSON.parse(body) as Message })) };
+    },
+    summarize(sessionId: string, upto: number, summary: string): void {
+      run("UPDATE sessions SET summary = ?, summarized_to = ? WHERE id = ?", summary, upto, sessionId);
+    },
 
     createThread(input: Pick<Thread, "sessionId" | "originMessage" | "title" | "brief">): Thread {
       const thread: Thread = { ...input, id: randomUUID(), status: "running", result: "" };

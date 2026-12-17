@@ -32,6 +32,8 @@ export type Answer = "once" | "turn" | "deny";
 export type AgentEvent =
   | { type: "user"; text: string }
   | { type: "context"; files: string[] }
+  /** Older messages were replaced by a summary in what the model sees. */
+  | { type: "compacted" }
   | { type: "plan"; planId: string; tasks: PlanTask[] }
   | { type: "plan-answer"; planId: string; approved: boolean }
   /** An action the policy will not take on its own; the run waits for the user. */

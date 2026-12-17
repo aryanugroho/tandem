@@ -295,6 +295,8 @@ describe("the app", () => {
     expect(screen.getByText("Allowed: run obey")).toBeTruthy();
     fake.emit(stored({ type: "tool-start", call: { id: "c1", name: "run_command", input: { argv: ["pnpm", "test"] } } }));
     expect(screen.getByText("pnpm test")).toBeTruthy();
+    fake.emit(stored({ type: "compacted" }));
+    expect(screen.getByText(/were summarized/)).toBeTruthy();
     fake.emit(stored({ type: "undone", checkpoint: 1, restored: ["/Users/me/a1.md"] }));
     expect(screen.getByText("Undone: ~/a1.md")).toBeTruthy();
     await fake.finish();

@@ -64,6 +64,8 @@ Milestones here are a plan, not the PRD's contract.
 | WXCiJO | Voice-over | M11 | todo |  |
 | O3UBLs | Video clip | M11 | todo |  |
 
+The notice that older messages were summarized is a plain line until it has a design.
+
 PRD criterion 10 (approved writes can be undone) is open for the app: undo works from the CLI only until its control is designed.
 
 ## Screens the canvas does not have yet

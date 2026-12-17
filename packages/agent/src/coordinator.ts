@@ -12,6 +12,7 @@ import {
   wrapUntrusted,
   writeTools,
 } from "@tandem/tools";
+import { history } from "./compact.ts";
 import { buildContext } from "./context.ts";
 import { runAgent } from "./loop.ts";
 
@@ -27,6 +28,8 @@ export type TurnOptions = {
   sessionId: string;
   text: string;
   signal: AbortSignal;
+  /** Overrides how long history may grow before it is summarized. */
+  compactAfter?: number;
   /** Waits for the user's answer to a plan or an action. `deny` is also the answer after a cancel. */
   approve(id: string): Promise<Answer>;
   emit(threadId: string | null, event: AgentEvent): void;
@@ -174,13 +177,20 @@ export async function runTurn(options: TurnOptions): Promise<void> {
   const cwd = policy.folders[0]!.path;
 
   const origin = store.addMessage(sessionId, { role: "user", text: options.text });
-  const messages = store.messages(sessionId);
+  emit(null, { type: "user", text: options.text });
+  const { messages, compacted } = await history({
+    store,
+    provider: options.provider,
+    sessionId,
+    signal: options.signal,
+    ...(options.compactAfter === undefined ? {} : { limit: options.compactAfter }),
+  });
+  if (compacted) emit(null, { type: "compacted" });
   let saved = messages.length;
   const persist = () => {
     for (; saved < messages.length; saved++) store.addMessage(sessionId, messages[saved]!);
   };
 
-  emit(null, { type: "user", text: options.text });
   const { system, files } = buildContext(policy);
   emit(null, { type: "context", files });
   const tools = fileTools(options, policy, cwd, origin);

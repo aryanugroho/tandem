@@ -228,6 +228,16 @@ describe("runTurn", () => {
     expect(toolOutputs(store, session.id)[0]).toContain('"tasks" must be');
   });
 
+  it("says when it summarized a long conversation", async () => {
+    const fake = fakeProvider([say("one"), say("two"), say("the summary"), say("three")]);
+    const { events, options } = setup(fake.provider);
+    await runTurn(options);
+    await runTurn(options);
+    await runTurn({ ...options, compactAfter: 10 });
+    expect(events.filter((entry) => entry.event.type === "compacted")).toHaveLength(1);
+    expect(fake.requests.at(-1)!.messages[0]).toMatchObject({ text: expect.stringContaining("the summary") });
+  });
+
   it("rejects an unknown session", async () => {
     const { options } = setup(fakeProvider([]).provider);
     await expect(runTurn({ ...options, sessionId: "nope" })).rejects.toThrow("unknown session");

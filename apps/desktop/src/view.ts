@@ -111,6 +111,9 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
     if (event.type === "plan-answer") plan!.approved = event.approved;
     if (event.type === "failed") items.push({ kind: "notice", seq, tone: "danger", text: event.reason });
     if (event.type === "cancelled") items.push({ kind: "notice", seq, tone: "danger", text: "Stopped." });
+    if (event.type === "compacted") {
+      items.push({ kind: "notice", seq, tone: "muted", text: "Earlier messages were summarized to save context. Nothing was deleted." });
+    }
     if (event.type === "undone") {
       items.push({ kind: "notice", seq, tone: "muted", text: `Undone: ${event.restored.map(tilde).join(", ")}` });
     }
