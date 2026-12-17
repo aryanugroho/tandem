@@ -357,6 +357,16 @@ describe("the desktop UI, end to end", () => {
     await page.getByRole("button", { name: "Providers" }).click();
     await page.getByText("Connected", { exact: true }).waitFor();
     await shot("providers");
+    await page.getByRole("button", { name: "Add ACP agent" }).click();
+    const agentForm = page.getByRole("dialog", { name: "Add an ACP agent" });
+    await agentForm.getByRole("textbox", { name: "Name" }).fill("Aider");
+    await agentForm.getByRole("textbox", { name: "Command" }).fill(`"${process.execPath}" "${path.resolve("packages/agent/test/fake-acp.ts")}" "default default"`);
+    await agentForm.getByRole("button", { name: "Test" }).click();
+    await agentForm.getByText("asks before it acts").waitFor();
+    await shot("add-agent");
+    await agentForm.getByRole("button", { name: "Add agent" }).click();
+    await page.getByRole("button", { name: "Remove Aider" }).click();
+    await page.getByRole("button", { name: "Remove Aider" }).waitFor({ state: "detached" });
     await page.getByRole("button", { name: "Add key for OpenAI" }).click();
     await page.getByRole("dialog", { name: "OpenAI API key" }).waitFor();
     await shot("key-sheet");

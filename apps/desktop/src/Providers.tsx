@@ -1,6 +1,7 @@
 import type { ProviderCheck } from "@tandem/core";
 import { Cpu, Eye, EyeOff, KeyRound, Server, X } from "@wonderblok/icons/react";
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { AddAgent } from "./AddAgent.tsx";
 import type { Client, RuntimeChoice } from "./api.ts";
 import { BrandMark } from "./parts.tsx";
 import { type ProviderRow, usable, useProviders } from "./useProviders.ts";
@@ -136,7 +137,9 @@ export function Providers({ client, onError }: { client: Client; onError(cause: 
   const [providers, reload] = useProviders(client, onError);
   const [runtimes, setRuntimes] = useState<RuntimeChoice[]>([]);
   const [editing, setEditing] = useState<string | null>(null);
-  useEffect(() => void client.runtimes().then(setRuntimes, onError), [client, onError]);
+  const [adding, setAdding] = useState(false);
+  const readRuntimes = useCallback(() => void client.runtimes().then(setRuntimes, onError), [client, onError]);
+  useEffect(readRuntimes, [readRuntimes]);
   const edited = providers.find((provider) => provider.id === editing);
   return (
     <div className="flex flex-col gap-space-5">
@@ -164,7 +167,12 @@ export function Providers({ client, onError }: { client: Client; onError(cause: 
         <p className="text-ui-meta text-ink-2">Keys live in the macOS Keychain. Never in your folders, prompts or logs.</p>
       </section>
       <section className="flex flex-col gap-space-2">
-        <h3 className="text-ui-label text-ink-2">Runtimes</h3>
+        <div className="flex items-center">
+          <h3 className="mr-auto text-ui-label text-ink-2">Runtimes</h3>
+          <button type="button" onClick={() => setAdding(true)} className="text-ui-small text-accent">
+            Add ACP agent
+          </button>
+        </div>
         <ul className="flex flex-col rounded-radius-ml border border-line">
           <li className={row}>
             <Cpu size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
@@ -178,13 +186,23 @@ export function Providers({ client, onError }: { client: Client; onError(cause: 
             <li key={runtime.id} className={row}>
               <div className="mr-auto flex min-w-0 flex-col">
                 <span>{runtime.name}</span>
-                <span className="selectable text-ui-meta break-all text-ink-2">{runtime.installed ? "Through ACP" : `Not installed. ${runtime.install}`}</span>
+                <span className="selectable text-ui-meta break-all text-ink-2">
+                  {runtime.added ? `${runtime.added.line} · ` : ""}
+                  {runtime.installed ? "Through ACP" : `Not installed. ${runtime.install}`}
+                  {runtime.added?.missing.length ? ` · not in the Keychain: ${runtime.added.missing.join(", ")}` : ""}
+                </span>
               </div>
               {runtime.installed && <span className={`${chip} bg-ok-bg text-ok`}>Installed</span>}
+              {runtime.added && (
+                <button type="button" aria-label={`Remove ${runtime.name}`} onClick={() => void client.removeAgent(runtime.id).then(readRuntimes, onError)} className={button}>
+                  Remove
+                </button>
+              )}
             </li>
           ))}
         </ul>
       </section>
+      {adding && <AddAgent client={client} onClose={() => setAdding(false)} onAdded={readRuntimes} onError={onError} />}
       {edited && <KeySheet client={client} provider={edited} onDone={() => void reload()} onClose={() => setEditing(null)} />}
     </div>
   );

@@ -73,8 +73,14 @@ function WhereThreadsRun({ runtimes, runtime, onRuntime, open, setOpen }: Runtim
           {chosen && (
             <div className="flex flex-col gap-space-1 text-ui-meta text-ink-2">
               <p>Threads use {chosen.name}'s own tools. The coordinator stays native.</p>
-              <p>Tandem keeps its own profile of it, apart from yours. Sign in once, in Terminal:</p>
-              <code className="selectable font-mono break-all">{chosen.signIn}</code>
+              {chosen.signIn ? (
+                <>
+                  <p>Tandem keeps its own profile of it, apart from yours. Sign in once, in Terminal:</p>
+                  <code className="selectable font-mono break-all">{chosen.signIn}</code>
+                </>
+              ) : (
+                <p>You added it. It starts with an empty profile every time and signs in with the variables you named.</p>
+              )}
             </div>
           )}
           {runtimes.some((each) => !each.installed) && (

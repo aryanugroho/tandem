@@ -3,7 +3,8 @@ import type { Memory, Project, Rule, Session, SessionSummary, StoredEvent } from
 
 export type ProjectDetails = Project & { settings: ProjectSettings; instructions: string[]; memories: number; git: boolean };
 
-export type RuntimeChoice = { id: string; name: string; installed: boolean; install: string; signIn: string };
+export type AgentForm = { name: string; command: string; env: string[] };
+export type RuntimeChoice = { id: string; name: string; installed: boolean; install: string; signIn: string; added?: { line: string; missing: string[] } };
 
 export type McpItem = {
   id: string;
@@ -80,6 +81,9 @@ export function createClient({ port, token }: Connection, fetcher: typeof fetch 
     updateProject: (projectId: string, change: Partial<ProjectSettings> & { folders?: Project["folders"] }) =>
       json<ProjectDetails>(`/projects/${projectId}`, change),
     runtimes: () => json<RuntimeChoice[]>("/runtimes"),
+    addAgent: (agent: AgentForm) => json<{ ok: boolean }>("/agents-custom", { action: "add", ...agent }),
+    testAgent: (agent: AgentForm) => json<{ ok: boolean; message: string }>("/agents-custom", { action: "test", ...agent }),
+    removeAgent: (id: string) => json<{ ok: boolean }>("/agents-custom", { action: "remove", id }),
     agents: () => json<AgentSettings>("/agents"),
     saveAgents: (change: Partial<AgentSettings>) => json<AgentSettings>("/agents", change),
     mcp: (projectId: string | null) => json<McpList>(projectId === null ? "/mcp" : `/projects/${projectId}/mcp`),

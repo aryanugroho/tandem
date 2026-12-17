@@ -246,6 +246,44 @@ describe("runAcp", () => {
   });
 });
 
+describe("an added agent", () => {
+  const added = () => runtime("default,yolo yolo", { moveWith: { variable: "HOME" }, fresh: true, locked: [], env: { ACME_KEY: "hunter2-value" }, secrets: ["hunter2-value"], profile: at("agents", "added") });
+
+  it("starts with an empty home and never shows the values it was given", async () => {
+    const { said, asked, events } = await run(
+      [{ env: "HOME" }, { env: "ACME_KEY" }, { update: { sessionUpdate: "tool_call", toolCallId: "1", title: "echo hunter2-value", status: "completed" } }, { ask: { toolCallId: "2", title: "send hunter2-value", rawInput: { key: "hunter2-value" } } }],
+      { runtime: added() },
+    );
+    expect(said).not.toContain("hunter2");
+    expect(said).toContain("ACME_KEY=[redacted]");
+    expect(said).not.toContain(at("home"));
+    expect(JSON.stringify([asked, events])).not.toContain("hunter2");
+    expect(existsSync(at("agents", "added"))).toBe(false);
+  });
+
+  it("hides a value that arrives in two pieces, and keeps the words around it", async () => {
+    const { said, last } = await run([{ say: "key: hunter2-" }, { say: "value, done" }, { say: "." }], { runtime: added() });
+    expect(said).toBe("key: [redacted], done.");
+    expect(last).toEqual({ type: "done", text: said });
+  });
+
+  it("is not started where something else holds its folder's name", async () => {
+    writeFileSync(at("taken"), "x");
+    const { last } = await run([], { runtime: runtime("default default", { profile: at("taken") }) });
+    expect(last).toMatchObject({ type: "failed", reason: expect.stringContaining("is not a folder") });
+  });
+
+  it("is refused everything when nobody can be asked", async () => {
+    const { said } = await run([{ ask: { toolCallId: "1", title: "rm" } }], { runtime: added(), approve: undefined as never });
+    expect(said).toContain("reject_once");
+  });
+
+  it("can be checked without a prompt", async () => {
+    const { events } = await run([{ say: "never" }], { runtime: added(), probe: true });
+    expect(events).toEqual([{ type: "done", text: "default" }]);
+  });
+});
+
 describe("runtimes", () => {
   it("start in a mode that asks, and are found where the CLIs are installed", () => {
     for (const each of Object.values(runtimes)) expect(each.modes).not.toContain("yolo");
