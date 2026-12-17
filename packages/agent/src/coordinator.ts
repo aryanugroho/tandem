@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
-import type { AgentEvent, Answer, ModelProvider, PlanTask, Tool } from "@tandem/core";
+import type { AgentEvent, Answer, ModelProvider, PlanTask, ThreadWorktree, Tool } from "@tandem/core";
 import type { Project, Store } from "@tandem/store";
 import {
   addWorktree,
+  commitWorktree,
   type ApprovalRequest,
   commandTool,
   type Folder,
@@ -142,38 +143,59 @@ function threadTool(options: TurnOptions, policy: Policy, tools: FileTools, orig
     const thread = store.createThread({ sessionId, originMessage: origin, ...task });
     let status: "completed" | "failed" | "cancelled" = "failed";
     let result = "";
-    // Writing threads get their own checkout in a git project; otherwise they edit in place.
-    const place = task.edits && project ? await isolate(policy, project, options.storageRoot, task.title, thread.id) : null;
-    const isolated = place && "policy" in place ? place : null;
-    if (isolated) store.setWorktree(thread.id, isolated.worktree);
-    const shown = isolated
-      ? { worktree: { path: isolated.worktree.path, branch: isolated.worktree.branch, commit: isolated.worktree.commit } }
-      : place && "reason" in place
-        ? { inPlace: place.reason }
-        : {};
-    options.emit(thread.id, { type: "thread-start", ...task, ...shown });
-    const events = runAgent({
-      provider,
-      system: task.edits
-        ? "You are a thread that may change files. Do the brief, change no more than it asks, and report what you changed." +
-          (isolated
-            ? ` You work in your own git worktree on branch ${isolated.worktree.branch}, made from the last commit. ` +
-              "When the change is done, commit it with git so the user can merge it, and report the branch."
-            : "")
-        : "You are a read-only research thread. Do the brief and report what you found, with file references.",
-      messages: [{ role: "user", text: task.brief }],
-      // Threads get no thread tool, so they cannot delegate further.
-      tools: task.edits ? tools("executor", thread.id, isolated?.policy) : readTools("researcher", policy, policy.folders[0]!.path),
-      signal,
-    });
-    for await (const event of events) {
-      options.emit(thread.id, event);
-      if (event.type === "done") [status, result] = ["completed", event.text];
-      if (event.type === "failed") result = event.reason;
-      if (event.type === "cancelled") status = "cancelled";
+    let ending: { commit?: string; uncommitted?: string } = {};
+    let started = false;
+    const start = (shown: { worktree?: ThreadWorktree; inPlace?: string }) => {
+      started = true;
+      options.emit(thread.id, { type: "thread-start", ...task, ...shown });
+    };
+    try {
+      // Writing threads get their own checkout in a git project; otherwise they edit in place.
+      const place = task.edits && project ? await isolate(policy, project, options.storageRoot, task.title, thread.id) : null;
+      const isolated = place && "policy" in place ? place : null;
+      if (isolated) {
+        const { path: at, branch, commit } = isolated.worktree;
+        store.setWorktree(thread.id, isolated.worktree);
+        start({ worktree: { path: at, branch, commit } });
+      } else {
+        start(place && "reason" in place ? { inPlace: place.reason } : {});
+      }
+      const events = runAgent({
+        provider,
+        system: task.edits
+          ? "You are a thread that may change files. Do the brief, change no more than it asks, and report what you changed." +
+            (isolated
+              ? ` You work in your own git worktree on branch ${isolated.worktree.branch}, made from the last commit. ` +
+                "Your changes are committed to that branch for you when you finish, so do not commit."
+              : "")
+          : "You are a read-only research thread. Do the brief and report what you found, with file references.",
+        messages: [{ role: "user", text: task.brief }],
+        // Threads get no thread tool, so they cannot delegate further.
+        tools: task.edits ? tools("executor", thread.id, isolated?.policy) : readTools("researcher", policy, policy.folders[0]!.path),
+        signal,
+      });
+      for await (const event of events) {
+        options.emit(thread.id, event);
+        if (event.type === "done") [status, result] = ["completed", event.text];
+        if (event.type === "failed") result = event.reason;
+        if (event.type === "cancelled") status = "cancelled";
+      }
+      if (isolated) {
+        ending = await commitWorktree(isolated.worktree, task.title).then(
+          (commit) => (commit ? { commit } : {}),
+          (error: { stderr: string }) => ({ uncommitted: error.stderr.trim().split("\n")[0]! }),
+        );
+        const { branch } = isolated.worktree;
+        if (ending.commit) result += `\n\nChanges are committed on branch ${branch} (${ending.commit}).`;
+        if (ending.uncommitted) result += `\n\nChanges are not committed on ${branch}: ${ending.uncommitted}`;
+      }
+    } catch (error) {
+      // Setting up the thread failed; it must not stay "running".
+      result = (error as Error).message;
+      if (!started) start({});
     }
     store.finishThread(thread.id, status, result);
-    options.emit(thread.id, { type: "thread-end", status });
+    options.emit(thread.id, { type: "thread-end", status, ...ending });
     return `## ${task.title} (${status})\n${wrapUntrusted(`thread ${task.title}`, result)}`;
   }
 

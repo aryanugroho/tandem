@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { canonicalPath } from "./paths.ts";
@@ -26,6 +26,13 @@ export async function addWorktree(repo: string, parent: string, slug: string): P
   const commit = await probe("rev-parse", "--short", "HEAD");
   if (commit === null) return { reason: "the repository has no commits yet" };
   if ((await probe("symbolic-ref", "-q", "HEAD")) === null) return { reason: "the repository is not on a branch" };
+  // Where git reads its config from, filters included. A repository that points it elsewhere is not
+  // checked out; a linked worktree (".git" is a file) may, to the ".git" of its main checkout.
+  const own = path.join(canonicalPath(repo), ".git");
+  const common = canonicalPath(await git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir"));
+  if (common !== own && (statSync(own).isDirectory() || path.basename(common) !== ".git")) {
+    return { reason: "the repository keeps its git data somewhere unusual" };
+  }
   const branch = `tandem/${slug}`;
   const directory = path.join(parent, slug);
   mkdirSync(parent, { recursive: true });
@@ -46,12 +53,27 @@ export async function addWorktree(repo: string, parent: string, slug: string): P
 }
 
 /**
+ * Commits what a thread left in its checkout onto its branch, with the user's git identity. The thread
+ * cannot do it itself: that needs git data it may not write. Returns null when there is nothing new.
+ */
+export async function commitWorktree({ path: tree, admin }: Worktree, message: string): Promise<string | null> {
+  // The checkout's own ".git" file is not trusted to say where the repository is.
+  const at = (...args: string[]) => git(tree, `--git-dir=${admin}`, `--work-tree=${tree}`, ...args);
+  await at("add", "--all");
+  if ((await at("status", "--porcelain")) === "") return null;
+  await at("-c", "commit.gpgsign=false", "commit", "--quiet", "-m", message);
+  return at("rev-parse", "--short", "HEAD");
+}
+
+/**
  * Takes a thread's checkout away. Git refuses while it holds uncommitted work, and the branch is only
  * deleted once it is merged: nothing is forced.
  */
 export async function removeWorktree(worktree: Pick<Worktree, "repo" | "path" | "branch">): Promise<{ branchKept: boolean }> {
   const refused = (error: unknown) => new Error((error as { stderr: string }).stderr.trim().replace(/^(fatal|error): /, ""));
-  await git(worktree.repo, "worktree", "remove", worktree.path).catch((error) => {
+  // A checkout deleted by hand only needs to be forgotten.
+  const args = existsSync(worktree.path) ? ["worktree", "remove", worktree.path] : ["worktree", "prune"];
+  await git(worktree.repo, ...args).catch((error) => {
     throw refused(error);
   });
   const deleted = await git(worktree.repo, "branch", "-d", worktree.branch).then(

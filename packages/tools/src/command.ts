@@ -128,8 +128,6 @@ export function commandTool(role: Role, policy: Policy, cwd: string, options: Co
       try {
         const profile = sandboxProfile(policy, temporary, network);
         const env = commandEnvironment(process.env, temporary);
-        // Housekeeping after a commit would write outside what a worktree may write.
-        if (policy.worktree) Object.assign(env, { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "gc.auto", GIT_CONFIG_VALUE_0: "0" });
         const exit = await execute(sandbox, ["-p", profile, ...argv], decision.path!, env, timeoutMs, signal);
         const status = exit.timedOut ? `stopped after ${timeoutMs / 1000}s` : `exit code ${exit.code}`;
         const result = `${status}\n${wrapUntrusted(shown, redact(exit.output))}`;

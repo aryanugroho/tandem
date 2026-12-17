@@ -303,11 +303,12 @@ describe("turns", () => {
     const failing = await call(`/threads/${thread}/open`, { body: { app: "vscode" } });
     expect([failing.status, failing.body.error]).toEqual([409, "could not open it: not installed"]);
 
-    // The thread's edit is not committed, so nothing is thrown away.
+    // The thread's edit was committed. Something left uncommitted afterwards is not thrown away.
+    writeFileSync(path.join(opened[0]![1]!, "a.txt"), "three");
     const refused = await call(`/threads/${thread}/remove`, { method: "POST" });
     expect([refused.status, refused.body.error]).toEqual([409, expect.stringContaining("modified")]);
-    writeFileSync(path.join(opened[0]![1]!, "a.txt"), "one");
-    expect((await call(`/threads/${thread}/remove`, { method: "POST" })).body).toEqual({ branchKept: false });
+    writeFileSync(path.join(opened[0]![1]!, "a.txt"), "two");
+    expect((await call(`/threads/${thread}/remove`, { method: "POST" })).body).toEqual({ branchKept: true });
     expect(existsSync(opened[0]![1]!)).toBe(false);
     expect((await eventsOf(id)).at(-1)!.event.type).toBe("worktree-removed");
     expect((await call(`/threads/${thread}/remove`, { method: "POST" })).status).toBe(404);

@@ -1,3 +1,4 @@
+import { buildContext } from "../src/context.ts";
 import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -254,6 +255,8 @@ describe("writing threads in a git project", () => {
     writeFileSync(path.join(repo, "a.txt"), "one");
     git("add", "a.txt");
     git("commit", "-qm", "one");
+    git("config", "user.name", "t");
+    git("config", "user.email", "t@example.com");
     return repo;
   };
   const edits = callTool("start_threads", { tasks: [{ title: "Fix: the Bug!", brief: "b", edits: true }] });
@@ -286,6 +289,35 @@ describe("writing threads in a git project", () => {
     expect(store.threads(session.id)).toEqual([]);
   });
 
+  it("have their changes committed, or say why not", async () => {
+    for (const name of ["committed", ""]) {
+      const repo = repository(`commit-${name || "refused"}`);
+      execFileSync("git", ["config", "user.name", name], { cwd: repo });
+      const fake = fakeProvider([edits, callTool("write_file", { path: "a.txt", content: "two" }), say("changed"), say("summary")]);
+      const { store, events, options } = setup(fake.provider);
+      const app = store.createProject(`commit-${name || "refused"}`, [{ path: repo, access: "rw", trusted: true }]);
+      await runTurn({ ...options, sessionId: store.createSession(app.id).id });
+      const ended = events.find((entry) => entry.event.type === "thread-end")!.event;
+      if (name) expect(ended).toMatchObject({ status: "completed", commit: expect.stringMatching(/^[0-9a-f]{7}/) });
+      else expect(ended).toMatchObject({ uncommitted: expect.stringContaining("ident") });
+      expect(JSON.stringify(fake.requests.at(-1)!.messages)).toContain(name ? "Changes are committed" : "Changes are not committed");
+    }
+  });
+
+  it("are reported as failed when setting one up fails", async () => {
+    const repo = repository("broken");
+    const fake = fakeProvider([edits, say("summary")]);
+    const { store, events, options } = setup(fake.provider);
+    store.setWorktree = () => {
+      throw new Error("disk full");
+    };
+    const app = store.createProject("broken", [{ path: repo, access: "rw", trusted: true }]);
+    await runTurn({ ...options, sessionId: store.createSession(app.id).id });
+    expect(events.map((entry) => entry.event.type).filter((type) => type.startsWith("thread-"))).toEqual(["thread-start", "thread-end"]);
+    expect(events.find((entry) => entry.event.type === "thread-end")!.event).toMatchObject({ status: "failed" });
+    expect(JSON.stringify(fake.requests.at(-1)!.messages)).toContain("disk full");
+  });
+
   it("edit in place when the folder cannot be checked out, and say why", async () => {
     for (const [access, reason] of [["rw", "not a git repository"], ["ro", "the project folder is read-only"]] as const) {
       const untitled = callTool("start_threads", { tasks: [{ title: "???", brief: "b", edits: true }] });
@@ -300,3 +332,42 @@ describe("writing threads in a git project", () => {
   });
 });
 
+describe("a writing thread that stops early", () => {
+  it("keeps what it reported, and commits nothing when nothing changed", async () => {
+    const repo = path.join(root, "idle");
+    mkdirSync(repo);
+    const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: repo });
+    git("init", "-q", "-b", "main");
+    git("commit", "-q", "--allow-empty", "-m", "one");
+    const edits = callTool("start_threads", { tasks: [{ title: "Look", brief: "b", edits: true }] });
+    for (const breaks of [false, true]) {
+      const fake = fakeProvider([edits, say("nothing to do"), say("summary")]);
+      const { store, events, options } = setup(fake.provider);
+      const app = store.createProject(`idle-${breaks}`, [{ path: repo, access: "rw", trusted: true }]);
+      let broken = !breaks;
+      const emit: typeof options.emit = (threadId, event) => {
+        if (!broken && threadId && event.type === "text") {
+          broken = true;
+          throw new Error("lost the screen");
+        }
+        options.emit(threadId, event);
+      };
+      await runTurn({ ...options, emit, sessionId: store.createSession(app.id).id });
+      const ended = events.find((entry) => entry.event.type === "thread-end")!.event;
+      expect(ended).toEqual({ type: "thread-end", status: breaks ? "failed" : "completed" });
+    }
+  });
+});
+
+describe("instruction files", () => {
+  it("are not read from other threads' checkouts", () => {
+    const worktrees = path.join(root, "closed-worktrees");
+    mkdirSync(path.join(worktrees, "app", "thread"), { recursive: true });
+    writeFileSync(path.join(worktrees, "app", "thread", "AGENTS.md"), "from a thread's branch");
+    const folders = [{ path: path.join(worktrees, "app"), access: "ro" as const, trusted: true }];
+    const built = buildContext({ folders, rules: [], allowedHosts: [], closed: [worktrees] });
+    expect(built.files).toEqual([]);
+    expect(buildContext({ folders, rules: [], allowedHosts: [] }).files).toHaveLength(1);
+    expect(built.system).not.toContain("from a thread's branch");
+  });
+});
