@@ -97,6 +97,14 @@ export type AgentSettings = {
   showPlan: boolean;
   /** How many threads that only read run together. */
   threads: number;
+  /** The coordinator's model, as "provider:id". */
+  model?: string;
 };
 export const defaultAgentSettings: AgentSettings = { showPlan: true, threads: 3 };
 export const maxThreadsAtOnce = 5;
+
+export type ModelInfo = { id: string; name: string };
+/** `unreachable` covers anything else that went wrong, said in `message`. */
+export type ProviderCheck = { status: "ok" | "rejected" | "no-credit" | "unreachable"; message?: string; models: ModelInfo[] };
+/** A provider as the app may see it: `key` is masked, never the key itself. */
+export type ProviderInfo = { id: string; name: string; local: boolean; key: string | null; fromEnv: boolean };

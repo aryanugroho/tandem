@@ -8,6 +8,8 @@ import { start } from "../../apps/daemon/src/start.ts";
 import type { ModelEvent, ModelRequest } from "../../packages/core/src/index.ts";
 
 // The real UI in a real browser against a real daemon; only the model is a stand-in.
+import { fakeKeychain } from "../../packages/providers/test/fake-keychain.ts";
+
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "tandem-desktop-")));
 const project = path.join(root, "restore-app");
 mkdirSync(project);
@@ -83,6 +85,10 @@ const problems: string[] = [];
 beforeAll(async () => {
   daemon = await start({
     userHome: root,
+    // No real Keychain and no real provider: one saved key, one model each.
+    env: {},
+    keychain: fakeKeychain({ anthropic: "sk-ant-e2e-0123456789abcdef" }).run,
+    fetch: (async () => Response.json({ data: [{ id: "claude-opus-5-5", display_name: "Claude Opus" }] })) as typeof fetch,
     dataDirectory: path.join(root, "data"),
     storageRoot: path.join(root, "Tandem"),
     origins: [address],
@@ -326,6 +332,17 @@ describe("the desktop UI, end to end", () => {
     await page.getByRole("switch", { name: "Show a plan before starting threads" }).waitFor();
     await page.getByRole("combobox", { name: "Threads at once" }).selectOption("2");
     await shot("agents");
+    await page.getByRole("button", { name: "Providers" }).click();
+    await page.getByText("Connected", { exact: true }).waitFor();
+    await shot("providers");
+    await page.getByRole("button", { name: "Add key for OpenAI" }).click();
+    await page.getByRole("dialog", { name: "OpenAI API key" }).waitFor();
+    await shot("key-sheet");
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await page.getByRole("button", { name: /^Back/ }).click();
+    await page.getByRole("button", { name: /Anthropic$/ }).click();
+    await page.getByRole("dialog", { name: "Model" }).getByRole("button", { name: /Claude Opus/ }).waitFor();
+    await shot("model-chooser");
     expect(problems).toEqual([]);
   }, 90_000);
 });

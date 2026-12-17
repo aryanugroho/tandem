@@ -1,6 +1,7 @@
 import { ArrowUp, Check, Cpu, GitBranch, Laptop, Moon, Square } from "@wonderblok/icons/react";
 import { useState } from "react";
-import type { RuntimeChoice } from "./api.ts";
+import type { Client, RuntimeChoice } from "./api.ts";
+import { ModelChooser } from "./ModelChooser.tsx";
 import { BrandMark, modelName, vendorName } from "./parts.tsx";
 
 type Runtimes = {
@@ -9,10 +10,18 @@ type Runtimes = {
   runtime: string;
   onRuntime(id: string): void;
 };
-type Props = Runtimes & { model: string; running: boolean; onSend(text: string): void; onStop(): void };
+type Models = {
+  client: Client;
+  /** The model the next message uses. */
+  model: string;
+  coordinator: string;
+  onModel(model: string): void;
+  onManageProviders(): void;
+  onError(cause: unknown): void;
+};
+type Props = Runtimes & Models & { running: boolean; onSend(text: string): void; onStop(): void };
 
-function WhereThreadsRun({ runtimes, runtime, onRuntime }: Runtimes) {
-  const [open, setOpen] = useState(false);
+function WhereThreadsRun({ runtimes, runtime, onRuntime, open, setOpen }: Runtimes & { open: boolean; setOpen(open: boolean): void }) {
   const chosen = runtimes.find((candidate) => candidate.id === runtime);
   const facts = [
     [GitBranch, "Worktree in ~/Tandem/.worktrees"],
@@ -79,8 +88,11 @@ function WhereThreadsRun({ runtimes, runtime, onRuntime }: Runtimes) {
   );
 }
 
-export function Composer({ model, running, onSend, onStop, ...where }: Props) {
+export function Composer({ client, model, coordinator, onModel, onManageProviders, onError, running, onSend, onStop, ...where }: Props) {
   const [text, setText] = useState("");
+  const [menu, setMenu] = useState<"model" | "where" | null>(null);
+  const choosing = menu === "model";
+  const setChoosing = (open: boolean) => setMenu(open ? "model" : null);
   const send = () => {
     if (running || text.trim() === "") return;
     onSend(text.trim());
@@ -104,12 +116,29 @@ export function Composer({ model, running, onSend, onStop, ...where }: Props) {
       />
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-space-3 px-space-1 text-ui-small">
-          <span className="flex items-center gap-space-1">
-            <BrandMark model={model} />
-            {modelName(model)}
-            <span className="text-ui-meta text-ink-2">{vendorName(model)}</span>
+          <span className="relative" onKeyDown={(event) => event.key === "Escape" && setChoosing(false)}>
+            <button type="button" aria-expanded={choosing} onClick={() => setChoosing(!choosing)} className="flex items-center gap-space-1">
+              <BrandMark model={model} />
+              {modelName(model)}
+              <span className="text-ui-meta text-ink-2">{vendorName(model)}</span>
+            </button>
+            {choosing && (
+              <ModelChooser
+                client={client}
+                chosen={model}
+                coordinator={coordinator}
+                onChoose={(chosen) => {
+                  onModel(chosen);
+                  setChoosing(false);
+                }}
+                runsOn={where.runtimes.find((runtime) => runtime.id === where.runtime)?.name ?? "Native"}
+                onRunsOn={() => setMenu("where")}
+                onManage={onManageProviders}
+                onError={onError}
+              />
+            )}
           </span>
-          <WhereThreadsRun {...where} />
+          <WhereThreadsRun {...where} open={menu === "where"} setOpen={(open) => setMenu(open ? "where" : null)} />
         </div>
         <button
           type="button"

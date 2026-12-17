@@ -5,10 +5,12 @@ import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import type { ModelProvider } from "@tandem/core";
-import { keychainService, type ProviderName, resolveModel } from "@tandem/providers";
+import { keychainService, type ProviderName, resolveModel, type Run, runFile } from "@tandem/providers";
 import { ensureStorage, openStore } from "@tandem/store";
+import { loadAgentSettings } from "./agents.ts";
 import { type AppOptions, createApp } from "./app.ts";
 import { createMcpService } from "./mcp.ts";
+import { createProviderService, localURL } from "./providers.ts";
 import { createApiServer } from "./server.ts";
 
 export const defaultModel = "anthropic:claude-sonnet-5-5";
@@ -21,7 +23,11 @@ export function defaultPaths(env: NodeJS.ProcessEnv = process.env) {
 }
 
 export type StartOptions = ReturnType<typeof defaultPaths> & {
-  provider?: () => ModelProvider;
+  provider?: (model?: string) => ModelProvider;
+  /** How the Keychain is reached, how providers are asked and which environment holds keys. Only tests replace them. */
+  keychain?: Run;
+  fetch?: typeof fetch;
+  env?: NodeJS.ProcessEnv;
   /** Where API keys come from; the Keychain when not given. */
   key?: (provider: ProviderName) => string | undefined;
   /** Web origins allowed besides the desktop app. The token is still required. */
@@ -52,14 +58,16 @@ export async function start(options: StartOptions) {
   mkdirSync(dataDirectory, { recursive: true, mode: 0o700 });
   chmodSync(dataDirectory, 0o700);
   const store = openStore(path.join(dataDirectory, "tandem.db"));
-  const model = () => process.env["TANDEM_MODEL"] ?? defaultModel;
-  const provider =
-    options.provider ??
-    (() => {
-      const baseURL = process.env["TANDEM_BASE_URL"];
-      const { key } = options;
-      return resolveModel(model(), { ...(baseURL ? { baseURL } : {}), ...(key ? { key } : {}) });
-    });
+  const agentsFile = path.join(dataDirectory, "agents.json");
+  const model = () => loadAgentSettings(agentsFile).model ?? process.env["TANDEM_MODEL"] ?? defaultModel;
+  const baseURL = process.env["TANDEM_BASE_URL"] ?? localURL;
+  const providers = createProviderService({
+    env: options.env ?? process.env,
+    run: options.keychain ?? runFile,
+    baseURL,
+    fetch: options.fetch ?? fetch,
+  });
+  const provider = options.provider ?? ((chosen = model()) => resolveModel(chosen, { baseURL, key: options.key ?? providers.key, ...(options.fetch ? { fetch: options.fetch } : {}) }));
   const token = randomBytes(32).toString("hex");
   const open = options.open ? { open: options.open } : {};
   const agents = options.runtimes ? { runtimes: options.runtimes } : {};
@@ -69,7 +77,7 @@ export async function start(options: StartOptions) {
   const env = options.userHome ? { PATH: process.env["PATH"], HOME: options.userHome } : process.env;
   const host = { home: path.join(agentHomes, "mcp"), denied, secret: options.secret ?? keychain, env };
   const mcp = createMcpService({ file: path.join(dataDirectory, "mcp.json"), host, store, storageRoot: storage });
-  const handle = createApp({ store, storageRoot: storage, denied, agentHomes, provider, model, mcp, agentsFile: path.join(dataDirectory, "agents.json"), ...open, ...agents });
+  const handle = createApp({ store, storageRoot: storage, denied, agentHomes, provider, model, mcp, agentsFile, providers, ...open, ...agents });
   const server = createApiServer({ token, allowedOrigins: ["tauri://localhost", ...(options.origins ?? [])], handle });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");

@@ -5,6 +5,7 @@ import path from "node:path";
 import { start } from "@tandem/daemon";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type Client, createClient } from "../src/api.ts";
+import { fakeKeychain } from "../../../packages/providers/test/fake-keychain.ts";
 
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "tandem-ui-")));
 mkdirSync(path.join(root, "app"));
@@ -14,6 +15,9 @@ let client: Client;
 beforeAll(async () => {
   daemon = await start({
     userHome: root,
+    env: {},
+    keychain: fakeKeychain().run,
+    fetch: (async () => Response.json({ data: [] })) as typeof fetch,
     dataDirectory: path.join(root, "data"),
     storageRoot: path.join(root, "Tandem"),
     provider: () => ({
@@ -56,6 +60,12 @@ describe("the desktop client against a real daemon", () => {
   it("reads and changes the coordinator settings", async () => {
     expect((await client.agents()).showPlan).toBe(true);
     expect((await client.saveAgents({ threads: 2 })).threads).toBe(2);
+  });
+  it("manages provider keys", async () => {
+    expect((await client.providers()).map((provider) => provider.key)).toEqual([null, null, null, null]);
+    expect((await client.saveKey("openai", "sk-0123456789abcdefgh")).status).toBe("ok");
+    expect((await client.checkProvider("openai")).status).toBe("ok");
+    expect((await client.removeKey("openai")).every((provider) => provider.key === null)).toBe(true);
   });
   it("passes the daemon's own message on when it refuses", async () => {
     await expect(client.session("nope")).rejects.toThrow("unknown session");

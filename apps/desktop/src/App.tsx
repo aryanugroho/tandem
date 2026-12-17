@@ -24,6 +24,8 @@ export type PickFolder = () => Promise<string | null>;
 
 export function App({ client, pickFolder }: { client: Client; pickFolder: PickFolder }) {
   const [model, setModel] = useState("");
+  // A model picked in the composer for this message and the ones after it. Empty follows the coordinator's.
+  const [picked, setPicked] = useState("");
   const [projects, setProjects] = useState<Project[]>([]);
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [projectId, setProjectId] = useState<string | null>(null);
@@ -103,6 +105,7 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
             if (shown.current === id) setEvents((known) => merge(known, [event]));
           },
           runtime || undefined,
+          picked || undefined,
         );
       } finally {
         if (shown.current === id) {
@@ -156,7 +159,12 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
       runtimes={runtimes}
       runtime={runtime}
       onRuntime={setRuntime}
-      model={model}
+      client={client}
+      model={picked || model}
+      coordinator={model}
+      onModel={setPicked}
+      onManageProviders={() => setSettings({ projectId: null, app: "providers" })}
+      onError={fail}
       running={running}
       onSend={(text) => void send(text)}
       onStop={() => void client.cancel(sessionId!).catch(fail)}

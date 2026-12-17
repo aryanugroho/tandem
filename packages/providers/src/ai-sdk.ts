@@ -3,6 +3,9 @@ import { redact } from "@tandem/tools";
 import type { Price } from "./models.ts";
 import { jsonSchema, type LanguageModel, type ModelMessage, streamText, tool, type ToolSet } from "ai";
 
+// History may come from another provider, and not every provider takes every other's call ids.
+const callId = (id: string) => id.replace(/[^\w-]/g, "_");
+
 export function toModelMessages(messages: Message[]): ModelMessage[] {
   return messages.map((message): ModelMessage => {
     if (message.role === "user") return { role: "user", content: message.text };
@@ -13,7 +16,7 @@ export function toModelMessages(messages: Message[]): ModelMessage[] {
           ...(message.text ? [{ type: "text" as const, text: message.text }] : []),
           ...message.toolCalls.map((call) => ({
             type: "tool-call" as const,
-            toolCallId: call.id,
+            toolCallId: callId(call.id),
             toolName: call.name,
             input: call.input,
           })),
@@ -24,7 +27,7 @@ export function toModelMessages(messages: Message[]): ModelMessage[] {
     return {
       role: "tool",
       content: [
-        { type: "tool-result", toolCallId: message.callId, toolName: message.name, output: { type, value: message.output } },
+        { type: "tool-result", toolCallId: callId(message.callId), toolName: message.name, output: { type, value: message.output } },
       ],
     };
   });

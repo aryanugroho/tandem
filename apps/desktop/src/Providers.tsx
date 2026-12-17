@@ -1,0 +1,191 @@
+import type { ProviderCheck } from "@tandem/core";
+import { Cpu, Eye, EyeOff, KeyRound, Server, X } from "@wonderblok/icons/react";
+import { type FormEvent, useEffect, useState } from "react";
+import type { Client, RuntimeChoice } from "./api.ts";
+import { BrandMark } from "./parts.tsx";
+import { type ProviderRow, usable, useProviders } from "./useProviders.ts";
+
+const row = "flex min-h-[58px] items-center gap-space-3 px-space-3 py-space-2 [&+&]:border-t [&+&]:border-line";
+const button = "h-[28px] shrink-0 rounded-radius-md border border-line px-space-3 text-ui-small";
+const chip = "shrink-0 rounded-radius-full px-space-2 text-ui-label";
+
+export function ProviderMark({ id }: { id: string }) {
+  return id === "openai-compatible" ? <Server size={12} className="shrink-0 text-ink-2" aria-hidden="true" /> : <BrandMark model={`${id}:`} />;
+}
+
+function about(provider: ProviderRow) {
+  if (provider.local) return "Local · on this Mac";
+  if (!provider.key) return "No key yet";
+  return `API key ${provider.key}${provider.fromEnv ? " · from the environment" : ""}`;
+}
+
+function Status({ provider }: { provider: ProviderRow }) {
+  if (!usable(provider)) return <span className="shrink-0 text-ui-meta text-ink-2">Not set up</span>;
+  if (!provider.check) return <span className="shrink-0 text-ui-meta text-ink-2">Checking…</span>;
+  const { status } = provider.check;
+  if (status === "ok") return <span className={`${chip} bg-ok-bg text-ok`}>{provider.local ? "Running" : "Connected"}</span>;
+  if (status === "rejected") return <span className={`${chip} bg-danger-bg text-danger`}>Key rejected</span>;
+  if (status === "no-credit") return <span className={`${chip} bg-warn-bg text-warn`}>Out of credit</span>;
+  return <span className={`${chip} bg-warn-bg text-warn`}>{provider.local ? "Not running" : "Not reachable"}</span>;
+}
+
+type SheetProps = { client: Client; provider: ProviderRow; onDone(): void; onClose(): void };
+
+/** The key is typed here, sent once and never read back. */
+function KeySheet({ client, provider, onDone, onClose }: SheetProps) {
+  const [key, setKey] = useState("");
+  const [shown, setShown] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<ProviderCheck | null>(provider.check);
+  const [failed, setFailed] = useState("");
+  const act = async (work: () => Promise<void>) => {
+    setBusy(true);
+    setFailed("");
+    try {
+      await work();
+    } catch (error) {
+      setFailed(String((error as Error).message));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const save = (event: FormEvent) => {
+    event.preventDefault();
+    void act(async () => {
+      const check = await client.saveKey(provider.id, key);
+      setKey("");
+      setResult(check);
+      onDone();
+      if (check.status === "ok") onClose();
+    });
+  };
+  const remove = () =>
+    act(async () => {
+      await client.removeKey(provider.id);
+      onDone();
+      onClose();
+    });
+  const problem = failed || (result && result.status !== "ok" ? `${provider.name} said ${result.message ?? result.status}` : "");
+  return (
+    <div className="fixed inset-0 z-20 flex items-center justify-center bg-ink/30" onKeyDown={(event) => event.key === "Escape" && onClose()}>
+      <form
+        role="dialog"
+        aria-modal="true"
+        aria-label={`${provider.name} API key`}
+        onSubmit={save}
+        className="flex w-[480px] flex-col gap-space-3 rounded-radius-ml bg-surface p-space-5 shadow-xl"
+      >
+        <div className="flex items-start gap-space-3">
+          <span className="flex size-[32px] shrink-0 items-center justify-center rounded-radius-md bg-accent-bg">
+            <KeyRound size={16} className="text-accent" aria-hidden="true" />
+          </span>
+          <div className="flex flex-col">
+            <h2 className="text-ui-strong">{provider.name} API key</h2>
+            <p className="text-ui-meta text-ink-2">Used for the {provider.name} models you pick.</p>
+          </div>
+          <button type="button" aria-label="Close" onClick={onClose} className="ml-auto">
+            <X size={16} />
+          </button>
+        </div>
+        <label className="flex flex-col gap-space-1 text-ui-label text-ink-2">
+          Key
+          <span className="flex items-center gap-space-2 rounded-radius-md border border-line px-space-2">
+            <input
+              autoFocus
+              type={shown ? "text" : "password"}
+              autoComplete="off"
+              spellCheck={false}
+              value={key}
+              placeholder={provider.key ?? "Paste the key"}
+              onChange={(event) => setKey(event.target.value)}
+              className="h-[30px] min-w-0 flex-1 bg-transparent font-mono text-ink outline-none"
+            />
+            <button type="button" aria-label={shown ? "Hide the key" : "Show the key"} onClick={() => setShown(!shown)}>
+              {shown ? <EyeOff size={14} /> : <Eye size={14} />}
+            </button>
+          </span>
+        </label>
+        {problem && (
+          <p role="alert" className="selectable rounded-radius-md bg-danger-bg p-space-3 text-ui-small break-words text-danger">
+            {problem}
+          </p>
+        )}
+        <p className="flex items-center gap-space-2 text-ui-meta text-ink-2">
+          <KeyRound size={12} aria-hidden="true" />
+          Stored in the macOS Keychain. Removing it here removes it there.
+        </p>
+        <div className="flex items-center gap-space-2">
+          {provider.key && !provider.fromEnv && (
+            <button type="button" disabled={busy} onClick={() => void remove()} className={`${button} text-danger`}>
+              Remove key
+            </button>
+          )}
+          <button type="button" onClick={onClose} className="ml-auto h-[28px] px-space-3 text-ui-small">
+            Cancel
+          </button>
+          <button type="submit" disabled={busy || key.trim() === ""} className="h-[28px] rounded-radius-md bg-accent px-space-3 text-ui-small text-surface disabled:opacity-40">
+            Save and test
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+export function Providers({ client, onError }: { client: Client; onError(cause: unknown): void }) {
+  const [providers, reload] = useProviders(client, onError);
+  const [runtimes, setRuntimes] = useState<RuntimeChoice[]>([]);
+  const [editing, setEditing] = useState<string | null>(null);
+  useEffect(() => void client.runtimes().then(setRuntimes, onError), [client, onError]);
+  const edited = providers.find((provider) => provider.id === editing);
+  return (
+    <div className="flex flex-col gap-space-5">
+      <section className="flex flex-col gap-space-2">
+        <h3 className="text-ui-label text-ink-2">Providers</h3>
+        <ul className="flex flex-col rounded-radius-ml border border-line">
+          {providers.map((provider) => (
+            <li key={provider.id} className={row}>
+              <span className="flex size-[32px] shrink-0 items-center justify-center rounded-radius-md bg-bg">
+                <ProviderMark id={provider.id} />
+              </span>
+              <div className="mr-auto flex min-w-0 flex-col">
+                <span className="text-ui-strong">{provider.name}</span>
+                <span className="truncate text-ui-meta text-ink-2">{about(provider)}</span>
+              </div>
+              <Status provider={provider} />
+              {!provider.local && (
+                <button type="button" aria-label={`${provider.key ? "Manage" : "Add key for"} ${provider.name}`} onClick={() => setEditing(provider.id)} className={button}>
+                  {!provider.key ? "Add key" : provider.check?.status === "rejected" ? "Update key" : "Manage"}
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+        <p className="text-ui-meta text-ink-2">Keys live in the macOS Keychain. Never in your folders, prompts or logs.</p>
+      </section>
+      <section className="flex flex-col gap-space-2">
+        <h3 className="text-ui-label text-ink-2">Runtimes</h3>
+        <ul className="flex flex-col rounded-radius-ml border border-line">
+          <li className={row}>
+            <Cpu size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
+            <div className="mr-auto flex flex-col">
+              <span>Native</span>
+              <span className="text-ui-meta text-ink-2">Built in. Works with every provider</span>
+            </div>
+            <span className={`${chip} bg-accent-bg text-accent`}>Default</span>
+          </li>
+          {runtimes.map((runtime) => (
+            <li key={runtime.id} className={row}>
+              <div className="mr-auto flex min-w-0 flex-col">
+                <span>{runtime.name}</span>
+                <span className="selectable text-ui-meta break-all text-ink-2">{runtime.installed ? "Through ACP" : `Not installed. ${runtime.install}`}</span>
+              </div>
+              {runtime.installed && <span className={`${chip} bg-ok-bg text-ok`}>Installed</span>}
+            </li>
+          ))}
+        </ul>
+      </section>
+      {edited && <KeySheet client={client} provider={edited} onDone={() => void reload()} onClose={() => setEditing(null)} />}
+    </div>
+  );
+}

@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { findInstructions, findProgram, type PreparedRuntime, type Runtime, runtimes as installable, signInCommand, runTurn } from "@tandem/agent";
 import { type AgentEvent, type Answer, type ModelProvider, type ProjectSettings, replyLanguages, type UndoMode } from "@tandem/core";
+import { isModelSpec, type ProviderName, providerNames } from "@tandem/providers";
 import { addMemory, editMemory, listMemory, removeMemory, type Store } from "@tandem/store";
 import {
   canonicalPath,
@@ -21,13 +22,14 @@ import {
 import { loadAgentSettings, saveAgentSettings } from "./agents.ts";
 import type { McpService } from "./mcp.ts";
 import { isEditor, openWith } from "./open.ts";
+import type { ProviderService } from "./providers.ts";
 import { type Handler, HttpError, sendJson } from "./server.ts";
 
 export type AppOptions = {
   store: Store;
   storageRoot: string;
   denied: string[];
-  provider: () => ModelProvider;
+  provider: (model?: string) => ModelProvider;
   /** "vendor:model", shown by clients. */
   model: () => string;
   /** Opens a worktree in the user's editor. Only tests replace it. */
@@ -39,6 +41,7 @@ export type AppOptions = {
   mcp: McpService;
   /** Where the coordinator settings are kept. */
   agentsFile: string;
+  providers: ProviderService;
 };
 
 const maxBodyBytes = 1024 * 1024;
@@ -59,6 +62,12 @@ async function readBody(request: IncomingMessage): Promise<Record<string, unknow
   }
   if (typeof body !== "object" || body === null) throw new HttpError(400, "request body must be an object");
   return body as Record<string, unknown>;
+}
+
+function providerNamed(id: string): ProviderName {
+  const found = providerNames.find((name) => name === id);
+  if (!found) throw new HttpError(404, "unknown provider");
+  return found;
 }
 
 function text(value: unknown, name: string): string {
@@ -89,7 +98,7 @@ function projectFolder(value: unknown, own: string[]): Folder {
   return { path: real, access: input["access"] === "ro" ? "ro" : "rw", trusted: input["trusted"] === true };
 }
 
-export function createApp({ store, storageRoot, denied, provider, model, open = openWith, runtimes = installable, agentHomes, mcp, agentsFile }: AppOptions): Handler {
+export function createApp({ store, storageRoot, denied, provider, model, open = openWith, runtimes = installable, agentHomes, mcp, agentsFile, providers }: AppOptions): Handler {
   const running = new Map<string, AbortController>();
   // Keyed by plan or approval id. A client that reconnects finds what is still waiting on its session.
   const approvals = new Map<string, { sessionId: string; answer: (answer: Answer) => void }>();
@@ -116,7 +125,7 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
   };
 
   /** Runs one turn to the end. It keeps going if the client leaves; only cancel stops it. */
-  async function turn(sessionId: string, message: string, runtime: PreparedRuntime | undefined, write: (line: string) => void): Promise<void> {
+  async function turn(sessionId: string, message: string, runtime: PreparedRuntime | undefined, chosenModel: string | undefined, write: (line: string) => void): Promise<void> {
     const controller = new AbortController();
     running.set(sessionId, controller);
     const emit = (threadId: string | null, event: AgentEvent) =>
@@ -142,7 +151,7 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
         ...(runtime ? { runtime } : {}),
         ...(servers ? { mcp: servers } : {}),
         agents: loadAgentSettings(agentsFile),
-        provider: provider(),
+        provider: provider(chosenModel),
         signal: controller.signal,
         approve,
         emit,
@@ -225,6 +234,27 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
         if (!saved) throw new HttpError(400, "unknown coordinator setting");
         return sendJson(response, 200, saved);
       }
+      case "GET providers":
+        return sendJson(response, 200, providers.list());
+      case "GET providers/:id/check":
+        return sendJson(response, 200, await providers.check(providerNamed(id!)));
+      case "POST providers/:id/key": {
+        const name = providerNamed(id!);
+        const key = text((await readBody(request))["key"], "key");
+        try {
+          providers.save(name, key.trim());
+        } catch (error) {
+          throw new HttpError(400, redact((error as Error).message, [key.trim()]));
+        }
+        return sendJson(response, 200, await providers.check(name));
+      }
+      case "POST providers/:id/remove":
+        try {
+          providers.remove(providerNamed(id!));
+        } catch {
+          throw new HttpError(400, "there is no saved key to remove");
+        }
+        return sendJson(response, 200, providers.list());
       case "GET projects":
         return sendJson(response, 200, store.projects());
       case "POST projects": {
@@ -331,9 +361,11 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
             ? { ...runtimes[chosen]!, profile: path.join(agentHomes, chosen) }
             : undefined;
         if (chosen !== undefined && !runtime) throw new HttpError(400, "unknown runtime");
+        const chosenModel = body["model"];
+        if (chosenModel !== undefined && !isModelSpec(chosenModel)) throw new HttpError(400, "unknown model");
         if (running.has(id!)) throw new HttpError(409, "this conversation is already working");
         response.writeHead(200, { "content-type": "application/x-ndjson" });
-        await turn(id!, message, runtime, (line) => void (response.destroyed || response.write(line)));
+        await turn(id!, message, runtime, chosenModel, (line) => void (response.destroyed || response.write(line)));
         response.end();
         return;
       }
