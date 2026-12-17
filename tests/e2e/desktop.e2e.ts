@@ -433,6 +433,27 @@ describe("the desktop UI, end to end", () => {
     await page.getByRole("navigation", { name: "Conversations" }).getByRole("button", { name: "restore-app" }).waitFor();
     await shot("rail");
     await page.getByRole("button", { name: "Expand sidebar" }).click();
+
+    // A small window: the sidebar slides over, and threads are a tab beside the chat.
+    const size = page.viewportSize()!;
+    await page.setViewportSize({ width: 480, height: 860 });
+    await page.getByRole("button", { name: /^Show sidebar/ }).waitFor();
+    await page.getByRole("navigation", { name: "Views" }).getByRole("button", { name: "Chat" }).click();
+    await shot("small-chat");
+    await page.getByRole("navigation", { name: "Views" }).getByRole("button", { name: /^Threads/ }).click();
+    await shot("small-threads");
+    await page.getByRole("button", { name: /^Show sidebar/ }).click();
+    await shot("small-sidebar");
+    const drawer = page.getByRole("dialog", { name: "Navigation" });
+    await drawer.getByRole("button", { name: /^Settings/ }).click();
+    await drawer.getByRole("button", { name: "Permissions and quota" }).click();
+    await shot("small-settings");
+    await page.getByRole("button", { name: "Back to Home" }).click();
+    await shot("small-home");
+    // Nothing may push the page wider than the window.
+    if ((await page.evaluate<number>("document.documentElement.scrollWidth")) > 480) throw new Error("the small window scrolls sideways");
+    await page.setViewportSize(size);
+    await page.getByRole("button", { name: /^Show sidebar/ }).waitFor({ state: "detached" });
     expect(problems).toEqual([]);
   }, 90_000);
 });
