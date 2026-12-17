@@ -12,6 +12,7 @@ type Props = {
 };
 
 const activity = (thread: ThreadView, now: number) => {
+  if (thread.needsYou) return "needs you";
   if (thread.status !== "running") {
     return thread.status === "completed" ? `done in ${duration(thread.endedAt! - thread.startedAt)}` : stateLabel(thread.status).toLowerCase();
   }
@@ -34,7 +35,7 @@ function Detail({ thread, model, onSelect }: { thread: ThreadView } & Pick<Props
       <div className="selectable flex flex-col gap-space-3 overflow-y-auto px-space-4 pb-space-4">
         <p className="flex items-center gap-space-1 text-ui-meta text-ink-2">
           <BrandMark model={model} />
-          {modelName(model)} · Researcher · This Mac
+          {modelName(model)} · {thread.edits ? "Coder" : "Researcher"} · This Mac
         </p>
         <p className="text-ui-meta text-ink-2">Started by the coordinator from your {clock(thread.originAt)} message</p>
         <div className="rounded-radius-ml bg-bg p-space-3">
@@ -82,7 +83,7 @@ export function ThreadsPanel({ threads, selected, model, now, onSelect, onClose 
                 {members.map((member) => (
                   <button key={member.id} type="button" onClick={() => onSelect(member.id)} className="flex items-start gap-space-2 rounded-radius-md p-space-2 text-left hover:bg-bg">
                     <span className="flex h-[19px] items-center">
-                      <StateIcon state={member.status} />
+                      <StateIcon state={member.needsYou ? "needsYou" : member.status} />
                     </span>
                     <span className="flex min-w-0 flex-1 flex-col gap-space-1">
                       <span className="flex items-center gap-space-1">

@@ -7,6 +7,11 @@ import { runCli } from "./cli.ts";
 const terminal = {
   write: (text: string) => void process.stdout.write(text),
   confirm: async (question: string) => {
+    // Approvals come from a person at a terminal, never from piped input.
+    if (!process.stdin.isTTY) {
+      process.stdout.write(`${question} no (not a terminal)\n`);
+      return false;
+    }
     const prompt = createInterface({ input: process.stdin, output: process.stdout });
     const answer = await prompt.question(`${question} [y/N] `);
     prompt.close();

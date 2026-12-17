@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import type { AgentEvent, Message } from "@tandem/core";
-import { canonicalPath, type Folder } from "@tandem/tools";
+import { canonicalPath, type Change, type Folder } from "@tandem/tools";
 
 export type Project = { id: string; name: string; folders: Folder[] };
 export type Session = { id: string; projectId: string | null };
@@ -41,6 +41,11 @@ const migrations = [
    CREATE TABLE events (seq INTEGER PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
      thread_id TEXT, body TEXT NOT NULL);`,
   `ALTER TABLE events ADD COLUMN at INTEGER NOT NULL DEFAULT 0;`,
+  // A checkpoint is the changes one user message led to. The old content lives here, in Tandem's private
+  // data, so nothing is added to the user's repository.
+  `CREATE TABLE changes (seq INTEGER PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+     checkpoint INTEGER NOT NULL, path TEXT NOT NULL, before TEXT, after TEXT NOT NULL,
+     undone INTEGER NOT NULL DEFAULT 0);`,
 ];
 
 export function openStore(file: string) {
@@ -148,6 +153,31 @@ export function openStore(file: string) {
          FROM threads WHERE session_id = ? ORDER BY rowid`,
         sessionId,
       ),
+
+    addChange(sessionId: string, checkpoint: number, change: Change): number {
+      const result = run(
+        "INSERT INTO changes (session_id, checkpoint, path, before, after) VALUES (?, ?, ?, ?, ?)",
+        sessionId,
+        checkpoint,
+        change.path,
+        change.before,
+        change.after,
+      );
+      return Number(result.lastInsertRowid);
+    },
+    removeChange(seq: number): void {
+      run("DELETE FROM changes WHERE seq = ?", seq);
+    },
+    /** What can still be undone for one checkpoint, oldest first. */
+    checkpoint: (id: number): (Change & { sessionId: string })[] =>
+      all<Change & { sessionId: string }>(
+        `SELECT session_id AS sessionId, path, before, after FROM changes
+         WHERE checkpoint = ? AND undone = 0 ORDER BY seq`,
+        id,
+      ),
+    markUndone(checkpoint: number): void {
+      run("UPDATE changes SET undone = 1 WHERE checkpoint = ?", checkpoint);
+    },
 
     addEvent(sessionId: string, threadId: string | null, event: AgentEvent): StoredEvent {
       const at = Date.now();

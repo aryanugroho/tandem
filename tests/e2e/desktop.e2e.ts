@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { chromium, type Browser, type Page } from "playwright-core";
@@ -19,6 +19,10 @@ const call = (id: string, name: string, input: unknown): ModelEvent => ({ type: 
 function reply(request: ModelRequest): ModelEvent[] {
   const results = request.messages.filter((message) => message.role === "tool").length;
   const usage: ModelEvent = { type: "usage", inputTokens: 900, outputTokens: 100 };
+  if (request.messages.findLast((message) => message.role === "user")!.text === "Write down the rule") {
+    if (request.messages.at(-1)!.role === "tool") return [{ type: "text", text: "Left it as it was." }, usage];
+    return [call("rule", "write_file", { path: "AGENTS.md", content: "Never restore over uncommitted changes." }), usage];
+  }
   if (request.system.startsWith("You are the coordinator")) {
     if (results > 0) return [{ type: "text", text: "Both threads are back: restore() overwrites without asking." }, usage];
     const tasks = [
@@ -101,6 +105,14 @@ describe("the desktop UI, end to end", () => {
     await page.getByRole("navigation").getByRole("button", { name: /Is restore safe/ }).click();
     await page.getByText("Both threads are back").waitFor();
     await page.getByText("2 of 2 done").waitFor();
+    await page.getByRole("textbox", { name: "Message" }).fill("Write down the rule");
+    await page.keyboard.press("Enter");
+    const card = page.getByRole("region", { name: "Coordinator needs you" });
+    await card.waitFor();
+    await shot("approval");
+    await card.getByRole("button", { name: "Deny" }).click();
+    await page.getByText("Left it as it was.").waitFor();
+    expect(existsSync(path.join(project, "AGENTS.md"))).toBe(false);
     expect(problems).toEqual([]);
   });
 });

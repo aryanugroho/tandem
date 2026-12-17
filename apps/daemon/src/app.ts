@@ -2,9 +2,9 @@ import type { IncomingMessage } from "node:http";
 import { homedir } from "node:os";
 import path from "node:path";
 import { runTurn } from "@tandem/agent";
-import type { AgentEvent, ModelProvider } from "@tandem/core";
+import type { AgentEvent, Answer, ModelProvider } from "@tandem/core";
 import type { Store } from "@tandem/store";
-import { canonicalPath, type Folder, redact } from "@tandem/tools";
+import { canonicalPath, type Folder, redact, undoChanges } from "@tandem/tools";
 import { type Handler, HttpError, sendJson } from "./server.ts";
 
 export type AppOptions = {
@@ -60,8 +60,8 @@ function projectFolder(value: unknown): Folder {
 
 export function createApp({ store, storageRoot, denied, provider, model }: AppOptions): Handler {
   const running = new Map<string, AbortController>();
-  // Keyed by plan id. A client that reconnects finds what is still waiting on its session.
-  const approvals = new Map<string, { sessionId: string; answer: (approved: boolean) => void }>();
+  // Keyed by plan or approval id. A client that reconnects finds what is still waiting on its session.
+  const approvals = new Map<string, { sessionId: string; answer: (answer: Answer) => void }>();
 
   const session = (id: string) => {
     const found = store.session(id);
@@ -75,14 +75,14 @@ export function createApp({ store, storageRoot, denied, provider, model }: AppOp
     running.set(sessionId, controller);
     const emit = (threadId: string | null, event: AgentEvent) =>
       write(`${JSON.stringify(store.addEvent(sessionId, threadId, event))}\n`);
-    const approvePlan = (planId: string) =>
-      new Promise<boolean>((resolve) => {
-        const answer = (approved: boolean) => {
-          approvals.delete(planId);
-          resolve(approved);
+    const approve = (id: string) =>
+      new Promise<Answer>((resolve) => {
+        const answer = (given: Answer) => {
+          approvals.delete(id);
+          resolve(given);
         };
-        approvals.set(planId, { sessionId, answer });
-        controller.signal.addEventListener("abort", () => answer(false), { once: true });
+        approvals.set(id, { sessionId, answer });
+        controller.signal.addEventListener("abort", () => answer("deny"), { once: true });
       });
     try {
       await runTurn({
@@ -93,7 +93,7 @@ export function createApp({ store, storageRoot, denied, provider, model }: AppOp
         text: message,
         provider: provider(),
         signal: controller.signal,
-        approvePlan,
+        approve,
         emit,
       });
     } catch (error) {
@@ -136,7 +136,7 @@ export function createApp({ store, storageRoot, denied, provider, model }: AppOp
         return sendJson(response, 200, {
           ...session(id!),
           running: running.has(id!),
-          pendingPlans: [...approvals].filter(([, waiting]) => waiting.sessionId === id).map(([planId]) => planId),
+          pending: [...approvals].filter(([, waiting]) => waiting.sessionId === id).map(([waitingId]) => waitingId),
           messages: store.messages(id!),
           threads: store.threads(id!),
         });
@@ -156,11 +156,23 @@ export function createApp({ store, storageRoot, denied, provider, model }: AppOp
         session(id!);
         running.get(id!)?.abort();
         return sendJson(response, 200, { ok: true });
+      case "POST checkpoints/:id/undo": {
+        const checkpoint = Number(id);
+        const changes = store.checkpoint(checkpoint);
+        const sessionId = changes[0]?.sessionId;
+        if (!sessionId) throw new HttpError(404, "nothing to undo");
+        if (running.has(sessionId)) throw new HttpError(409, "this conversation is still working");
+        const { restored, conflicts } = undoChanges(changes);
+        if (conflicts.length) throw new HttpError(409, `changed again since, nothing was undone: ${conflicts.join(", ")}`);
+        store.markUndone(checkpoint);
+        store.addEvent(sessionId, null, { type: "undone", checkpoint, restored });
+        return sendJson(response, 200, { restored });
+      }
       case "POST approvals/:id": {
         const { approved } = await readBody(request);
         const waiting = approvals.get(id!);
         if (!waiting) throw new HttpError(404, "nothing is waiting for that approval");
-        waiting.answer(approved === true);
+        waiting.answer(approved === "turn" ? "turn" : approved === true ? "once" : "deny");
         return sendJson(response, 200, { ok: true });
       }
       default:

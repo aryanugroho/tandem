@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
@@ -141,7 +141,7 @@ describe("turns", () => {
     const first = call(`/sessions/${id}/messages`, { body: { text: "go" } });
     await until(async () => (await planIn(id)) !== undefined);
     expect((await call(`/sessions/${id}/messages`, { body: { text: "again" } })).status).toBe(409);
-    expect((await call(`/sessions/${id}`)).body.pendingPlans).toEqual([await planIn(id)]);
+    expect((await call(`/sessions/${id}`)).body.pending).toEqual([await planIn(id)]);
     expect((await call(`/approvals/${await planIn(id)}`, { body: { approved: true } })).status).toBe(200);
     await first;
     expect((await call(`/sessions/${id}`)).body.threads).toMatchObject([{ title: "t", status: "completed" }]);
@@ -155,6 +155,35 @@ describe("turns", () => {
     expect((await call(`/sessions/${other}`)).body.threads).toEqual([]);
   });
 
+  it("asks before a risky write, then undoes the whole checkpoint", async () => {
+    const created = (await call("/projects", { body: { name: "w", folders: [{ path: project, trusted: true }] } })).body;
+    const write = (file: string) => ({ type: "tool-call" as const, call: { id: file, name: "write_file", input: { path: file, content: file } } });
+    const at = (file: string) => path.join(project, file);
+    const id = await newSession(created.id);
+    reply([write("plain.txt"), write("AGENTS.md"), write("CLAUDE.md"), write("GEMINI.md")]);
+    const turn = call(`/sessions/${id}/messages`, { body: { text: "write them" } });
+    for (const approved of ["turn", true, false]) {
+      let pending: string[] = [];
+      await until(async () => (pending = (await call(`/sessions/${id}`)).body.pending).length === 1);
+      const busy = (await eventsOf(id)).find((entry) => entry.event.type === "changed") as any;
+      expect((await call(`/checkpoints/${busy.event.checkpoint}/undo`, { method: "POST" })).status).toBe(409);
+      await call(`/approvals/${pending[0]}`, { body: { approved } });
+      await until(async () => !(await call(`/sessions/${id}`)).body.pending.includes(pending[0]));
+    }
+    const events = (await turn).body as any[];
+    const checkpoint = events.find((entry) => entry.event.type === "changed").event.checkpoint;
+    expect(events.flatMap((entry) => (entry.event.type === "approval-answer" ? [entry.event.answer] : []))).toEqual(["turn", "once", "deny"]);
+
+    writeFileSync(at("plain.txt"), "my edit");
+    const refused = await call(`/checkpoints/${checkpoint}/undo`, { method: "POST" });
+    expect([refused.status, refused.body.error]).toEqual([409, expect.stringContaining("plain.txt")]);
+    writeFileSync(at("plain.txt"), "plain.txt");
+    const undone = await call(`/checkpoints/${checkpoint}/undo`, { method: "POST" });
+    expect(undone.body.restored).toEqual([at("plain.txt"), at("AGENTS.md"), at("CLAUDE.md")]);
+    expect(existsSync(at("plain.txt"))).toBe(false);
+    expect((await eventsOf(id)).at(-1)!.event.type).toBe("undone");
+    expect((await call(`/checkpoints/${checkpoint}/undo`, { method: "POST" })).status).toBe(404);
+  });
   it("finishes the turn when the client leaves", async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));

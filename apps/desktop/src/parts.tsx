@@ -1,4 +1,4 @@
-import { CircleAlert, CircleCheck, CircleDashed, CircleStop, FileText, Folder, LoaderCircle, Search } from "@wonderblok/icons/react";
+import { CircleAlert, CircleCheck, CircleDashed, CircleStop, FileText, Folder, LoaderCircle, Search, SquarePen } from "@wonderblok/icons/react";
 import { brandMarks } from "./brand-marks.ts";
 import type { Step, ThreadState } from "./view.ts";
 
@@ -22,11 +22,16 @@ const tools = {
   read_file: { Icon: FileText, verb: "Read", field: "path" },
   list_directory: { Icon: Folder, verb: "Listed", field: "path" },
   search_files: { Icon: Search, verb: "Searched", field: "query" },
+  write_file: { Icon: SquarePen, verb: "Wrote", attempt: "Write", field: "path" },
+  edit_file: { Icon: SquarePen, verb: "Edited", attempt: "Edit", field: "path" },
 } as const;
 
 /** One tool call: what it did, to what, how long it took and whether it failed. */
 export function StepRow({ step }: { step: Step }) {
-  const { Icon, verb, field } = tools[step.call.name as keyof typeof tools] ?? { Icon: FileText, verb: step.call.name, field: "path" };
+  const known = tools[step.call.name as keyof typeof tools] ?? { Icon: FileText, verb: step.call.name, field: "path" };
+  const { Icon, field } = known;
+  // A change that is still waiting, or was refused, did not happen.
+  const verb = "attempt" in known && (!step.done || step.isError) ? known.attempt : known.verb;
   const input = (step.call.input ?? {}) as Record<string, unknown>;
   return (
     <div className={`flex min-w-0 items-center gap-space-2 text-ui-meta ${step.isError ? "text-danger" : "text-ink-2"}`}>
@@ -55,11 +60,12 @@ const states = {
   cancelled: { Icon: CircleStop, color: "text-ink-2", label: "Stopped" },
   interrupted: { Icon: CircleStop, color: "text-warn", label: "Interrupted" },
   waiting: { Icon: CircleDashed, color: "text-ink-2", label: "Not started" },
+  needsYou: { Icon: CircleAlert, color: "text-warn", label: "Needs you" },
 };
 
 export const stateLabel = (state: ThreadState) => states[state].label;
 
-export function StateIcon({ state, size = 14 }: { state: ThreadState | "waiting"; size?: number }) {
+export function StateIcon({ state, size = 14 }: { state: keyof typeof states; size?: number }) {
   const { Icon, color, label } = states[state];
   return <Icon size={size} className={`shrink-0 ${color}`} role="img" aria-label={label} />;
 }

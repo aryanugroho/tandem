@@ -15,6 +15,8 @@ export type Policy = {
   allowedHosts: string[];
   /** Tandem's own data: the launch token there would let an agent approve itself. */
   denied?: string[];
+  /** Folders where every write asks, such as saved memory. */
+  guarded?: string[];
 };
 
 export function isDenied(policy: Policy, target: string): boolean {
@@ -47,6 +49,9 @@ const ruleSafeGit = new Set(["status", "diff", "log", "show", "rev-parse", "ls-f
 
 // Writing these can make git, an editor or an agent run a command later, so it is never silent.
 const executableConfig = new Set([".git", ".husky", ".vscode", ".claude", ".cursor", ".codex", ".gemini", ".agents", ".mcp.json"]);
+
+// Every later run reads these as instructions, so planted text would outlive the conversation.
+const instructionFiles = new Set(["agents.md", "claude.md", "gemini.md"]);
 
 function folderFor(folders: Folder[], target: string): Folder | undefined {
   // The deepest folder wins, so a read-only folder nested in a writable one stays read-only.
@@ -101,10 +106,16 @@ export function decide(role: Role, action: Action, policy: Policy): Decision {
   }
   if (!folder) return { kind: "ask", reason: "writing outside the project folders", path: target };
   if (folder.access === "ro") return { kind: "deny", reason: "this folder is read-only" };
+  if ((policy.guarded ?? []).some((memory) => isInside(canonicalPath(memory), target))) {
+    return { kind: "ask", reason: "saved memory is read by every later conversation", path: target };
+  }
   if (!folder.trusted) return { kind: "ask", reason: "this folder is not trusted", path: target };
   const inside = path.relative(folder.path, target).toLowerCase().split(path.sep);
   if (inside.some((segment) => executableConfig.has(segment))) {
     return { kind: "ask", reason: "this file can run commands", path: target };
+  }
+  if (instructionFiles.has(inside.at(-1)!)) {
+    return { kind: "ask", reason: "this file tells agents how to behave", path: target };
   }
   if (action.type === "delete" && !action.checkpointed) {
     return { kind: "ask", reason: "deleting without a checkpoint", path: target };

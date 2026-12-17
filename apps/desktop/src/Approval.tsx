@@ -1,0 +1,54 @@
+import type { Answer } from "@tandem/core";
+import { CircleAlert, CornerDownRight } from "@wonderblok/icons/react";
+import { type ApprovalItem, clock, tilde } from "./view.ts";
+
+type Props = {
+  item: ApprovalItem;
+  /** The thread that asks, or the coordinator. */
+  who: string;
+  running: boolean;
+  onAnswer(id: string, answer: Answer): void;
+};
+
+const outcomes = { once: "Allowed", turn: "Allowed for this plan", deny: "Denied" };
+
+export function Approval({ item, who, running, onAnswer }: Props) {
+  const action = item.tool === "write_file" ? "write" : "edit";
+  if (item.answer || !running) {
+    return (
+      <p className="pl-[22px] text-ui-meta text-ink-2">
+        {item.answer ? outcomes[item.answer] : "Not answered"}: {action} {tilde(item.path)}
+      </p>
+    );
+  }
+  return (
+    <section aria-label={`${who} needs you`} className="flex flex-col gap-space-2 rounded-radius-ml bg-warn-bg p-space-3">
+      <div className="flex items-center gap-space-2">
+        <CircleAlert size={14} className="text-warn" aria-hidden="true" />
+        <h2 className="text-ui-strong">{who} needs you</h2>
+        <p className="text-ui-meta text-ink-2">· {clock(item.at)}</p>
+      </div>
+      <p>
+        I want to {action} {tilde(item.path)}. Allow it?
+      </p>
+      <pre className="selectable max-h-[160px] overflow-auto rounded-radius-md border border-line bg-surface p-space-3 font-mono text-ui-small whitespace-pre-wrap">
+        {item.preview}
+      </pre>
+      <p className="flex items-center gap-space-1 text-ui-meta text-ink-2">
+        <CornerDownRight size={12} aria-hidden="true" />
+        Your safety rules ask first: {item.reason}.
+      </p>
+      <div className="flex items-center gap-space-2">
+        <button type="button" onClick={() => onAnswer(item.approvalId, "once")} className="h-[26px] rounded-radius-md bg-accent px-space-3 text-ui-strong text-surface">
+          Allow once
+        </button>
+        <button type="button" onClick={() => onAnswer(item.approvalId, "turn")} className="h-[26px] rounded-radius-md border border-line bg-surface px-space-3">
+          Allow for this plan
+        </button>
+        <button type="button" onClick={() => onAnswer(item.approvalId, "deny")} className="h-[26px] rounded-radius-md border border-line bg-surface px-space-3 text-danger">
+          Deny
+        </button>
+      </div>
+    </section>
+  );
+}
