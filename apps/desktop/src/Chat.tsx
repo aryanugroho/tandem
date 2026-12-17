@@ -8,7 +8,7 @@ import { Comparison } from "./Comparison.tsx";
 import { HeldCard } from "./HeldCard.tsx";
 import { QuotaCard } from "./QuotaCard.tsx";
 import { BrandMark, mcpCall, StateIcon, StepRow, TandemMark } from "./parts.tsx";
-import { AnswerChips, DocumentCard, LinkCards } from "./Sources.tsx";
+import { AnswerChips, DocumentCard, type FileOpener, LinkCards } from "./Sources.tsx";
 import { clock, closesTurn, compactCount, type Item, linksIn, type Source, sourcesFor, tilde, type ThreadView, type View, writtenAt } from "./view.ts";
 
 type Props = {
@@ -36,7 +36,7 @@ type Props = {
   documents: Artifact[];
   onDocument(document: Artifact): void;
   onLink(url: string): void;
-  onFile(file: string): void;
+  opener: FileOpener;
   onSources(sources: Source[]): void;
 };
 
@@ -273,7 +273,7 @@ export function Transcript(props: Props) {
               </div>
             )}
             <p className="whitespace-pre-wrap">{item.text}</p>
-            <AnswerChips text={item.text} sources={sourcesFor(view, index)} listed={closesTurn(view.items, index)} onSources={props.onSources} onFile={props.project ? props.onFile : undefined} />
+            <AnswerChips text={item.text} sources={sourcesFor(view, index)} listed={closesTurn(view.items, index)} onSources={props.onSources} opener={props.opener} />
             <MessageActions text={item.text} at={item.at} />
           </div>
         );

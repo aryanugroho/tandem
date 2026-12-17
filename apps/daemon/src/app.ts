@@ -453,7 +453,8 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
       // Only the user asks for this, and only web addresses are opened.
       case "POST open-link": {
         const url = URL.parse(text((await readBody(request))["url"], "url"));
-        if (url?.protocol !== "https:" && url?.protocol !== "http:") throw new HttpError(400, "only web addresses can be opened");
+        // A name and password in front of the host is how one address is dressed up as another.
+        if ((url?.protocol !== "https:" && url?.protocol !== "http:") || url.username || url.password) throw new HttpError(400, "only web addresses can be opened");
         await browse(url.href);
         return sendJson(response, 200, {});
       }

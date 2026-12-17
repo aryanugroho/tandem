@@ -1,8 +1,8 @@
 import { ChevronLeft, ExternalLink, FileText, PanelRight, X } from "@wonderblok/icons/react";
 import { fileRefs, readAs, type Source, tilde } from "./view.ts";
 
-// Only what matched as an address gets here.
-const host = (url: string) => url.split("/")[2]!;
+// Only addresses that parse get here. Shown as the browser will reach it, so a look-alike name shows as what it is.
+const host = (url: string) => URL.parse(url)!.host;
 const name = (file: string) => file.split("/").at(-1)!;
 const chip = "flex h-[26px] items-center gap-space-1 rounded-radius-full border border-line px-space-2 text-ui-small";
 
@@ -31,11 +31,18 @@ export function LinkCards({ links, onOpen }: { links: string[]; onOpen(url: stri
   ));
 }
 
-type ChipsProps = { text: string; sources: Source[]; listed: boolean; onSources(sources: Source[]): void; onFile: ((file: string) => void) | undefined };
+/** What a click on a file does, if it can be shown at all. */
+export type FileOpener = (file: string) => (() => void) | undefined;
+
+type ChipsProps = { text: string; sources: Source[]; listed: boolean; onSources(sources: Source[]): void; opener: FileOpener };
 
 /** Under an answer: what it drew on, and the places in files it names. */
-export function AnswerChips({ text, sources, listed, onSources, onFile }: ChipsProps) {
-  const places = onFile ? fileRefs(text).flatMap((ref) => (readAs(ref, sources) ? [{ ref, file: readAs(ref, sources)! }] : [])) : [];
+export function AnswerChips({ text, sources, listed, onSources, opener }: ChipsProps) {
+  const places = fileRefs(text).flatMap((ref) => {
+    const file = readAs(ref, sources);
+    const open = file === undefined ? undefined : opener(file);
+    return open ? [{ ref, open }] : [];
+  });
   if (!(listed && sources.length) && !places.length) return null;
   return (
     <div className="flex flex-wrap gap-space-2">
@@ -47,8 +54,8 @@ export function AnswerChips({ text, sources, listed, onSources, onFile }: ChipsP
           {sources.length} {sources.length === 1 ? "source" : "sources"}
         </button>
       )}
-      {places.map(({ ref, file }) => (
-        <button key={ref} type="button" title="Show in Finder" onClick={() => onFile!(file)} className={chip}>
+      {places.map(({ ref, open }) => (
+        <button key={ref} type="button" title="Show in Finder" onClick={open} className={chip}>
           <FileText size={12} className="text-ink-2" aria-hidden="true" />
           {name(ref)}
         </button>
@@ -77,9 +84,24 @@ export function DocumentCard({ title, version, onOpen }: { title: string; versio
   );
 }
 
-type PanelProps = { sources: Source[]; full: boolean; onOpen(source: Source): void; onClose(): void };
+/** A row in the list; one that cannot be shown is read, not pressed. */
+function SourceRow({ source, onOpen }: { source: Source; onOpen: (() => void) | undefined }) {
+  const Row = onOpen ? "button" : "div";
+  return (
+    <Row {...(onOpen ? { type: "button" as const, onClick: onOpen } : {})} className="flex w-full flex-col gap-space-1 py-space-3 text-left">
+      <span className="flex items-center gap-space-2 text-ui-meta text-ink-2">
+        <Mark source={source} />
+        {source.kind === "link" ? host(source.target) : "this Mac"}
+      </span>
+      <span className="truncate text-ui-strong">{source.kind === "link" ? source.target : name(source.target)}</span>
+      {source.kind === "file" && <span className="truncate text-ui-meta text-ink-2">{tilde(source.target)}</span>}
+    </Row>
+  );
+}
 
-export function SourcesPanel({ sources, full, onOpen, onClose }: PanelProps) {
+type PanelProps = { sources: Source[]; full: boolean; opener: FileOpener; onLink(url: string): void; onClose(): void };
+
+export function SourcesPanel({ sources, full, opener, onLink, onClose }: PanelProps) {
   const title = `${sources.length} ${sources.length === 1 ? "source" : "sources"}`;
   return (
     <aside aria-label="Sources" className={full ? "flex min-h-0 flex-1 flex-col" : "flex w-[400px] shrink-0 flex-col border-l border-line"}>
@@ -97,14 +119,7 @@ export function SourcesPanel({ sources, full, onOpen, onClose }: PanelProps) {
       <ul className="flex flex-col divide-y divide-line overflow-y-auto px-space-4 pb-space-4">
         {sources.map((source) => (
           <li key={source.target}>
-            <button type="button" onClick={() => onOpen(source)} className="flex w-full flex-col gap-space-1 py-space-3 text-left">
-              <span className="flex items-center gap-space-2 text-ui-meta text-ink-2">
-                <Mark source={source} />
-                {source.kind === "link" ? host(source.target) : "this Mac"}
-              </span>
-              <span className="truncate text-ui-strong">{source.kind === "link" ? source.target : name(source.target)}</span>
-              {source.kind === "file" && <span className="truncate text-ui-meta text-ink-2">{tilde(source.target)}</span>}
-            </button>
+            <SourceRow source={source} onOpen={source.kind === "link" ? () => onLink(source.target) : opener(source.target)} />
           </li>
         ))}
       </ul>

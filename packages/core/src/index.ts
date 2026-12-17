@@ -61,7 +61,7 @@ export type AgentEvent =
   | { type: "tool-start"; call: ToolCall }
   /** `output` is kept for commands and MCP tools, whose result the app shows. */
   /** `file` is what an outside agent says the step read or wrote; Tandem's own tools say it in their input. */
-  | { type: "tool-end"; callId: string; name: string; isError: boolean; durationMs: number; output?: string; file?: FileTouch }
+  | { type: "tool-end"; callId: string; name: string; isError: boolean; durationMs: number; output?: string; files?: FileTouch[] }
   | { type: "quota"; agent: string; windows: QuotaWindow[] }
   | ({ type: "usage" } & Usage)
   | { type: "done"; text: string }

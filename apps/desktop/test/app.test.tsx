@@ -1027,7 +1027,7 @@ describe("what an answer drew on", () => {
   ];
   const wrote = (callId: string, path: string) => [
     stored({ type: "tool-start", call: { id: callId, name: "Write plan", input: {} } }),
-    stored({ type: "tool-end", callId, name: "Write plan", isError: false, durationMs: 1, file: { path, access: "write" as const } }),
+    stored({ type: "tool-end", callId, name: "Write plan", isError: false, durationMs: 1, files: [{ path, access: "write" as const }] }),
   ];
   const artifact = { path: "/Users/me/Tandem/artifacts/app/restore-plan.md", tool: "tandem" as const, kind: "artifact" as const, title: "restore-plan.md", at: 1, messages: 0, source: "s", projectId: "p1", copied: true };
 
@@ -1044,6 +1044,9 @@ describe("what an answer drew on", () => {
       ...read("2", "/elsewhere/notes.md"),
       ...read("3", "gone.ts", true),
       ...wrote("4", "../../artifacts/app/restore-plan.md"),
+      // Look-alikes in the project are not the document.
+      ...wrote("6", "docs/artifacts/app/restore-plan.md"),
+      ...wrote("7", "/repo/artifacts/app/restore-plan.md"),
       ...wrote("5", "/private/Users/me/Tandem/artifacts/app/restore-plan.md"),
       stored({ type: "text", text: "See restore.ts:44, gone.ts:2 and https://api.example.com:443." }),
     );
@@ -1063,10 +1066,43 @@ describe("what an answer drew on", () => {
     const panel = screen.getByRole("complementary", { name: "Sources" });
     await me.click(within(panel).getByRole("button", { name: /git-scm\.com/ }));
     expect(fake.client.openLink).toHaveBeenLastCalledWith("https://git-scm.com/docs/git-checkout");
-    await me.click(within(panel).getByRole("button", { name: /notes\.md/ }));
-    expect(fake.client.revealFile).toHaveBeenLastCalledWith(project.id, "/elsewhere/notes.md");
+    await me.click(within(panel).getByRole("button", { name: /restore\.ts/ }));
+    expect(fake.client.revealFile).toHaveBeenLastCalledWith(project.id, `${project.folders[0]!.path}/src/restore.ts`);
+    // Outside the project, so it is listed only.
+    expect(within(panel).getByText("notes.md")).toBeTruthy();
+    expect(within(panel).queryByRole("button", { name: /notes\.md/ })).toBeNull();
     await me.click(within(panel).getByRole("button", { name: "Close sources" }));
     expect(screen.queryByRole("complementary", { name: "Sources" })).toBeNull();
+    await fake.finish();
+  });
+
+  it("reads a thread's files from its own checkout, which cannot be opened", async () => {
+    const me = userEvent.setup();
+    const fake = fakeClient();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await screen.findByRole("button", { name: project.name });
+    await me.click(screen.getByRole("button", { name: project.name }));
+    await me.type(message(), "go{Enter}");
+    const worktree = { path: "/store/.worktrees/app/t", branch: "tandem/t", commit: "abc" };
+    fake.emit(
+      user("go https://ex.example@evil.example/ https://%/ https://ok.example/x!!"),
+      stored({ type: "thread-start", title: "t", brief: "b", worktree }, "t1"),
+      ...["a.ts", "/elsewhere/b.ts", `${project.folders[0]!.path}/c.ts`].flatMap((path, at) => [
+        stored({ type: "tool-start", call: { id: `${at}`, name: "read_file", input: { path } } }, "t1"),
+        stored({ type: "tool-end", callId: `${at}`, name: "read_file", isError: false, durationMs: 1 }, "t1"),
+      ]),
+      stored({ type: "thread-end", status: "completed" }, "t1"),
+      stored({ type: "text", text: "See a.ts:3." }),
+    );
+    await me.click(await screen.findByRole("button", { name: /4 sources/ }));
+    expect(screen.queryByRole("button", { name: "a.ts:3" })).toBeNull();
+    const panel = screen.getByRole("complementary", { name: "Sources" });
+    expect(within(panel).getByText("a.ts")).toBeTruthy();
+    expect(within(panel).queryByRole("button", { name: /a\.ts|b\.ts/ })).toBeNull();
+    // Named in full and inside the project, so it opens.
+    await me.click(within(panel).getByRole("button", { name: /c\.ts/ }));
+    expect(fake.client.revealFile).toHaveBeenLastCalledWith(project.id, `${project.folders[0]!.path}/c.ts`);
+    expect(screen.getAllByRole("button", { name: /^Open https/ }).map((button) => button.getAttribute("aria-label"))).toEqual(["Open https://ok.example/x"]);
     await fake.finish();
   });
 

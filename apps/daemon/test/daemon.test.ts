@@ -117,6 +117,8 @@ describe("access", () => {
     expect(shown.pop()).toBe(artifact.path);
     expect((await call("/open-link", { body: { url: "file:///etc/hosts" } })).status).toBe(400);
     expect((await call("/open-link", { body: { url: "not an address" } })).status).toBe(400);
+    expect((await call("/open-link", { body: { url: "https://docs.python.org@evil.example/" } })).status).toBe(400);
+    expect((await call("/open-link", { body: { url: "https://:secret@evil.example/" } })).status).toBe(400);
     expect((await call("/open-link", { body: { url: "https://git-scm.com/docs" } })).status).toBe(200);
     expect(browsed).toEqual(["https://git-scm.com/docs"]);
     expect((await call("/discovered/nothing")).body).toEqual({ count: 0 });

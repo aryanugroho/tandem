@@ -13,7 +13,7 @@ import { QuotaMonitor } from "./QuotaMonitor.tsx";
 import { Sidebar } from "./Sidebar.tsx";
 import { ThreadsPanel } from "./Threads.tsx";
 import { ArtifactsPanel, FoundCard, type PanelTab, PanelTabs } from "./Artifacts.tsx";
-import { SourcesPanel } from "./Sources.tsx";
+import { type FileOpener, SourcesPanel } from "./Sources.tsx";
 import { compactCount, deriveView, tilde, spent, type Source } from "./view.ts";
 import { filled, open, openWindows, resetText, usedText } from "./windows.ts";
 
@@ -392,13 +392,17 @@ export function App({ client, pickFolder, start }: { client: Client; pickFolder:
   // What waits in this chat would otherwise hide behind the threads or a diff.
   const waitingHere = Boolean(home?.needs.some((need) => need.sessionId === sessionId));
   const covered = compact && (onThreads || Boolean(review) || Boolean(sources));
-  // A relative path is one in the project's first folder, where its agents work.
-  const showFile = (file: string) => void client.revealFile(project!.id, file.startsWith("/") ? file : `${project!.folders[0]!.path}/${file}`).catch(fail);
+  // Only a file in the project's folders can be shown. A relative path is one in the first, where its agents work.
+  const opener: FileOpener = (file) => {
+    if (!project || (file.startsWith("/") && !project.folders.some((folder) => file.startsWith(`${folder.path}/`)))) return undefined;
+    return () => void client.revealFile(project.id, file.startsWith("/") ? file : `${project.folders[0]!.path}/${file}`).catch(fail);
+  };
   const sourcesPanel = sources && (
     <SourcesPanel
       sources={sources}
       full={compact}
-      onOpen={(source) => (source.kind === "link" ? void client.openLink(source.target).catch(fail) : showFile(source.target))}
+      opener={opener}
+      onLink={(url) => void client.openLink(url).catch(fail)}
       onClose={() => setSources(undefined)}
     />
   );
@@ -643,7 +647,7 @@ export function App({ client, pickFolder, start }: { client: Client; pickFolder:
                     documents={artifacts.filter((each) => each.tool === "tandem")}
                     onDocument={(document) => void client.revealArtifact(document.path).catch(fail)}
                     onLink={(url) => void client.openLink(url).catch(fail)}
-                    onFile={showFile}
+                    opener={opener}
                     onSources={setSources}
                     onAnswer={(planId, approved) => void client.approve(planId, approved).catch(fail)}
                     onDecide={(approvalId, answer) => void client.approve(approvalId, answer).catch(fail)}
