@@ -638,7 +638,8 @@ describe("plan windows", () => {
     expect(await card.findByText("The 5-hour window is 96% used.")).toBeTruthy();
     await me.click(card.getByRole("button", { name: "Keep going" }));
     expect(fake.client.continueQuota).toHaveBeenCalledWith("Claude Code");
-    expect(fake.client.send).toHaveBeenLastCalledWith("s1", "Continue the work that was held back.", expect.anything(), undefined, undefined);
+    // It goes on with the agent it was held on, not whatever the composer had.
+    expect(fake.client.send).toHaveBeenLastCalledWith("s1", "Continue the work that was held back.", expect.anything(), "claude", undefined);
   });
 
   it("offers only waiting when the plan refused it, and nothing once it has reset", async () => {
@@ -648,7 +649,7 @@ describe("plan windows", () => {
     await fake.finish();
     const card = within(await screen.findByRole("region", { name: "Quota guard" }));
     expect(await card.findByText("The 5-hour window is used up.")).toBeTruthy();
-    expect(card.queryByRole("button", { name: "Keep going" })).toBeNull();
+    expect(card.getByRole("button", { name: "Try anyway" })).toBeTruthy();
     await me.click(card.getByRole("button", { name: "Wait until it resets" }));
     expect(card.getByText(/Send a message after it resets/)).toBeTruthy();
 
@@ -656,12 +657,12 @@ describe("plan windows", () => {
     const later = await start([reading({ resetsAt: Date.now() - 1 })]);
     await later.me.type(message(), "fix it{Enter}");
     await later.fake.emit(...held());
-    expect(await screen.findByText("The window has reset. Send a message to go on.")).toBeTruthy();
+    expect(await screen.findByText("The window has reset. Send a message to try again.")).toBeTruthy();
     expect(screen.queryByText(/window \d+% used|window used up/)).toBeNull();
   });
 
   it("shows every plan and key in the monitor", async () => {
-    const { me, fake } = await start([reading({ used: null, resetsAt: null })]);
+    const { me, fake } = await start([reading({ used: null, resetsAt: null, at: Date.now() })]);
     fake.client.providers.mockResolvedValue([
       { id: "anthropic", name: "Anthropic", local: false, key: "sk…1", fromEnv: false },
       { id: "openai", name: "OpenAI", local: false, key: "sk…2", fromEnv: false },

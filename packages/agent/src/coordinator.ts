@@ -259,8 +259,10 @@ function threadTool(
     };
     try {
       // Writing threads get their own checkout in a git project; otherwise they edit in place.
+      // Asked before there is a checkout, so a waiting thread leaves no empty branch behind.
+      const waiting = runtime ? (options.held?.(runtime.name) ?? null) : null;
       const place =
-        !task.edits || !project
+        !task.edits || !project || waiting
           ? null
           : store.projectSettings(project.id).worktrees
             ? await isolate(policy, project, options.storageRoot, task.title, thread.id)
@@ -303,7 +305,9 @@ function threadTool(
         ],
         signal,
       });
-      const events: AsyncIterable<AgentEvent> | AgentEvent[] = blocked
+      const events: AsyncIterable<AgentEvent> | AgentEvent[] = waiting
+        ? [{ type: "failed", reason: waiting, quota: runtime!.name }]
+        : blocked
         ? [{ type: "failed", reason: blocked }]
         : runtime
           ? outside(runtime, own, isolated !== null, thread.id, task.edits === true, `${told}\n\nYour brief:\n${task.brief}`, signal)

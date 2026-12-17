@@ -436,6 +436,27 @@ describe("writing threads in a git project", () => {
     expect(toolOutputs(store, session.id)[0]).toContain("MCP servers are not available to Fake yet, so it had none.");
   });
 
+  it("hold an outside agent whose plan window is used up, before a checkout or between steps", async () => {
+    const waiting = fakeProvider([brief([{ say: "no" }], true), say("summary")]);
+    const first = setup(waiting.provider);
+    await runTurn({ ...first.options, runtime: outside, held: (agent) => `held back: ${agent}` });
+    expect(startOf(first.events).worktree).toBeUndefined();
+    expect(first.store.threads(first.session.id)[0]).toMatchObject({ status: "held", result: "held back: Fake" });
+
+    const call = { sessionUpdate: "tool_call", toolCallId: "1", title: "Read", status: "completed" };
+    const running = fakeProvider([brief([{ update: call }, { say: "no" }], false), say("summary")]);
+    const second = setup(running.provider);
+    let asked = 0;
+    await runTurn({ ...second.options, runtime: outside, held: () => (asked++ ? "held back: full" : null) });
+    expect(second.store.threads(second.session.id)[0]).toMatchObject({ status: "held" });
+
+    // Without a guard nothing waits between steps.
+    const free = fakeProvider([brief([{ update: call }], false), say("summary")]);
+    const third = setup(free.provider);
+    await runTurn({ ...third.options, runtime: outside });
+    expect(third.store.threads(third.session.id)[0]).toMatchObject({ status: "completed" });
+  });
+
   it("do not let an outside agent write without a checkout, or at all for research", async () => {
     const writing = fakeProvider([brief([], true), say("summary")]);
     const first = setup(writing.provider);

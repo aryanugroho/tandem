@@ -343,7 +343,8 @@ export function openStore(file: string) {
           `INSERT INTO quota (agent, kind, used, resets_at, blocked, at) VALUES (?, ?, ?, ?, ?, ?)
            ON CONFLICT (agent, kind) DO UPDATE SET
              used = COALESCE(excluded.used, CASE WHEN resets_at IS excluded.resets_at THEN used END),
-             passed = CASE WHEN resets_at IS excluded.resets_at THEN passed ELSE 0 END,
+             -- A new window, or a new refusal, asks the user again.
+             passed = CASE WHEN resets_at IS excluded.resets_at AND excluded.blocked <= blocked THEN passed ELSE 0 END,
              resets_at = excluded.resets_at, blocked = excluded.blocked, at = excluded.at`,
           (event as { agent: string }).agent,
           window.kind,

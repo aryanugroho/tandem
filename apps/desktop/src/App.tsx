@@ -99,7 +99,7 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
   const [runtime, setRuntime] = useState("");
   useEffect(() => void client.runtimes().then(setRuntimes, fail), [client]);
 
-  const send = async (text: string) => {
+  const send = async (text: string, on = runtime) => {
     setError("");
     try {
       let id = shown.current;
@@ -118,7 +118,7 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
           (event) => {
             if (shown.current === id) setEvents((known) => merge(known, [event]));
           },
-          runtime || undefined,
+          on || undefined,
           picked || undefined,
         );
       } finally {
@@ -276,7 +276,12 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
                 onReview={setReviewing}
                 model={model}
                 running={running}
-                onContinue={(text) => void send(text)}
+                onContinue={(text, agent) => {
+                  // Held work goes on where it was held, whatever the composer showed since.
+                  const on = agent === undefined ? runtime : runtimes.find((each) => each.name === agent)!.id;
+                  setRuntime(on);
+                  void send(text, on);
+                }}
                 onLimit={() => setSettings({ projectId: null })}
                 onAnswer={(planId, approved) => void client.approve(planId, approved).catch(fail)}
                 onDecide={(approvalId, answer) => void client.approve(approvalId, answer).catch(fail)}

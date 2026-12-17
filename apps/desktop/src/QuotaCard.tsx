@@ -29,7 +29,7 @@ export function QuotaCard({ client, agent, current, onContinue, onError }: Props
           </p>
         </>
       )}
-      {quota && !window && <p>The window has reset. Send a message to go on.</p>}
+      {quota && !window && <p>The window has reset. Send a message to try again.</p>}
       {current && window && (waiting ? (
         <p className="text-ui-meta text-ink-2">Send a message after it resets to go on.</p>
       ) : (
@@ -37,12 +37,9 @@ export function QuotaCard({ client, agent, current, onContinue, onError }: Props
           <button type="button" onClick={() => setWaiting(true)} className="h-[28px] rounded-radius-md border border-line bg-surface px-space-3">
             Wait until it resets
           </button>
-          {/* A used-up plan refuses the next call anyway. */}
-          {!window.blocked && (
-            <button type="button" onClick={() => void goOn()} className="h-[28px] px-space-2">
-              Keep going
-            </button>
-          )}
+          <button type="button" onClick={() => void goOn()} className="h-[28px] px-space-2">
+            {window.blocked ? "Try anyway" : "Keep going"}
+          </button>
         </div>
       ))}
     </section>

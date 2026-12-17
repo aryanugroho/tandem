@@ -85,8 +85,7 @@ describe("runAcp", () => {
   it("passes on the plan window an agent reports, and waits between steps when told", async () => {
     const info = { status: "allowed_warning", rateLimitType: "five_hour", utilization: 0.96, resetsAt: 2051222400 };
     const call = (status: string) => ({ update: { sessionUpdate: "tool_call", toolCallId: "1", title: "Read", status } });
-    let asked = 0;
-    const held = () => (asked++ ? "held back: full" : null);
+    const held = () => "held back: full";
     const steps = [limit(info), limit(undefined), { update: { sessionUpdate: "usage_update", used: 1, size: 2 } }, call("completed"), { say: "after" }];
     const { events, said, last } = await run(steps, { held });
     expect(events.filter((event) => event.type === "quota")).toEqual([
@@ -94,11 +93,6 @@ describe("runAcp", () => {
     ]);
     expect(last).toEqual({ type: "failed", reason: "held back: full", quota: "Fake" });
     expect(said).toBe("");
-  });
-
-  it("does not start when the window is already full", async () => {
-    const { events } = await run([{ say: "no" }], { held: () => "held back: full" });
-    expect(events).toEqual([{ type: "failed", reason: "held back: full", quota: "Fake" }]);
   });
 
   it("says when a turn was refused for the plan's limit", async () => {

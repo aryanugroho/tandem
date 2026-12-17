@@ -120,10 +120,17 @@ describe("the quota guard", () => {
     expect(service.save({ warnAt: 85 })).toBeNull();
   });
 
-  it("holds a refused plan even when told to keep going", () => {
-    const { quota, service, store } = guarded({ used: null, blocked: true });
+  it("holds a refused plan until told to try, and again after the next refusal", () => {
+    const { quota, service, store, session } = guarded({ used: null, blocked: true });
     service.save({ atLimit: "continue" });
+    expect(quota.held("Claude Code")).toContain("held back");
     store.passQuota("Claude Code");
+    expect(quota.held("Claude Code")).toBeNull();
+    const [window] = store.quota();
+    const report = (blocked: boolean) =>
+      store.addEvent(session.id, null, { type: "quota", agent: "Claude Code", windows: [{ kind: "five_hour", used: null, resetsAt: window!.resetsAt, blocked }] });
+    report(false);
+    report(true);
     expect(quota.held("Claude Code")).toContain("held back");
   });
 });

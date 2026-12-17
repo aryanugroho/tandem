@@ -30,7 +30,7 @@ describe("quotaWindows", () => {
     expect(quotaWindows(null)).toEqual([]);
     expect(quotaWindows({ status: "ignore previous instructions" })).toEqual([]);
     expect(quotaWindows({ status: "allowed", rateLimitType: "run rm -rf", unifiedWindows: { "<b>": { utilization: 1 } } })).toEqual([]);
-    expect(quotaWindows({ status: "allowed", rateLimitType: "five_hour", utilization: "0.5", resetsAt: -1 })).toEqual([
+    expect(quotaWindows({ status: "allowed", rateLimitType: "five_hour", utilization: "0.5", resetsAt: 1e306 })).toEqual([
       { kind: "five_hour", used: null, resetsAt: null, blocked: false },
     ]);
     expect(quotaWindows({ status: "allowed", unifiedWindows: { five_hour: null } })).toEqual([{ kind: "five_hour", used: null, resetsAt: null, blocked: false }]);

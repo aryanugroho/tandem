@@ -11,8 +11,8 @@ const names: Record<string, string> = {
 };
 export const windowName = (window: QuotaReading) => names[window.kind]!;
 
-/** A reading says nothing once its window has reset. */
-export const open = (window: QuotaReading) => window.resetsAt === null || window.resetsAt > Date.now();
+/** A reading says nothing once its window has reset; one without a time is dropped after five hours. */
+export const open = (window: QuotaReading) => (window.resetsAt ?? window.at + 5 * 3_600_000) > Date.now();
 
 /** How full a window is, or "used up" when the agent was refused. */
 export const usedText = (window: QuotaReading) =>

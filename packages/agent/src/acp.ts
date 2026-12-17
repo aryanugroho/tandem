@@ -165,11 +165,6 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
     const reason = options.held?.();
     return reason ? ({ type: "failed", reason, quota: runtime.name } as const) : null;
   };
-  const before = hold();
-  if (before) {
-    yield before;
-    return;
-  }
   // The agent can write inside its profile but not replace it, so a link here was never its doing to follow.
   mkdirSync(runtime.profile, { recursive: true, mode: 0o700 });
   if (!lstatSync(runtime.profile).isDirectory()) {

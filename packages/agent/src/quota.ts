@@ -5,7 +5,7 @@ const statuses = new Set(["allowed", "allowed_warning", "rejected"]);
 
 const record = (value: unknown): Record<string, unknown> => (typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {});
 const fraction = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : null);
-const time = (seconds: unknown) => (typeof seconds === "number" && Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : null);
+const time = (seconds: unknown) => (typeof seconds === "number" && seconds > 0 && seconds < 1e11 ? seconds * 1000 : null);
 
 /**
  * The plan windows in a `_claude/rateLimit` value (claude-agent-acp 0.115, the SDK's `SDKRateLimitInfo`):

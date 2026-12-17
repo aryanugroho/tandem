@@ -24,7 +24,8 @@ type Props = {
   onSaveRule(approvalId: string): Promise<boolean>;
   onOpenThread(id: string): void;
   /** Goes on after a run stopped at the spend limit, and changes that limit. */
-  onContinue(text: string): void;
+  /** `agent` names the outside agent the work was held on. */
+  onContinue(text: string, agent?: string): void;
   onLimit(): void;
 };
 
@@ -205,7 +206,7 @@ export function Transcript(props: Props) {
         }
         if (item.kind === "quota") {
           const current = !running && view.items.slice(index).every((later) => later.kind !== "user");
-          const goOn = () => props.onContinue("Continue the work that was held back.");
+          const goOn = () => props.onContinue("Continue the work that was held back.", item.agent);
           return <QuotaCard key={item.seq} {...props} onContinue={goOn} agent={item.agent} current={current} />;
         }
         if (item.kind === "notice" && item.text === heldBack) {
