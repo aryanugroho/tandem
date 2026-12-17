@@ -184,10 +184,14 @@ export function App({ client, pickFolder, start }: { client: Client; pickFolder:
 
   const reread = useCallback(() => void catchUp(shown.current!).catch(fail), [catchUp, fail]);
 
-  const readHome = useCallback(() => void client.home().then(setHome, fail), [client, fail]);
+  // The same answer keeps the same object, so that an open chat is not drawn again for nothing.
+  const readHome = useCallback(
+    () => void client.home().then((next) => setHome((known) => (JSON.stringify(known) === JSON.stringify(next) ? known : next)), fail),
+    [client, fail],
+  );
   useEffect(() => {
     readHome();
-    const timer = setInterval(readHome, pollMilliseconds * 3);
+    const timer = setInterval(() => document.visibilityState === "hidden" || readHome(), pollMilliseconds * 3);
     return () => clearInterval(timer);
   }, [readHome, atHome]);
   useEffect(() => {

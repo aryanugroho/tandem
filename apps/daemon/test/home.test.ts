@@ -54,8 +54,10 @@ describe("activity", () => {
     expect(activity.home(store).needs[0]!.title).toBe("Trace restore wants to write x");
     activity.note(session.id, "t1", approval("a2", { tool: "edit_file", path: `/elsewhere/${"d/".repeat(60)}end.ts` }));
     expect(activity.home(store).needs[0]!.title).toMatch(/^Trace restore wants to write ….*\/end\.ts$/);
-    activity.note(session.id, "t1", approval("a2", { tool: "mcp__linear__save", path: "/elsewhere" }));
+    activity.note(session.id, "t1", approval("a2", { tool: "mcp", path: "linear · save" }));
     expect(activity.home(store).needs[0]!.title).toBe("Trace restore wants to call linear · save");
+    activity.note(session.id, "t1", approval("a2", { tool: "agent", path: "/p/src" }));
+    expect(activity.home(store).needs[0]!.title).toBe("Trace restore wants your OK for src");
     activity.note(session.id, "t1", approval("a2", { tool: "read_file", path: "/elsewhere" }));
     expect(activity.home(store).needs[0]!.title).toBe("Trace restore wants to use read file on /elsewhere");
     activity.note(session.id, "t1", approval("a2", { tool: "remember" }));

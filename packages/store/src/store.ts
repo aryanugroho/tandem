@@ -64,6 +64,10 @@ const migrations = [
   `CREATE INDEX events_at ON events (at);`,
   `CREATE TABLE quota (agent TEXT NOT NULL, kind TEXT NOT NULL, used REAL, resets_at INTEGER, blocked INTEGER NOT NULL,
      at INTEGER NOT NULL, passed INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (agent, kind));`,
+  // Lists ask when each chat and thread last did something, and Home asks every few seconds.
+  `CREATE INDEX messages_session ON messages (session_id);
+   CREATE INDEX events_session ON events (session_id, at);
+   CREATE INDEX events_thread ON events (thread_id, at);`,
 ];
 
 /** "Allow this exact command" in one project. Stale once files changed after it was last approved. */

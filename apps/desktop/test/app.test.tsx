@@ -2007,6 +2007,21 @@ describe("home", () => {
     await screen.findByText("Claude Code window 61% used");
   });
 
+  it("reads Home again only while the window is shown", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { fake } = await atHome();
+    const visible = vi.spyOn(document, "visibilityState", "get");
+    visible.mockReturnValue("hidden");
+    const before = fake.client.home.mock.calls.length;
+    await act(() => vi.advanceTimersByTimeAsync(7_000));
+    expect(fake.client.home).toHaveBeenCalledTimes(before);
+    visible.mockReturnValue("visible");
+    await act(() => vi.advanceTimersByTimeAsync(3_000));
+    expect(fake.client.home.mock.calls.length).toBeGreaterThan(before);
+    visible.mockRestore();
+    vi.useRealTimers();
+  });
+
   it("says when all is caught up, and notes when the window is left", async () => {
     localStorage.clear();
     const one = { id: "t9", sessionId: "s1", projectId: null, title: "Only one", status: "completed", at: now + 3_600_000 };

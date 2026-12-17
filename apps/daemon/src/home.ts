@@ -39,9 +39,10 @@ function titleOf(event: Asked["event"], folders: string[]): string {
   if (event.type === "plan") return `wants to start ${event.tasks.length} ${event.tasks.length === 1 ? "thread" : "threads"}`;
   if (event.argv) return "wants to run a command";
   if (event.tool === "remember") return "wants to remember something";
-  const [, server, name] = /^mcp__(.+?)__(.+)$/.exec(event.tool) ?? [];
-  if (server) return redact(`wants to call ${server} · ${name!.replaceAll("_", " ")}`);
+  // For an MCP call the path names the server and the tool.
+  if (event.tool === "mcp") return redact(`wants to call ${event.path}`).slice(0, 100);
   const file = shortPath(event.path, folders);
+  if (event.tool === "agent") return `wants your OK for ${file}`;
   if (event.tool === "write_file" || event.tool === "edit_file") return `wants to write ${file}`;
   return redact(`wants to use ${event.tool.replaceAll("_", " ")} on ${file}`);
 }
@@ -80,7 +81,8 @@ export function createActivity() {
         name: "",
         needs: [...asked].map(([id, { sessionId, threadId, event, at }]) => {
           const projectId = projectOf(sessionId);
-          const who = (threadId && sessions.get(sessionId)?.get(threadId)?.title) || "Coordinator";
+          // A model wrote the thread's title, and it stands in front of what is being asked.
+          const who = redact((threadId && sessions.get(sessionId)?.get(threadId)?.title) || "Coordinator").slice(0, 60);
           const project = projects.find((each) => each.id === projectId);
           const why = event.type === "approval" ? redact(event.reason) : "The plan is waiting for you";
           return {
