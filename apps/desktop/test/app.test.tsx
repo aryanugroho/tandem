@@ -649,7 +649,7 @@ describe("plan windows", () => {
     expect(fake.client.savePermissions).toHaveBeenLastCalledWith({ atLimit: "pause" });
     await me.click(card.getByRole("radio", { name: /Gemini/ }));
     await me.click(card.getByRole("button", { name: "Continue on Gemini" }));
-    expect(fake.client.resume).toHaveBeenLastCalledWith("s1", expect.anything(), "gemini", undefined);
+    expect(fake.client.resume).toHaveBeenLastCalledWith("s1", expect.anything(), "gemini", undefined, "Claude Code");
   });
 
   it("can move to Tandem's own agent, and says who took over", async () => {
@@ -662,7 +662,7 @@ describe("plan windows", () => {
     await fake.finish();
     const card = within(await screen.findByRole("region", { name: "Quota guard" }));
     await me.click(await card.findByRole("button", { name: "Continue on Tandem's own agent" }));
-    expect(fake.client.resume).toHaveBeenLastCalledWith("s1", expect.anything(), undefined, undefined);
+    expect(fake.client.resume).toHaveBeenLastCalledWith("s1", expect.anything(), undefined, undefined, "Claude Code");
     await fake.emit(
       stored({ type: "user", text: "Continue the held work." }),
       stored({ type: "thread-start", title: "Trace", brief: "b", from: "Claude Code" }, "t2"),

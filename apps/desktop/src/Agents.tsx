@@ -19,8 +19,9 @@ export function Agents({ client, onError }: { client: Client; onError(cause: unk
   const [providers] = useProviders(client, onError);
   const [runtimes, setRuntimes] = useState<RuntimeChoice[]>([]);
   useEffect(() => void client.runtimes().then(setRuntimes, onError), [client, onError]);
+  const installed = runtimes.filter((each) => each.installed);
   const names = [
-    ...runtimes.map((each) => each.name),
+    ...installed.map((each) => each.name),
     ...providers.flatMap((provider) => provider.check?.models.map((each) => `${provider.id}:${each.id}`) ?? []),
   ];
   const save = (change: Partial<AgentSettings>) =>
@@ -91,7 +92,7 @@ export function Agents({ client, onError }: { client: Client; onError(cause: unk
               {/* A saved choice stays listed while its provider cannot be asked. */}
               {value && !names.includes(value) && <option value={value}>{value}</option>}
               <optgroup label="Agents">
-                {runtimes.filter((each) => each.installed).map((each) => (
+                {installed.map((each) => (
                   <option key={each.id}>{each.name}</option>
                 ))}
               </optgroup>
@@ -120,7 +121,7 @@ export function Agents({ client, onError }: { client: Client; onError(cause: unk
           <Toggle label="Use the fallback when quota runs low" on={settings.useFallback !== false} onChange={(useFallback) => void save({ useFallback })} />
         </div>
       </div>
-      <p className="text-ui-meta text-ink-2">A runtime chosen under a message wins over routing. Providers are compared only when you ask.</p>
+      <p className="text-ui-meta text-ink-2">A runtime or model chosen under a message wins over routing. Providers are compared only when you ask.</p>
     </div>
   );
 }

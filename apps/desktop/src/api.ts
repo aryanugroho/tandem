@@ -113,8 +113,8 @@ export function createClient({ port, token }: Connection, fetcher: typeof fetch 
     send: (id: string, text: string, onEvent: (event: StoredEvent) => void, runtime?: string, model?: string) =>
       stream(`/sessions/${id}/messages`, { text, runtime, model }, onEvent),
     /** Carries the held threads on, on an outside agent or Tandem's own, and reports like `send`. */
-    resume: (id: string, onEvent: (event: StoredEvent) => void, runtime?: string, model?: string) =>
-      stream(`/sessions/${id}/continue`, { runtime, model }, onEvent),
+    resume: (id: string, onEvent: (event: StoredEvent) => void, runtime?: string, model?: string, from?: string) =>
+      stream(`/sessions/${id}/continue`, { runtime, model, from }, onEvent),
   };
 }
 

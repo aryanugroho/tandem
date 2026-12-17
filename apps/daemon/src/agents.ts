@@ -6,6 +6,10 @@ const isObject = (value: unknown): value is Record<string, unknown> => typeof va
 const isName = (value: unknown) => typeof value === "string" && value !== "" && value.length <= 200;
 const isRoute = (value: unknown) => isObject(value) && isName(value["to"]) && (value["then"] === undefined || isName(value["then"]));
 
+// Only the two names a route holds are kept.
+const known = (routing: NonNullable<AgentSettings["routing"]>) =>
+  Object.fromEntries(Object.entries(routing).map(([kind, { to, then }]) => [kind, { to, ...(then === undefined ? {} : { then }) }]));
+
 /** The known settings, or null when a value is not allowed. */
 function checked(value: Record<string, unknown>): AgentSettings | null {
   const { showPlan, threads, model, routing, useFallback } = value;
@@ -17,7 +21,7 @@ function checked(value: Record<string, unknown>): AgentSettings | null {
     showPlan,
     threads: threads as number,
     ...(model === undefined ? {} : { model }),
-    ...(routing === undefined ? {} : { routing: routing as AgentSettings["routing"] & {} }),
+    ...(routing === undefined ? {} : { routing: known(routing as NonNullable<AgentSettings["routing"]>) }),
     ...(useFallback === undefined ? {} : { useFallback }),
   };
 }

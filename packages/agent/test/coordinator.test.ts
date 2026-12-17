@@ -555,14 +555,21 @@ describe("writing threads in a git project", () => {
     const held = { held: (agent: string) => `held back: ${agent}` };
 
     expect(await run({ research: { to: "b" } })).toEqual(["b", "b", undefined, "completed"]);
-    // Code work has its own rule; a name that is not set up leaves the coordinator's model.
+    // Code work has its own rule; a name that is not set up leaves the coordinator's model, and the plan says so.
     expect(await run({ code: { to: "b" } })).toEqual([undefined, undefined, undefined, expect.any(String)]);
-    expect(await run({ research: { to: "gone" } })).toEqual([undefined, undefined, undefined, expect.any(String)]);
+    expect(await run({ research: { to: "gone" } })).toEqual(["the coordinator's model, as gone is not available", undefined, undefined, expect.any(String)]);
     expect(await run({ research: { to: "gone", then: "a" } })).toEqual(["a", "a", undefined, "completed"]);
     expect(await run({ research: { to: "Fake", then: "b" } }, held)).toEqual(["b", "b", undefined, "completed"]);
     expect(await run({ research: { to: "Fake", then: "gone" } }, held)).toEqual(["Fake", undefined, "Fake", "held"]);
     expect(await run({ research: { to: "Fake", then: "b" } }, held, false)).toEqual(["Fake", undefined, "Fake", "held"]);
     expect((await run({ research: { to: "b" } }, { runtime: outside })).slice(0, 3)).toEqual([undefined, undefined, "Fake"]);
+    expect((await run({ research: { to: "b" } }, { picked: true })).slice(0, 3)).toEqual([undefined, undefined, undefined]);
+    // A kind without a rule keeps the coordinator's model next to one that has one.
+    const both = callTool("start_threads", { tasks: [{ title: "Read", brief: "b" }, { title: "Write", brief: "b", edits: true }] });
+    const mixed = setup(fakeProvider([both, say("wrote"), say("ok")]).provider);
+    await runTurn({ ...mixed.options, contenders, agents: { showPlan: true, threads: 3, routing: { research: { to: "a" } } } });
+    const planned = mixed.events.find((entry) => entry.event.type === "plan")!.event as Extract<AgentEvent, { type: "plan" }>;
+    expect(planned.tasks.map((task) => task.on)).toEqual(["a", undefined]);
   });
 
   it("carry held work over to another agent, by themselves when told to or when asked", async () => {
@@ -598,6 +605,10 @@ describe("writing threads in a git project", () => {
     await runTurn({ ...asked.options, switchTo: () => null });
     expect(starts(asked.events)).toHaveLength(1);
     const { runtime, ...own } = asked.options;
+    // Another agent's card does not take these along.
+    const elsewhere = fakeProvider([say("Nothing to do.")]);
+    await runTurn({ ...own, resume: true, from: "Elsewhere", provider: elsewhere.provider });
+    expect(starts(asked.events)).toHaveLength(1);
     const taking = fakeProvider([say("Finished it.")]);
     await runTurn({ ...own, resume: true, provider: taking.provider });
     expect(JSON.stringify(taking.requests[0]!.messages)).toContain("already in your checkout");

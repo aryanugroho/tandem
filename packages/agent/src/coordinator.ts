@@ -51,9 +51,14 @@ export type TurnOptions = {
   /** The agent to go on with when a thread on `agent` waits for its plan, without asking. */
   switchTo?(agent: string): PreparedRuntime | null;
   /** Who one brief can be given to side by side: outside agents and models. */
-  contenders?(): Promise<Contender[]>;
+  /** `only` names the ones wanted, so no other provider is asked for its models. */
+  contenders?(only?: string[]): Promise<Contender[]>;
   /** Runs the threads left waiting again, on `runtime`, instead of asking the coordinator. */
   resume?: boolean;
+  /** With `resume`: only the threads that stopped on this agent are carried on. */
+  from?: string;
+  /** The model was picked for this message, so routing stands aside. */
+  picked?: boolean;
   /** Waits for the user's answer to a plan or an action. `deny` is also the answer after a cancel. */
   approve(id: string): Promise<Answer>;
   emit(threadId: string | null, event: AgentEvent): void;
@@ -400,27 +405,32 @@ function threadTool(
     return `${first.report}\n\n${second.report}`;
   }
 
-  /** Who each task goes to under the user's routing. A runtime chosen for the message wins over it. */
-  async function route(tasks: PlanTask[]): Promise<(Contender | undefined)[]> {
+  /** Who each task goes to under the user's routing. A runtime or model chosen for the message wins over it. */
+  async function route(tasks: PlanTask[]): Promise<{ target?: Contender; on?: string }[]> {
     const { routing = {}, useFallback = true } = options.agents ?? defaultAgentSettings;
     const rules = tasks.map((task) => routing[task.edits ? "code" : "research"]);
-    if (runtime || !options.contenders || !rules.some(Boolean)) return [];
-    const all = await options.contenders();
+    if (runtime || options.picked || !options.contenders || !rules.some(Boolean)) return [];
+    const all = await options.contenders(rules.flatMap((rule) => (rule ? [rule.to, rule.then ?? ""] : [])));
     const find = (name: string | undefined) => all.find((each) => each.name === name);
     return rules.map((rule) => {
-      const first = find(rule?.to);
-      if (!useFallback) return first;
+      if (!rule) return {};
+      const first = find(rule.to);
       // Not there, or out of its plan window.
       const low = !first || (first.runtime !== undefined && Boolean(options.held?.(first.name)));
-      return low ? (find(rule?.then) ?? first) : first;
+      const target = low && useFallback ? (find(rule.then) ?? first) : first;
+      return target ? { target, on: target.name } : { on: `the coordinator's model, as ${rule.to} is not available` };
     });
   }
 
   /** The threads the last waiting turn left, started again on the runtime of this turn. */
   async function resume(signal: AbortSignal) {
-    const held = store.threads(sessionId).filter((thread) => thread.status === "held");
-    const last = Math.max(...held.map((thread) => thread.originMessage));
-    const waiting = held.filter((thread) => thread.originMessage === last).map((thread) => handoff(store, sessionId, thread.id));
+    const held = store
+      .threads(sessionId)
+      .filter((thread) => thread.status === "held")
+      .map((thread) => ({ origin: thread.originMessage, ...handoff(store, sessionId, thread.id) }))
+      .filter((earlier) => !options.from || earlier.from === options.from);
+    const last = Math.max(...held.map((earlier) => earlier.origin));
+    const waiting = held.filter((earlier) => earlier.origin === last);
     const planId = randomUUID();
     options.emit(null, { type: "plan", planId, tasks: waiting.map((earlier) => earlier.task) });
     options.emit(null, { type: "plan-answer", planId, approved: true });
@@ -526,7 +536,7 @@ function threadTool(
       const { threads } = options.agents ?? defaultAgentSettings;
       const workers = tasks.some((task) => task.edits) ? 1 : threads;
       const routed = await route(tasks);
-      const shown = tasks.map((task, index) => (routed[index] ? { ...task, on: routed[index].name } : task));
+      const shown = tasks.map((task, index) => (routed[index]?.on ? { ...task, on: routed[index].on } : task));
       if (!(await planned(shown, workers))) return "The user rejected the plan. Nothing was started.";
       signal.throwIfAborted();
       const reports: string[] = [];
@@ -534,7 +544,7 @@ function threadTool(
       const worker = async () => {
         while (next < tasks.length && !signal.aborted) {
           const index = next++;
-          reports[index] = await delegate(tasks[index]!, signal, routed[index]);
+          reports[index] = await delegate(tasks[index]!, signal, routed[index]?.target);
         }
       };
       // shortcut: threads that edit run one at a time so they cannot clash; worktrees will let them run together.

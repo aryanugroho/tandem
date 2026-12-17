@@ -446,7 +446,8 @@ describe("coordinator settings", () => {
     expect((await call("/agents")).body).toEqual({ showPlan: true, threads: 3 });
     expect((await call("/agents", { body: { showPlan: false, extra: 1 } })).body).toEqual({ showPlan: false, threads: 3 });
     const routes = { routing: { code: { to: "Claude Code", then: "openai:x" }, research: { to: "ollama:y" } }, useFallback: false };
-    expect((await call("/agents", { body: routes })).body).toMatchObject(routes);
+    const extra = { ...routes, routing: { ...routes.routing, research: { to: "ollama:y", key: "kept nowhere" } } };
+    expect((await call("/agents", { body: extra })).body).toEqual({ showPlan: false, threads: 3, ...routes });
     const refused = [{ routing: [] }, { routing: { images: { to: "a" } } }, { routing: { code: { to: "" } } }, { routing: { code: { to: "a", then: 1 } } }, { routing: { code: "a" } }, { useFallback: 1 }];
     for (const body of [{ threads: 0 }, { threads: 6 }, { threads: 1.5 }, { threads: "2" }, { showPlan: "yes" }, ...refused]) {
       expect((await call("/agents", { body })).status).toBe(400);
@@ -670,6 +671,12 @@ describe("comparing", () => {
       expect(events.filter((event) => event.type === "plan")).toHaveLength(1);
       expect(events.find((event) => event.type === "comparison")!.variants!.map((variant) => variant.name)).toEqual(["anthropic:claude-test", "Fake"]);
       expect(lines).toContain('"type":"comparison"');
+
+      // Routed work goes to the named model without being asked for.
+      await call("/agents", { body: { showPlan: false, routing: { research: { to: "anthropic:claude-test" } } } });
+      reply([{ type: "tool-call", call: { id: "3", name: "start_threads", input: { tasks: [{ title: "Read", brief: "b" }] } } }]);
+      const routed = (await call(`/sessions/${id}/messages`, { body: { text: "read" } })).body as { event: { type: string; model?: string } }[];
+      expect(routed.find((line) => line.event.type === "thread-start")!.event.model).toBe("anthropic:claude-test");
     } finally {
       await daemon.stop();
       daemon = before;
@@ -723,7 +730,7 @@ describe("held threads", () => {
       await call("/permissions", { body: { atLimit: "pause" } });
       const id = await run([], "a");
       expect(await startsOf(id)).toEqual(["A"]);
-      const moved = await call(`/sessions/${id}/continue`, { body: { runtime: "used" } });
+      const moved = await call(`/sessions/${id}/continue`, { body: { runtime: "used", from: "A" } });
       expect(moved.status).toBe(200);
       expect(await startsOf(id)).toEqual(["A", "Used"]);
     } finally {
