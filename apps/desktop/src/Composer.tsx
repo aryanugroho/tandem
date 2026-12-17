@@ -37,7 +37,7 @@ function WhereThreadsRun({ runtimes, runtime, onRuntime, open, setOpen }: Runtim
         <div
           role="dialog"
           aria-label="Where threads run"
-          className="absolute bottom-[32px] left-0 flex w-[440px] flex-col gap-space-3 rounded-radius-ml border border-line bg-surface p-space-3 shadow-lg"
+          className="absolute bottom-[32px] left-0 flex w-[440px] max-w-[calc(100vw-48px)] flex-col gap-space-3 rounded-radius-ml border border-line bg-surface p-space-3 shadow-lg"
         >
           <p className="text-ui-meta text-ink-2">Where threads run</p>
           <div className="flex flex-col gap-space-2 rounded-radius-md bg-accent-bg p-space-3">

@@ -1,4 +1,4 @@
-import { Check, ChevronLeft, CircleAlert, GitBranch, X } from "@wonderblok/icons/react";
+import { Check, ChevronLeft, CircleAlert, GitBranch, MessageCircle, X } from "@wonderblok/icons/react";
 import { useState } from "react";
 import { BrandMark, modelName, StateIcon, StepRow, stateLabel } from "./parts.tsx";
 import { clock, duration, type ThreadView, tilde } from "./view.ts";
@@ -8,6 +8,8 @@ type Props = {
   selected: string | null;
   model: string;
   now: number;
+  /** Takes the whole width, for a small window. */
+  full: boolean;
   onSelect(id: string | null): void;
   onClose(): void;
   onOpen(threadId: string, app: string): void;
@@ -165,25 +167,28 @@ function Detail({ thread, model, onSelect, onOpen, onRemove }: { thread: ThreadV
   );
 }
 
-export function ThreadsPanel({ threads, selected, model, now, onSelect, onClose, onOpen, onRemove }: Props) {
+export function ThreadsPanel({ threads, selected, model, now, full, onSelect, onClose, onOpen, onRemove }: Props) {
   const thread = threads.find((candidate) => candidate.id === selected);
   // Grouped by the message that started them, newest group first.
   const groups = [...Map.groupBy(threads, (entry) => entry.originAt)].reverse();
   return (
-    <aside aria-label="Threads" className="flex w-[400px] shrink-0 flex-col border-l border-line">
+    <aside aria-label="Threads" className={full ? "flex min-h-0 flex-1 flex-col" : "flex w-[400px] shrink-0 flex-col border-l border-line"}>
       {thread ? (
         <Detail thread={thread} model={model} onSelect={onSelect} onOpen={onOpen} onRemove={onRemove} />
       ) : (
         <>
-          <header className="flex h-[48px] shrink-0 items-center justify-between px-space-3">
+          {/* In a small window the tab above already names the list. */}
+          <header className={`flex h-[48px] shrink-0 items-center justify-between px-space-3 ${full ? "sr-only" : ""}`}>
             <h2 className="flex h-[26px] items-center gap-space-1 rounded-radius-md bg-bg px-space-2 text-ui-strong">
               Threads <span className="text-ui-meta font-normal text-ink-2">{threads.length}</span>
             </h2>
-            <button type="button" aria-label="Close threads" onClick={onClose} className="flex size-[26px] items-center justify-center">
-              <X size={16} />
-            </button>
+            {!full && (
+              <button type="button" aria-label="Close threads" onClick={onClose} className="flex size-[26px] items-center justify-center">
+                <X size={16} />
+              </button>
+            )}
           </header>
-          <div className="flex flex-col gap-space-4 overflow-y-auto px-space-4 pb-space-4">
+          <div className="flex flex-col gap-space-4 overflow-y-auto px-space-4 pt-space-1 pb-space-4">
             {threads.length === 0 && <p className="text-ui-meta text-ink-2">Threads the coordinator starts show up here.</p>}
             {groups.map(([originAt, members]) => (
               <section key={originAt} className="flex flex-col gap-space-1">
@@ -208,6 +213,12 @@ export function ThreadsPanel({ threads, selected, model, now, onSelect, onClose,
             ))}
           </div>
         </>
+      )}
+      {full && (
+        <button type="button" onClick={onClose} className="mx-auto mt-auto mb-space-3 flex h-[32px] shrink-0 items-center gap-space-2 rounded-radius-full bg-bg px-space-3 text-ui-body">
+          <MessageCircle size={14} aria-hidden="true" />
+          Back to the chat
+        </button>
       )}
     </aside>
   );

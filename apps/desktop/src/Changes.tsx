@@ -192,15 +192,16 @@ function Diff({ hunks }: { hunks: Hunk[] }) {
   );
 }
 
-export function ChangesPanel(props: Common & { onClose(): void }) {
+export function ChangesPanel(props: Common & { full: boolean; onClose(): void }) {
+  const { full } = props;
   const files = useFiles(props);
   const [selected, setSelected] = useState("");
   const file = files.find((candidate) => candidate.path === selected) ?? files[0];
   const left = files.filter((candidate) => !candidate.undone);
   return (
-    <aside aria-label="Changes" className="flex w-[520px] shrink-0 flex-col border-l border-line">
+    <aside aria-label="Changes" className={full ? "flex min-h-0 flex-1 flex-col" : "flex w-[520px] shrink-0 flex-col border-l border-line"}>
       <header className="flex h-[48px] shrink-0 items-center gap-space-2 px-space-3">
-        <button type="button" aria-label="Back to threads" onClick={props.onClose} className="flex size-[26px] items-center justify-center">
+        <button type="button" aria-label={full ? "Back" : "Back to threads"} onClick={props.onClose} className="flex size-[26px] items-center justify-center">
           <ChevronLeft size={16} />
         </button>
         <h2 className="text-ui-strong">Changes · {clock(props.at)}</h2>

@@ -2138,3 +2138,133 @@ describe("minimized sidebar", () => {
     localStorage.clear();
   });
 });
+
+describe("small window", () => {
+  const wide = window.innerWidth;
+  const resize = (width: number) =>
+    act(() => {
+      window.innerWidth = width;
+      window.dispatchEvent(new Event("resize"));
+    });
+  afterEach(() => {
+    window.innerWidth = wide;
+    localStorage.clear();
+  });
+  const needs = [{ id: "a1", sessionId: "s1", projectId: "p1", threadId: null, title: "Coordinator wants to write a", reason: "", command: "", at: 0 }];
+
+  it("slides the sidebar over the screen and goes back to Home", async () => {
+    window.innerWidth = 480;
+    localStorage.setItem("tandem.miniSidebar", "1");
+    const me = userEvent.setup();
+    const fake = fakeClient();
+    fake.client.home.mockImplementation(async () => ({ name: "", needs, running: [], chats: [], threads: [] }));
+    fake.client.sessions.mockImplementation(async () => [{ id: "s1", projectId: "p1", title: "Restore safety" }]);
+    render(<App start="home" client={fake.client} pickFolder={noFolder} />);
+    expect(screen.queryByRole("navigation", { name: "Conversations" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Back to Home" })).toBeNull();
+    const open = async () => me.click(await screen.findByRole("button", { name: "Show sidebar, 1 waiting" }));
+    const drawer = () => within(screen.getByRole("dialog", { name: "Navigation" }));
+    const closed = () => expect(screen.queryByRole("dialog", { name: "Navigation" })).toBeNull();
+
+    await open();
+    expect(document.querySelector("main")!.inert).toBe(true);
+    expect(document.activeElement).toBe(drawer().getByRole("button", { name: "Minimize sidebar" }));
+    await me.click(drawer().getByRole("button", { name: "Restore safety" }));
+    closed();
+    screen.getByRole("heading", { name: "tandem / Restore safety", level: 1 });
+    await me.click(screen.getByRole("button", { name: "Back to Home" }));
+    screen.getByRole("heading", { name: "Home", level: 1 });
+
+    for (const leave of [
+      () => me.keyboard("{Escape}"),
+      () => me.click(screen.getByRole("button", { name: "Hide sidebar" })),
+      () => me.click(drawer().getByRole("button", { name: "Minimize sidebar" })),
+      () => me.click(drawer().getByRole("button", { name: "Home, 1 waiting" })),
+      () => me.keyboard("{Meta>}n{/Meta}"),
+      () => me.click(drawer().getByRole("button", { name: "New chat" })),
+      () => me.click(drawer().getByRole("button", { name: "Add project folder" })),
+    ]) {
+      await open();
+      await leave();
+      closed();
+    }
+    await open();
+    await me.keyboard("{Escape}");
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Show sidebar, 1 waiting" }));
+    // A window that grew does not bring the old drawer back when it narrows again.
+    await open();
+    resize(1200);
+    resize(480);
+    closed();
+
+    await open();
+    await me.click(drawer().getByRole("button", { name: "Search" }));
+    closed();
+    await me.keyboard("{Escape}");
+    await me.click(screen.getByRole("button", { name: "Search" }));
+    screen.getByRole("dialog", { name: "Search" });
+    await me.keyboard("{Escape}");
+
+    // Settings keeps the sidebar open, to pick a page from.
+    await open();
+    await me.click(drawer().getByRole("button", { name: "Settings" }));
+    await me.click(drawer().getByRole("button", { name: "Permissions and quota" }));
+    closed();
+    screen.getByRole("heading", { name: "Settings", level: 1 });
+    await open();
+    await me.click(drawer().getByRole("button", { name: /^Back/ }));
+    closed();
+
+    resize(1200);
+    screen.getByRole("navigation", { name: "Conversations" });
+    expect(screen.queryByRole("button", { name: /^Show sidebar/ })).toBeNull();
+  });
+
+  it("takes turns between the chat, its threads and a diff", async () => {
+    window.innerWidth = 480;
+    const me = userEvent.setup();
+    const changed: CheckpointFile = { path: "/code/tandem/src/restore.ts", added: 1, removed: 0, created: true, undone: false, changedSince: null, hunks: [] };
+    const fake = fakeClient({ checkpoint: vi.fn(async () => ({ files: [changed] })) });
+    const waits = { id: "a1", sessionId: "s1", projectId: null, threadId: null, title: "Coordinator wants to write a", reason: "", command: "", at: 0 };
+    fake.client.home.mockImplementation(async () => ({ name: "", needs: [waits], running: [], chats: [], threads: [] }));
+    fake.client.undo.mockRejectedValueOnce(new Error("could not undo"));
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.type(await screen.findByRole("textbox"), "fix it{Enter}");
+    await waitFor(() => expect(fake.client.send).toHaveBeenCalled());
+    fake.emit(user("fix it"), stored({ type: "changed", checkpoint: 7, path: "/code/tandem/src/restore.ts" }), say("Fixed."));
+    const views = () => within(screen.getByRole("navigation", { name: "Views" }));
+    const chat = () => screen.getByRole("log").closest("[inert]");
+    const current = (name: RegExp) => expect(views().getByRole("button", { name }).getAttribute("aria-current")).toBe("page");
+
+    current(/Chat/);
+    await me.click(views().getByRole("button", { name: /Threads/ }));
+    const panel = () => within(screen.getByRole("complementary", { name: "Threads" }));
+    expect(panel().queryByRole("button", { name: "Close threads" })).toBeNull();
+    expect(chat()).not.toBeNull();
+    await me.click(panel().getByRole("button", { name: "Back to the chat" }));
+    expect(screen.queryByRole("complementary", { name: "Threads" })).toBeNull();
+    expect(chat()).toBeNull();
+
+    fake.emit(stored({ type: "thread-start", title: "Trace", brief: "Follow restore" }, "t1"));
+    expect(views().getByRole("button", { name: /Threads/ }).textContent).toBe("Threads1");
+    await me.click(views().getByRole("button", { name: /Threads/ }));
+    await me.click(panel().getByRole("button", { name: /Trace/ }));
+    panel().getByRole("heading", { name: "Trace" });
+    await me.click(views().getByRole("button", { name: /Chat/ }));
+    expect(chat()).toBeNull();
+
+    await me.click(await screen.findByRole("button", { name: "Review diff" }));
+    const diff = within(await screen.findByRole("complementary", { name: "Changes" }));
+    expect(chat()).not.toBeNull();
+    // What goes wrong behind the diff shows above it, and the chat tab says that it waits.
+    await me.click(await diff.findByRole("button", { name: "Undo this file" }));
+    expect((await screen.findByRole("alert")).closest("[inert]")).toBeNull();
+    await views().findByRole("button", { name: "Chat, waiting for you" });
+    await me.click(views().getByRole("button", { name: /Chat/ }));
+    expect(screen.queryByRole("complementary", { name: "Changes" })).toBeNull();
+
+    resize(1200);
+    expect(screen.queryByRole("navigation", { name: "Views" })).toBeNull();
+    screen.getByRole("complementary", { name: "Threads" });
+  });
+});
