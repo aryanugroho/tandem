@@ -190,8 +190,7 @@
   --color-pp-sky-bg: #202D38;
   --color-pp-teal-bg: #1F2E33;
 }
-/* A shadow hardly shows on dark, so what floats is an island with an edge. */
+/* A shadow hardly shows on dark, so what floats gets an edge. Its fill stays, so what is selected inside shows. */
 :root[data-theme="dark"] :is(.shadow-lg, .shadow-xl).bg-surface {
-  background-color: var(--color-bg);
   border: 1px solid var(--color-line);
 }

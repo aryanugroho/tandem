@@ -6,6 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AgentForm, Client, McpItem, McpRule, McpList, McpTest } from "../src/api.ts";
 import { App, pollMilliseconds } from "../src/App.tsx";
+import { followTheme } from "../src/prefs.ts";
 import type { ProjectDetails } from "../src/api.ts";
 import { connection } from "../src/connect.ts";
 import { BrandMark } from "../src/parts.tsx";
@@ -1151,6 +1152,7 @@ describe("appearance and startup", () => {
   it("follows the Mac until a theme is chosen", async () => {
     const me = userEvent.setup();
     const system = mac(true);
+    const stop = followTheme();
     const view = render(<App client={fakeClient().client} pickFolder={noFolder} />);
     expect(theme()).toBe("dark");
     system.turn(false);
@@ -1164,6 +1166,7 @@ describe("appearance and startup", () => {
     await me.click(screen.getByRole("button", { name: "System" }));
     expect(theme()).toBe("light");
     view.unmount();
+    stop();
     vi.restoreAllMocks();
   });
 
@@ -1175,14 +1178,26 @@ describe("appearance and startup", () => {
     await me.selectOptions(screen.getByRole("combobox", { name: "Open to" }), "chat");
     first.unmount();
     // Nothing to go back to yet.
-    const second = render(<App start="home" client={fake.client} pickFolder={noFolder} />);
+    const second = render(<App client={fake.client} pickFolder={noFolder} />);
     await me.type(message(), "hi{Enter}");
     await fake.finish();
     second.unmount();
     fake.client.events.mockResolvedValue([user("hi")]);
+    fake.sessions.push({ id: "s1", projectId: null, title: "An old chat" });
     render(<App start="home" client={fake.client} pickFolder={noFolder} />);
     expect(await screen.findByText("hi")).toBeTruthy();
     expect(fake.client.events).toHaveBeenLastCalledWith("s1");
+    cleanup();
+
+    // A chat that is gone, or a choice this version does not know, leaves Home.
+    for (const [key, value] of [["tandem.lastChat", "gone"], ["tandem.openTo", "elsewhere"]] as const) {
+      localStorage.setItem(key, value);
+      fake.client.events.mockClear();
+      render(<App start="home" client={fake.client} pickFolder={noFolder} />);
+      expect(await screen.findByRole("heading", { name: "Home" })).toBeTruthy();
+      expect(fake.client.events).not.toHaveBeenCalled();
+      cleanup();
+    }
     localStorage.clear();
   });
 });

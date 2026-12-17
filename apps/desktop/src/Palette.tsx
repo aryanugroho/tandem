@@ -45,7 +45,15 @@ export function Palette({ client, projects, projectId, sessionId, onClose, onCha
   const [active, setActive] = useState(0);
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
   // Listed once per opening: it walks folders, and typing only narrows it.
-  useEffect(() => void client.artifacts().then(setArtifacts, onError), [client, onError]);
+  useEffect(
+    () =>
+      void client.artifacts().then((found) => {
+        setArtifacts(found);
+        // Rows moved, so the one picked by place is another one now.
+        setActive(0);
+      }, onError),
+    [client, onError],
+  );
   const query = typed.trim();
   const scope = query && filter === "project" ? projectId : null;
 
