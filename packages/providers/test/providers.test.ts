@@ -1,7 +1,7 @@
 import type { Message, ModelEvent, ModelRequest } from "@tandem/core";
 import { convertArrayToReadableStream, MockLanguageModelV4 } from "ai/test";
 import { describe, expect, it } from "vitest";
-import { aiSdkProvider, apiHosts, apiKey, providerNames, resolveModel, runFile, toModelMessages } from "../src/index.ts";
+import { aiSdkProvider, anthropicPrices, apiHosts, apiKey, providerNames, resolveModel, runFile, toModelMessages } from "../src/index.ts";
 
 const usage = {
   inputTokens: { total: 5, noCache: 5, cacheRead: 0, cacheWrite: 0 },
@@ -54,6 +54,17 @@ describe("aiSdkProvider", () => {
     expect(all).toEqual([{ type: "usage", inputTokens: 0, outputTokens: 0 }]);
     await expect(events([{ type: "error", error: new Error("overloaded") }])).rejects.toThrow("overloaded");
     await expect(events([{ type: "error", error: "plain failure" }])).rejects.toThrow("plain failure");
+  });
+
+  it("prices usage where the model price is known, per million tokens", async () => {
+    const model = new MockLanguageModelV4({
+      doStream: async () => ({ stream: convertArrayToReadableStream([{ type: "finish", finishReason: { unified: "stop", raw: undefined }, usage }] as never[]) }),
+    });
+    const all: ModelEvent[] = [];
+    for await (const event of aiSdkProvider(model, [], anthropicPrices["claude-sonnet-5-5"]).stream(request)) all.push(event);
+    expect(all).toEqual([{ type: "usage", inputTokens: 5, outputTokens: 2, cost: (5 * 2 + 2 * 10) / 1_000_000 }]);
+    expect([anthropicPrices["claude-haiku-5-5"]!(100_000), anthropicPrices["claude-haiku-5-5"]!(100_001)]).toEqual([[0.1, 0.5], [0.5, 2.5]]);
+    expect([anthropicPrices["claude-opus-5-5"]!(1), anthropicPrices["claude-fable-5-2"]!(1)]).toEqual([[4, 20], [8, 40]]);
   });
 
   it("leaves out an empty assistant text", () => {

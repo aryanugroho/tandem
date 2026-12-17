@@ -8,7 +8,8 @@ export type Message =
 
 export type ToolSpec = { name: string; description: string; parameters: Record<string, unknown> };
 
-export type Usage = { inputTokens: number; outputTokens: number };
+/** `cost` is in US dollars, absent where the price of the model is not known. */
+export type Usage = { inputTokens: number; outputTokens: number; cost?: number };
 
 export type ModelEvent =
   | { type: "text"; text: string }

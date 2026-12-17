@@ -17,6 +17,17 @@ export const apiHosts = {
   google: "https://generativelanguage.googleapis.com/v1beta",
 } as const;
 
+/** US dollars per million input and output tokens. Anthropic's list prices as of 2026-11-03. */
+export type Price = (inputTokens: number) => [input: number, output: number];
+const flat = (input: number, output: number): Price => () => [input, output];
+export const anthropicPrices: Record<string, Price> = {
+  "claude-fable-5-2": flat(8, 40),
+  "claude-opus-5-5": flat(4, 20),
+  "claude-sonnet-5-5": flat(2, 10),
+  // Longer prompts cost more.
+  "claude-haiku-5-5": (inputTokens) => (inputTokens > 100_000 ? [0.5, 2.5] : [0.1, 0.5]),
+};
+
 type Run = (file: string, args: string[]) => string;
 export const runFile: Run = (file, args) => execFileSync(file, args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
 
@@ -53,7 +64,7 @@ export function resolveModel(
   }
   if (!key) throw new Error(`no API key for ${name}. Run: tandem key set ${name}`);
   const settings = { apiKey: key, baseURL: apiHosts[name], ...custom };
-  if (name === "anthropic") return aiSdkProvider(createAnthropic(settings)(model), known);
+  if (name === "anthropic") return aiSdkProvider(createAnthropic(settings)(model), known, anthropicPrices[model]);
   if (name === "openai") return aiSdkProvider(createOpenAI(settings)(model), known);
   return aiSdkProvider(createGoogle(settings)(model), known);
 }

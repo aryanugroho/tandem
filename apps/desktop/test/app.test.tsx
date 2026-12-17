@@ -164,7 +164,7 @@ describe("the app", () => {
     }
     expect(screen.getByText("Trace finished ·", { exact: false })).toBeTruthy();
     expect(screen.getByText("Tests failed ·", { exact: false })).toBeTruthy();
-    expect(screen.getByText("2k tokens")).toBeTruthy();
+    expect(screen.getByText("cost unknown · 2k tokens")).toBeTruthy();
 
     await me.click(within(panel).getByRole("button", { name: "All threads" }));
     expect(within(panel).getByText(/done in \d+s/)).toBeTruthy();
@@ -633,5 +633,33 @@ describe("reading back", () => {
     scroller.scrollTop = 600;
     fireEvent.scroll(scroller);
     expect(screen.queryByRole("button", { name: /Jump to latest/ })).toBeNull();
+  });
+});
+
+describe("header and composer", () => {
+  it("shows what the chat cost, and says so when a price is unknown", async () => {
+    const me = userEvent.setup();
+    const fake = fakeClient();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.type(message(), "hi{Enter}");
+    fake.emit(user("hi"), stored({ type: "usage", inputTokens: 1000, outputTokens: 0, cost: 0.002 }));
+    expect(screen.getByText("<$0.01 · 1k tokens")).toBeTruthy();
+    fake.emit(stored({ type: "usage", inputTokens: 1000, outputTokens: 0, cost: 0.51 }));
+    expect(screen.getByText("$0.51 · 2k tokens")).toBeTruthy();
+    fake.emit(stored({ type: "usage", inputTokens: 1000, outputTokens: 0 }), stored({ type: "usage", inputTokens: 0, outputTokens: 0, cost: 1 }));
+    expect(screen.getByText("cost unknown · 3k tokens")).toBeTruthy();
+  });
+
+  it("explains where threads run", async () => {
+    const me = userEvent.setup();
+    render(<App client={fakeClient().client} pickFolder={noFolder} />);
+    const chip = screen.getByRole("button", { name: "This Mac" });
+    await me.click(chip);
+    expect(within(screen.getByRole("dialog", { name: "Where threads run" })).getByText("Pauses when the Mac sleeps")).toBeTruthy();
+    await me.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await me.click(chip);
+    await me.click(chip);
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

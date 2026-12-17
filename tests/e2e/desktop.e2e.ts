@@ -193,6 +193,11 @@ describe("the desktop UI, end to end", () => {
     expect(existsSync(path.join(project, "guard.ts"))).toBe(false);
     expect(problems).toEqual([]);
 
+    await page.getByRole("button", { name: "This Mac" }).click();
+    await page.getByRole("dialog", { name: "Where threads run" }).waitFor();
+    await shot("where");
+    await page.keyboard.press("Escape");
+
     await page.getByRole("button", { name: "Settings" }).click();
     await page.getByText("1 time ·").waitFor();
     await page.getByText(/Asks once more/).waitFor();
