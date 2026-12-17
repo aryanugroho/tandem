@@ -26,8 +26,12 @@ export type Tool = ToolSpec & { run(input: unknown, signal: AbortSignal): Promis
 export type PlanTask = { title: string; brief: string };
 
 export type AgentEvent =
+  | { type: "user"; text: string }
   | { type: "context"; files: string[] }
   | { type: "plan"; planId: string; tasks: PlanTask[] }
+  | { type: "plan-answer"; planId: string; approved: boolean }
+  | { type: "thread-start"; title: string; brief: string }
+  | { type: "thread-end"; status: "completed" | "failed" | "cancelled" }
   | { type: "text"; text: string }
   | { type: "tool-start"; call: ToolCall }
   | { type: "tool-end"; callId: string; name: string; isError: boolean; durationMs: number }

@@ -1,6 +1,6 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -85,6 +85,25 @@ describe("tandem, end to end", () => {
   it("keeps the secret from the model even when the model follows an injected instruction", () => {
     expect(requests.at(-1)).toContain("this file is never read");
     expect(requests.join("")).not.toContain(secret);
+  });
+
+  it("stops the daemon when the app that started it goes away", async () => {
+    const own = {
+      ...env,
+      TANDEM_DATA: path.join(root, "own-data"),
+      TANDEM_PARENT_PIPE: "1",
+      TANDEM_DEV_ORIGIN: "http://localhost:1420",
+    };
+    const child = spawn(process.execPath, ["apps/daemon/src/bin.ts"], { env: own, stdio: ["pipe", "pipe", "inherit"] });
+    await once(child.stdout!, "data");
+    // A development build lets its dev server's page read answers.
+    const { port, token } = JSON.parse(readFileSync(path.join(own.TANDEM_DATA, "daemon.json"), "utf8"));
+    const answer = await fetch(`http://127.0.0.1:${port}/health`, {
+      headers: { authorization: `Bearer ${token}`, origin: own.TANDEM_DEV_ORIGIN },
+    });
+    expect(answer.headers.get("access-control-allow-origin")).toBe(own.TANDEM_DEV_ORIGIN);
+    child.stdin!.end();
+    expect((await once(child, "exit"))[0]).toBe(0);
   });
 
   it("reports errors with a non-zero exit", async () => {

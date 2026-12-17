@@ -1,0 +1,35 @@
+@import "tailwindcss";
+@import "./tokens.css";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+
+html,
+body,
+#root {
+  height: 100%;
+}
+body {
+  @apply bg-surface font-sans text-ui-body text-ink antialiased;
+  user-select: none;
+}
+.selectable {
+  user-select: text;
+}
+button:not(:disabled),
+select {
+  cursor: pointer;
+}
+button:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

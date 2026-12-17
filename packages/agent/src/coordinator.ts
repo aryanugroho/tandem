@@ -41,6 +41,7 @@ function threadTool(options: TurnOptions, policy: Policy, cwd: string, origin: n
     const thread = store.createThread({ sessionId, originMessage: origin, ...task });
     let status: "completed" | "failed" | "cancelled" = "failed";
     let result = "";
+    options.emit(thread.id, { type: "thread-start", ...task });
     const events = runAgent({
       provider,
       system: "You are a read-only research thread. Do the brief and report what you found, with file references.",
@@ -56,6 +57,7 @@ function threadTool(options: TurnOptions, policy: Policy, cwd: string, origin: n
       if (event.type === "cancelled") status = "cancelled";
     }
     store.finishThread(thread.id, status, result);
+    options.emit(thread.id, { type: "thread-end", status });
     return `## ${task.title} (${status})\n${wrapUntrusted(`thread ${task.title}`, result)}`;
   }
 
@@ -82,7 +84,9 @@ function threadTool(options: TurnOptions, policy: Policy, cwd: string, origin: n
       const tasks = planTasks(input);
       const planId = randomUUID();
       options.emit(null, { type: "plan", planId, tasks });
-      if (!(await options.approvePlan(planId, tasks))) return "The user rejected the plan. Nothing was started.";
+      const approved = await options.approvePlan(planId, tasks);
+      options.emit(null, { type: "plan-answer", planId, approved });
+      if (!approved) return "The user rejected the plan. Nothing was started.";
       signal.throwIfAborted();
       const reports: string[] = [];
       let next = 0;
@@ -117,6 +121,7 @@ export async function runTurn(options: TurnOptions): Promise<void> {
     for (; saved < messages.length; saved++) store.addMessage(sessionId, messages[saved]!);
   };
 
+  emit(null, { type: "user", text: options.text });
   const { system, files } = buildContext(policy);
   emit(null, { type: "context", files });
   const events = runAgent({

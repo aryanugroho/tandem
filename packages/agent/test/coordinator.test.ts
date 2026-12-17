@@ -43,7 +43,8 @@ describe("runTurn", () => {
     const fake = fakeProvider([say("hello")]);
     const { store, session, events, options } = setup(fake.provider);
     await runTurn(options);
-    const context = events[0]!.event as Extract<AgentEvent, { type: "context" }>;
+    expect(events[0]!.event).toEqual({ type: "user", text: "look around" });
+    const context = events[1]!.event as Extract<AgentEvent, { type: "context" }>;
     expect(context.files).toEqual([path.join(project, "AGENTS.md"), path.join(project, "pkg", "AGENTS.md")]);
     expect(fake.requests[0]!.system).toContain("rules of app/pkg");
     expect(store.messages(session.id).map((message) => message.role)).toEqual(["user", "assistant"]);
@@ -80,14 +81,18 @@ describe("runTurn", () => {
     expect(store.threads(session.id).map((thread) => [thread.title, thread.status])).toEqual(
       [0, 1, 2, 3, 4].map((i) => [`t${i}`, "completed"]),
     );
-    expect(events.filter((entry) => entry.threadId !== null)).toHaveLength(10);
+    expect(events.filter((entry) => entry.threadId !== null)).toHaveLength(20);
+    expect(events.filter((entry) => entry.event.type === "thread-start")[0]!.event).toEqual({ type: "thread-start", title: "t0", brief: "b" });
+    expect(events.filter((entry) => entry.event.type === "thread-end")).toHaveLength(5);
+    expect(events.find((entry) => entry.event.type === "plan-answer")!.event).toMatchObject({ approved: true });
     expect(toolOutputs(store, session.id)[0]).toContain("## t4 (completed)");
   });
 
   it("starts nothing when the plan is rejected or malformed", async () => {
     const fake = fakeProvider([plan(1), plan(6), callTool("start_threads", null), callTool("start_threads", { tasks: [null] }), say("ok")]);
-    const { store, session, options } = setup(fake.provider);
+    const { store, session, events, options } = setup(fake.provider);
     await runTurn({ ...options, approvePlan: async () => false });
+    expect(events.find((entry) => entry.event.type === "plan-answer")!.event).toMatchObject({ approved: false });
     expect(store.threads(session.id)).toEqual([]);
     const outputs = toolOutputs(store, session.id);
     expect(outputs[0]).toContain("rejected");

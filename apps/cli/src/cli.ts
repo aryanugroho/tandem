@@ -91,7 +91,11 @@ export async function runCli(argv: string[], terminal: Terminal, dataDirectory: 
       continue;
     }
     const who = threadId ? `[${threadId.slice(0, 4)}] ` : "";
+    if (event.type === "context" && event.files.length) terminal.write(`instructions: ${event.files.join(", ")}\n`);
     if (event.type === "text" && !threadId) terminal.write(event.text);
+    if (event.type === "tool-end") {
+      terminal.write(`${who}< ${event.name} ${event.isError ? "failed" : "ok"} ${event.durationMs} ms\n`);
+    }
     if (event.type === "tool-start") terminal.write(`\n${who}> ${event.call.name} ${JSON.stringify(event.call.input)}\n`);
     if (event.type === "failed") terminal.write(`\n${who}failed: ${event.reason}\n`);
     if (event.type === "done" && threadId) terminal.write(`${who}done\n`);

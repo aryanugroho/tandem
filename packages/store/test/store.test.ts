@@ -46,6 +46,13 @@ describe("store", () => {
       ["completed", "found it"],
     ]);
     expect(store.events(session.id)).toHaveLength(2);
+    expect(store.events(session.id)[0]!.at).toBeGreaterThan(0);
+    store.createSession(null);
+    const newer = store.createSession(null);
+    store.addMessage(newer.id, { role: "user", text: `${"x".repeat(100)}\nmore` });
+    // Empty conversations are not listed; the newest comes first, named after its first message.
+    expect(store.sessions().map((entry) => entry.id)).toEqual([newer.id, session.id]);
+    expect(store.sessions()[0]).toEqual({ id: newer.id, projectId: null, title: "x".repeat(80) });
     expect(store.events(session.id, first.seq)).toMatchObject([{ threadId: thread.id, event: { type: "cancelled" } }]);
     store.close();
   });

@@ -1,0 +1,57 @@
+// @vitest-environment node
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import path from "node:path";
+import { start } from "@tandem/daemon";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { type Client, createClient } from "../src/api.ts";
+
+const root = realpathSync(mkdtempSync(path.join(tmpdir(), "tandem-ui-")));
+mkdirSync(path.join(root, "app"));
+let daemon: Awaited<ReturnType<typeof start>>;
+let client: Client;
+
+beforeAll(async () => {
+  daemon = await start({
+    dataDirectory: path.join(root, "data"),
+    storageRoot: path.join(root, "Tandem"),
+    provider: () => ({
+      async *stream() {
+        // Long enough to arrive in more than one chunk, with characters that must not be split.
+        yield { type: "text", text: "héllo ".repeat(20_000) };
+        yield { type: "usage", inputTokens: 1, outputTokens: 2 };
+      },
+    }),
+  });
+  client = createClient(daemon);
+});
+afterAll(async () => {
+  await daemon.stop();
+  rmSync(root, { recursive: true, force: true });
+});
+
+describe("the desktop client against a real daemon", () => {
+  it("lists, converses and replays", async () => {
+    expect((await client.model()).model).toContain(":");
+    expect(await client.projects()).toEqual([]);
+    const { id } = await client.createSession(null);
+    const seen: string[] = [];
+    await client.send(id, "hi", (stored) => seen.push(stored.event.type));
+    expect(seen).toEqual(["user", "context", "text", "usage", "done"]);
+    const replay = await client.events(id);
+    expect(replay.map((stored) => stored.event.type)).toEqual(seen);
+    expect(await client.events(id, replay[0]!.seq)).toHaveLength(seen.length - 1);
+    expect((await client.session(id)).running).toBe(false);
+    expect(await client.sessions()).toEqual([{ id, projectId: null, title: "hi" }]);
+    await client.cancel(id);
+  });
+  it("passes the daemon's own message on when it refuses", async () => {
+    await expect(client.session("nope")).rejects.toThrow("unknown session");
+    await expect(client.approve("nope", true)).rejects.toThrow("nothing is waiting");
+  });
+  it("adds a project from a folder", async () => {
+    const added = await client.addProject("app", path.join(root, "app"));
+    expect(added.folders).toEqual([{ path: path.join(root, "app"), access: "rw", trusted: true }]);
+    await expect(client.addProject("home", homedir())).rejects.toThrow("home directory");
+  });
+});

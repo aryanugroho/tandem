@@ -9,7 +9,9 @@
 - **Files that can run commands later** (`.git/`, hooks, editor, agent and MCP config) ask before a write.
 - **Tandem's own data directory** (database and launch token) is denied to every agent file tool.
 - **Provider keys** go only to the vendor's fixed API host; base URL environment variables are ignored. Errors are redacted.
-- **Daemon API** listens on loopback, checks `Host` and `Origin`, and needs a token created at each launch.
+- **Daemon API** listens on loopback, checks `Host` and `Origin`, and needs a token created at each launch. Only the desktop app's origin may read answers from a web page.
+- **Desktop shell** starts the daemon and passes the UI its port and token. The webview may only connect to loopback, move its window and ask for a folder. The daemon stops when the app does.
+- **Adding a folder** in the app or CLI marks it trusted: you picked it.
 - **Untrusted text** is wrapped as data with a random id. This reduces prompt injection; it does not prevent it. The permission check above is the enforcement.
 
 ## Known limits

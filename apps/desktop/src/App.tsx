@@ -1,0 +1,224 @@
+import type { Project, SessionSummary, StoredEvent } from "@tandem/store";
+import { LoaderCircle, PanelRight } from "@wonderblok/icons/react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { Client } from "./api.ts";
+import { Transcript } from "./Chat.tsx";
+import { Composer } from "./Composer.tsx";
+import { Sidebar } from "./Sidebar.tsx";
+import { ThreadsPanel } from "./Threads.tsx";
+import { compactCount, deriveView, tilde } from "./view.ts";
+
+/** How often a conversation that works without this window's stream is read again. */
+export const pollMilliseconds = 1000;
+
+const merge = (known: StoredEvent[], more: StoredEvent[]) => {
+  const last = known.at(-1)?.seq ?? 0;
+  const fresh = more.filter((event) => event.seq > last);
+  return fresh.length ? [...known, ...fresh] : known;
+};
+
+/** The shell's folder picker; null when the user closes it. */
+export type PickFolder = () => Promise<string | null>;
+
+export function App({ client, pickFolder }: { client: Client; pickFolder: PickFolder }) {
+  const [model, setModel] = useState("");
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [sessions, setSessions] = useState<SessionSummary[]>([]);
+  const [projectId, setProjectId] = useState<string | null>(null);
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const [events, setEvents] = useState<StoredEvent[]>([]);
+  const [running, setRunning] = useState(false);
+  const [streaming, setStreaming] = useState(false);
+  const [error, setError] = useState("");
+  const [panel, setPanel] = useState(true);
+  const [threadId, setThreadId] = useState<string | null>(null);
+  // Answers that arrive for a conversation the user has left are dropped.
+  const shown = useRef<string | null>(null);
+
+  const fail = useCallback((cause: unknown) => setError((cause as Error).message), []);
+  const refresh = useCallback(async () => {
+    const [nextModel, nextProjects, nextSessions] = await Promise.all([client.model(), client.projects(), client.sessions()]);
+    setModel(nextModel.model);
+    setProjects(nextProjects);
+    setSessions(nextSessions);
+  }, [client]);
+
+  useEffect(() => void refresh().catch(fail), [refresh, fail]);
+
+  const show = useCallback((id: string | null) => {
+    shown.current = id;
+    setSessionId(id);
+    setEvents([]);
+    setRunning(false);
+    setStreaming(false);
+    setThreadId(null);
+    setError("");
+  }, []);
+
+  const catchUp = useCallback(
+    async (id: string) => {
+      const [state, more] = await Promise.all([client.session(id), client.events(id)]);
+      if (shown.current !== id) return;
+      setEvents((known) => merge(known, more));
+      setRunning(state.running);
+    },
+    [client],
+  );
+
+  // A turn started elsewhere, or before the window was reopened, has no stream here.
+  useEffect(() => {
+    if (!sessionId || !running || streaming) return;
+    const timer = setInterval(() => void catchUp(sessionId).catch(fail), pollMilliseconds);
+    return () => clearInterval(timer);
+  }, [sessionId, running, streaming, catchUp, fail]);
+
+  const send = async (text: string) => {
+    setError("");
+    try {
+      let id = shown.current;
+      if (!id) {
+        ({ id } = await client.createSession(projectId));
+        show(id);
+      }
+      setRunning(true);
+      setStreaming(true);
+      try {
+        await client.send(id, text, (event) => {
+          if (shown.current === id) setEvents((known) => merge(known, [event]));
+        });
+      } finally {
+        if (shown.current === id) {
+          setStreaming(false);
+          // The stream can end early; the daemon knows whether the turn is still going.
+          await catchUp(id);
+        }
+        await refresh();
+      }
+    } catch (cause) {
+      fail(cause);
+    }
+  };
+
+  const addProject = async () => {
+    const folder = await pickFolder();
+    if (!folder) return;
+    const project = await client.addProject(folder.split("/").findLast(Boolean)!, folder);
+    await refresh();
+    setProjectId(project.id);
+    show(null);
+  };
+
+  const view = deriveView(events, running);
+  const project = projects.find((candidate) => candidate.id === projectId);
+  const threads = [...view.threads.values()];
+  const composer = (
+    <Composer
+      model={model}
+      running={running}
+      onSend={(text) => void send(text)}
+      onStop={() => void client.cancel(sessionId!).catch(fail)}
+    />
+  );
+  const alert = error && (
+    <p role="alert" className="text-ui-meta text-danger">
+      {error}
+    </p>
+  );
+
+  return (
+    <div className="flex h-full">
+      <Sidebar
+        projects={projects}
+        sessions={sessions}
+        projectId={projectId}
+        sessionId={sessionId}
+        onAddProject={() => void addProject().catch(fail)}
+        onNewChat={(id) => {
+          setProjectId(id);
+          show(null);
+        }}
+        onOpen={(session) => {
+          setProjectId(session.projectId);
+          show(session.id);
+          void catchUp(session.id).catch(fail);
+        }}
+      />
+      <main className="flex min-w-0 flex-1 flex-col">
+        <header data-tauri-drag-region className="flex h-[48px] shrink-0 items-center gap-space-1 pr-space-3 pl-space-4">
+          <h1 className="text-ui-strong">{sessionId ? (project?.name ?? "Chat") : "New chat"}</h1>
+          <p className="truncate text-ui-meta text-ink-2">{sessionId && project?.folders[0] && tilde(project.folders[0].path)}</p>
+          <p className="ml-auto text-ui-meta text-ink-2">{view.tokens > 0 && `${compactCount(view.tokens)} tokens`}</p>
+          {!panel && (
+            <button type="button" aria-label="Show threads" onClick={() => setPanel(true)} className="flex size-[26px] items-center justify-center">
+              <PanelRight size={16} />
+            </button>
+          )}
+        </header>
+        {sessionId ? (
+          <>
+            <div className="flex-1 overflow-y-auto px-space-6 pt-space-2 pb-space-4">
+              <Transcript
+                view={view}
+                model={model}
+                running={running}
+                onAnswer={(planId, approved) => void client.approve(planId, approved).catch(fail)}
+                onOpenThread={(id) => {
+                  setPanel(true);
+                  setThreadId(id);
+                }}
+              />
+            </div>
+            <div className="flex flex-col items-start gap-space-2 px-space-6 pb-space-4">
+              {alert}
+              {running && (
+                <p role="status" className="flex h-[26px] items-center gap-space-2 rounded-radius-full bg-bg px-space-3 text-ui-small">
+                  <LoaderCircle size={12} className="animate-[spin_3.2s_linear_infinite] text-accent" aria-hidden="true" />
+                  Working
+                </p>
+              )}
+              {composer}
+            </div>
+          </>
+        ) : (
+          <div className="flex flex-1 flex-col justify-center gap-space-4 px-space-6 pb-space-7">
+            <div className="mx-auto flex w-full max-w-[680px] flex-col gap-space-4">
+              <div className="flex flex-col gap-space-1">
+                <h2 className="text-ui-heading">What are we working on?</h2>
+                <p className="text-ink-2">
+                  {project ? `In ${project.name} I read its instructions and can start read-only threads.` : "A plain chat, without a project."}
+                </p>
+              </div>
+              <label className="flex items-center gap-space-2 text-ui-meta text-ink-2">
+                Start in
+                <select
+                  value={projectId ?? ""}
+                  onChange={(event) => setProjectId(event.target.value || null)}
+                  className="h-[26px] rounded-radius-md border border-line bg-surface px-space-2 text-ui-body text-ink"
+                >
+                  <option value="">No project</option>
+                  {projects.map((candidate) => (
+                    <option key={candidate.id} value={candidate.id}>
+                      {candidate.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {alert}
+              {composer}
+            </div>
+          </div>
+        )}
+      </main>
+      {sessionId && panel && (
+        <ThreadsPanel
+          threads={threads}
+          selected={threadId}
+          model={model}
+          now={Date.now()}
+          onSelect={setThreadId}
+          onClose={() => setPanel(false)}
+        />
+      )}
+    </div>
+  );
+}
