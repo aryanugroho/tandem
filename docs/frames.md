@@ -18,7 +18,7 @@ Milestones here are a plan, not the PRD's contract.
 | 7EUauw | Message hover actions | M2 | partial | Reactions, edit, forward, the more menu |
 | 1q0hy6 | Scrolled up, jump to latest | M2 | partial | Day and time separators |
 | DMPnAm | Attachments become mentions | M2 | todo |  |
-| S2v7Se | Project memory | M3 | todo |  |
+| S2v7Se | Project memory | M3 | done | "Add a fact" also on the filled tab. No "Edits in files stay live": the files are read on each request. |
 | EymOCM | Project settings, Folders | M3 | todo |  |
 | mkbx9Z | Project settings, General | M3 | todo |  |
 | a7W8lf | Settings, Agents | M4 | todo |  |

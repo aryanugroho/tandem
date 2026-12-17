@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AgentEvent, ModelEvent, ModelProvider } from "@tandem/core";
-import { ensureStorage, openStore } from "@tandem/store";
+import { addMemory, ensureStorage, listMemory, openStore } from "@tandem/store";
 import { afterAll, describe, expect, it } from "vitest";
 import { runTurn, type TurnOptions } from "../src/index.ts";
 import { callTool, fakeProvider, say } from "./fake.ts";
@@ -369,5 +369,72 @@ describe("instruction files", () => {
     expect(built.files).toEqual([]);
     expect(buildContext({ folders, rules: [], allowedHosts: [] }).files).toHaveLength(1);
     expect(built.system).not.toContain("from a thread's branch");
+  });
+});
+
+describe("memory", () => {
+  const remembering = (input: unknown) => callTool("remember", input);
+
+  it("is in the prompt of the coordinator and of every thread", async () => {
+    addMemory(storageRoot, "app", { kind: "preference", source: "you", text: "Reply in casual Indonesian." });
+    const fake = fakeProvider([callTool("start_threads", { tasks: [{ title: "Look", brief: "b" }] }), say("seen"), say("done")]);
+    const { events, options } = setup(fake.provider);
+    await runTurn(options);
+    for (const request of fake.requests.slice(0, 2)) {
+      expect(request.system).toContain("What this project remembers:");
+      expect(request.system).toContain("- [preference] Reply in casual Indonesian.");
+    }
+    const context = events.find((entry) => entry.event.type === "context")!.event as Extract<AgentEvent, { type: "context" }>;
+    expect(context.files).toContain(path.join(storageRoot, "projects", "app", "memory"));
+  });
+
+  it("is added to only with approval of the exact text", async () => {
+    const asked: string[] = [];
+    const answers = ["once", "once", "turn", "deny"] as const;
+    const fake = fakeProvider([
+      remembering({ kind: "decision", text: "Restore stops." }),
+      callTool("start_threads", { tasks: [{ title: "Trace restore", brief: "b" }] }),
+      remembering({ kind: "fact", text: "Uses git." }),
+      say("noted"),
+      remembering({ kind: "fact", text: "Not this." }),
+      say("done"),
+    ]);
+    const { events, options } = setup(fake.provider);
+    let turn = 0;
+    await runTurn({ ...options, approve: async () => answers[turn++]! });
+    for (const entry of events) if (entry.event.type === "approval") asked.push(entry.event.preview);
+    expect(asked).toEqual(["decision: Restore stops.", "fact: Uses git.", "fact: Not this."]);
+    const kept = listMemory(storageRoot, "app").map((entry) => [entry.kind, entry.source, entry.text]);
+    expect(kept).toContainEqual(["decision", "a chat", "Restore stops."]);
+    expect(kept).toContainEqual(["fact", "Trace restore", "Uses git."]);
+    expect(kept.map((entry) => entry[2])).not.toContain("Not this.");
+  });
+
+  it("refuses secrets and input it cannot keep, without asking", async () => {
+    const bad = [{ kind: "mood", text: "x" }, { kind: "fact", text: " " }, { kind: "fact", text: "x".repeat(1001) }, null, { kind: "fact", text: `key sk-${"a".repeat(20)}` }];
+    const fake = fakeProvider([...bad.map((input) => remembering(input)), say("done")]);
+    const { store, session, events, options } = setup(fake.provider);
+    const before = listMemory(storageRoot, "app").length;
+    await runTurn(options);
+    expect(events.some((entry) => entry.event.type === "approval")).toBe(false);
+    expect(toolOutputs(store, session.id).join()).toContain("never saved to memory");
+    expect(listMemory(storageRoot, "app")).toHaveLength(before);
+  });
+
+  it("does not exist for a chat without a project", async () => {
+    const fake = fakeProvider([say("hi")]);
+    const { options } = setup(fake.provider, true);
+    await runTurn(options);
+    expect(fake.requests[0]!.tools.map((tool) => tool.name)).not.toContain("remember");
+  });
+
+  it("keeps preferences and then the newest when there is too much", () => {
+    const entry = (id: string, kind: "fact" | "preference", text: string) => ({ id, kind, source: "", at: 0, text });
+    const many = Array.from({ length: 20 }, (_, i) => entry(`${i}`, "fact", `fact ${i} ${"x".repeat(990)}`));
+    const built = buildContext({ folders: [], rules: [], allowedHosts: [] }, [...many, entry("p", "preference", "short")]);
+    expect(built.system).toContain("- [preference] short");
+    expect(built.system).toContain("fact 0 ");
+    expect(built.system).not.toContain("fact 19 ");
+    expect(built.system.length).toBeLessThan(18_000);
   });
 });

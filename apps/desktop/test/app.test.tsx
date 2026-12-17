@@ -1,5 +1,5 @@
 import type { AgentEvent, CheckpointFile } from "@tandem/core";
-import type { Rule, StoredEvent } from "@tandem/store";
+import type { Memory, Rule, StoredEvent } from "@tandem/store";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -52,6 +52,10 @@ function fakeClient(overrides: Partial<Client> = {}) {
     rules: vi.fn(async (): Promise<Rule[]> => []),
     saveRule: vi.fn(async (): Promise<Rule> => ({}) as Rule),
     revokeRule: vi.fn(async (): Promise<unknown> => ({})),
+    memory: vi.fn(async (): Promise<Memory[]> => []),
+    addMemory: vi.fn(async (): Promise<Memory> => ({}) as Memory),
+    editMemory: vi.fn(async (): Promise<unknown> => ({})),
+    removeMemory: vi.fn(async (): Promise<unknown> => ({})),
     send: vi.fn(
       (_id: string, _text: string, onEvent: (event: StoredEvent) => void) =>
         new Promise<void>((resolve) => {
@@ -547,8 +551,7 @@ describe("saved rules", () => {
     await me.click((await row(1)).getByRole("button", { name: "Revoke" }));
     expect(fake.client.revokeRule).toHaveBeenCalledWith(1);
     expect(await screen.findByText(/No saved commands/)).toBeTruthy();
-    // Leaving the page is just picking something else.
-    await me.click(screen.getByRole("button", { name: "New chat" }));
+    await me.click(screen.getByRole("button", { name: "Back" }));
     expect(screen.queryByText("Saved rules")).toBeNull();
   });
 });
@@ -664,5 +667,88 @@ describe("header and composer", () => {
     await me.click(chip);
     await me.click(chip);
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+describe("project memory", () => {
+  const entry = (id: string, over: Partial<Memory> = {}): Memory => ({ id, kind: "fact", source: "a chat", at: Date.parse("2026-12-09T10:00:00Z"), text: `entry ${id}`, ...over });
+  const open = async (entries: () => Memory[]) => {
+    const me = userEvent.setup();
+    const fake = fakeClient();
+    fake.client.memory.mockImplementation(async () => entries());
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await screen.findByRole("option", { name: "tandem" });
+    await me.selectOptions(screen.getByRole("combobox"), "p1");
+    await me.click(screen.getByRole("button", { name: "Settings" }));
+    return { me, fake };
+  };
+
+  it("starts empty and takes a first fact", async () => {
+    let saved: Memory[] = [];
+    const { me, fake } = await open(() => saved);
+    expect(await screen.findByText("Nothing remembered yet")).toBeTruthy();
+    await me.click(screen.getByRole("button", { name: "Add a fact" }));
+    await me.keyboard("{Escape}");
+    await me.click(screen.getByRole("button", { name: "Add a fact" }));
+    // Nothing to save yet.
+    await me.click(screen.getByRole("button", { name: "Save ⌘↵" }));
+    expect(fake.client.addMemory).not.toHaveBeenCalled();
+    saved = [entry("0001", { source: "you", at: Date.now() })];
+    await me.type(screen.getByRole("textbox", { name: "Memory text" }), "Uses git.{Meta>}{Enter}{/Meta}");
+    expect(fake.client.addMemory).toHaveBeenCalledWith("p1", "Uses git.");
+    expect(await screen.findByText("entry 0001")).toBeTruthy();
+    expect(screen.getByText(/^You added this · today/)).toBeTruthy();
+    await me.click(screen.getByRole("button", { name: "Back to tandem" }));
+    expect(screen.getByRole("button", { name: "New chat" })).toBeTruthy();
+  });
+
+  it("lists, searches, filters, edits and removes what is remembered", async () => {
+    let saved = [entry("0008", { kind: "decision" }), entry("0009", { kind: "preference", source: "" }), entry("note", { kind: "decision" })];
+    const { me, fake } = await open(() => saved);
+    expect(await screen.findByText("0008 · entry 0008")).toBeTruthy();
+    expect(screen.getByText("entry note")).toBeTruthy();
+    expect(screen.getByText("Added in the file · 9 Dec")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "All 3" })).toBeTruthy();
+
+    await me.click(screen.getByRole("button", { name: "Preferences 1" }));
+    expect(screen.queryByText("entry note")).toBeNull();
+    await me.click(screen.getByRole("button", { name: "All 3" }));
+    await me.type(screen.getByRole("textbox", { name: "Search memory" }), "0008 ·");
+    expect(screen.queryByText("entry note")).toBeNull();
+    await me.type(screen.getByRole("textbox", { name: "Search memory" }), " zzz");
+    expect(screen.getByText("Nothing matches.")).toBeTruthy();
+    await me.clear(screen.getByRole("textbox", { name: "Search memory" }));
+
+    await me.click(screen.getByRole("button", { name: "Edit: entry 0008" }));
+    await me.click(screen.getByRole("button", { name: "Cancel" }));
+    await me.click(screen.getByRole("button", { name: "Edit: entry 0008" }));
+    await me.type(screen.getByRole("textbox", { name: "Memory text" }), " changed");
+    await me.click(screen.getByRole("button", { name: "Save ⌘↵" }));
+    expect(fake.client.editMemory).toHaveBeenCalledWith("p1", "0008", "entry 0008 changed");
+
+    fake.client.removeMemory.mockRejectedValueOnce(new Error("unknown memory"));
+    await me.click(screen.getByRole("button", { name: "Remove: entry note" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("unknown memory");
+    // A file changed outside the app shows up on the way back.
+    saved = [entry("0010")];
+    window.dispatchEvent(new Event("focus"));
+    expect(await screen.findByText("entry 0010")).toBeTruthy();
+    // The app's own page is one click away.
+    await me.click(screen.getByRole("button", { name: "Permissions and quota" }));
+    expect(await screen.findByText("Saved rules")).toBeTruthy();
+    await me.click(within(screen.getByRole("navigation", { name: "Settings" })).getByRole("button", { name: "tandem" }));
+    expect(await screen.findByText("entry 0010")).toBeTruthy();
+  });
+
+  it("asks about each memory on its own", async () => {
+    const me = userEvent.setup();
+    const fake = fakeClient();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await screen.findByRole("option", { name: "tandem" });
+    await me.selectOptions(screen.getByRole("combobox"), "p1");
+    await me.type(message(), "remember it{Enter}");
+    fake.emit(user("remember it"), stored({ type: "approval", approvalId: "m1", tool: "remember", path: "/t/projects/tandem/memory", reason: "r", preview: "fact: Uses git." }));
+    expect(screen.getByText(/I want to save this to memory in/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Allow for this plan" })).toBeNull();
   });
 });

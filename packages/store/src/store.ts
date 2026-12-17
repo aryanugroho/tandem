@@ -150,6 +150,8 @@ export function openStore(file: string) {
 
     createProject(name: string, folders: Folder[]): Project {
       if (!/^[\p{L}\p{N}][\p{L}\p{N} _.-]{0,63}$/u.test(name)) throw new Error("invalid project name");
+      // Names also name folders under ~/Tandem, where macOS ignores case.
+      if (projects().some((project) => project.name !== name && project.name.toLowerCase() === name.toLowerCase())) throw new Error("a project has this name");
       const id = randomUUID();
       // Folders are stored by their real location, so a later link swap cannot widen them.
       const canonical = folders.map((folder) => ({ ...folder, path: canonicalPath(folder.path) }));

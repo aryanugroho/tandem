@@ -395,3 +395,30 @@ describe("turns", () => {
     server.close();
   });
 });
+
+describe("project memory", () => {
+  it("is listed, added to, changed and removed", async () => {
+    const made = await call("/projects", { body: { name: "remembering", folders: [{ path: project, access: "rw" }] } });
+    const route = `/projects/${made.body.id}/memory`;
+    expect((await call(route)).body).toEqual([]);
+    const added = await call(route, { body: { text: "Uses git." } });
+    expect([added.status, added.body.kind, added.body.source]).toEqual([201, "fact", "you"]);
+    expect((await call(route, { body: { entry: added.body.id, text: "Uses git refs." } })).status).toBe(200);
+    expect((await call(route)).body[0]).toMatchObject({ id: added.body.id, text: "Uses git refs." });
+    expect(readFileSync(path.join(root, "Tandem", "projects", "remembering", "memory", `${added.body.id}.md`), "utf8")).toContain("Uses git refs.");
+
+    for (const [body, status] of [
+      [{ text: `sk-${"a".repeat(20)}` }, 400],
+      [{ text: "x".repeat(1001) }, 400],
+      [{}, 400],
+      [{ entry: "0099", text: "x" }, 404],
+      [{ entry: "../x", remove: true }, 404],
+    ] as const) {
+      expect((await call(route, { body })).status, JSON.stringify(body)).toBe(status);
+    }
+    expect((await call(route, { body: { entry: added.body.id, remove: true } })).status).toBe(200);
+    expect((await call(route)).body).toEqual([]);
+    expect((await call("/projects/none/memory")).status).toBe(404);
+    expect((await call("/projects", { body: { name: "Remembering", folders: [] } })).status).toBe(400);
+  });
+});

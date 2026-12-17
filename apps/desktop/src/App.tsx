@@ -5,7 +5,7 @@ import type { Client } from "./api.ts";
 import { ChangesPanel } from "./Changes.tsx";
 import { Transcript } from "./Chat.tsx";
 import { Composer } from "./Composer.tsx";
-import { Rules } from "./Rules.tsx";
+import { type SettingsPage, SettingsNav, SettingsScreen } from "./Settings.tsx";
 import { Sidebar } from "./Sidebar.tsx";
 import { ThreadsPanel } from "./Threads.tsx";
 import { compactCount, deriveView, tilde, spent } from "./view.ts";
@@ -36,7 +36,7 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
   const [threadId, setThreadId] = useState<string | null>(null);
   /** The checkpoint whose diff is open in the side panel. */
   const [reviewing, setReviewing] = useState<number | null>(null);
-  const [settings, setSettings] = useState(false);
+  const [settings, setSettings] = useState<SettingsPage | null>(null);
   // Answers that arrive for a conversation the user has left are dropped.
   const shown = useRef<string | null>(null);
 
@@ -52,7 +52,7 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
 
   const show = useCallback((id: string | null) => {
     shown.current = id;
-    setSettings(false);
+    setSettings(null);
     setSessionId(id);
     setEvents([]);
     atEnd.current = true;
@@ -158,24 +158,27 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
 
   return (
     <div className="flex h-full">
-      <Sidebar
-        settings={settings}
-        onSettings={() => setSettings(true)}
-        projects={projects}
-        sessions={sessions}
-        projectId={settings ? null : projectId}
-        sessionId={settings ? null : sessionId}
-        onAddProject={() => void addProject().catch(fail)}
-        onNewChat={(id) => {
-          setProjectId(id);
-          show(null);
-        }}
-        onOpen={(session) => {
-          setProjectId(session.projectId);
-          show(session.id);
-          void catchUp(session.id).catch(fail);
-        }}
-      />
+      {settings ? (
+        <SettingsNav projects={projects} page={settings} backTo={project?.name} onPage={setSettings} onBack={() => setSettings(null)} />
+      ) : (
+        <Sidebar
+          onSettings={() => setSettings({ projectId })}
+          projects={projects}
+          sessions={sessions}
+          projectId={projectId}
+          sessionId={sessionId}
+          onAddProject={() => void addProject().catch(fail)}
+          onNewChat={(id) => {
+            setProjectId(id);
+            show(null);
+          }}
+          onOpen={(session) => {
+            setProjectId(session.projectId);
+            show(session.id);
+            void catchUp(session.id).catch(fail);
+          }}
+        />
+      )}
       <main className="flex min-w-0 flex-1 flex-col">
         <header data-tauri-drag-region className="flex h-[48px] shrink-0 items-center gap-space-1 pr-space-3 pl-space-4">
           <h1 className="text-ui-strong">{settings ? "Settings" : sessionId ? (project?.name ?? "Chat") : "New chat"}</h1>
@@ -188,7 +191,10 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
           )}
         </header>
         {settings ? (
-          <Rules client={client} projects={projects} onError={fail} />
+          <>
+            {alert && <div className="px-space-6">{alert}</div>}
+            <SettingsScreen client={client} projects={projects} page={settings} onError={fail} />
+          </>
         ) : sessionId ? (
           <>
             <div

@@ -56,9 +56,13 @@ export async function addWorktree(repo: string, parent: string, slug: string): P
  * Commits what a thread left in its checkout onto its branch, with the user's git identity. The thread
  * cannot do it itself: that needs git data it may not write. Returns null when there is nothing new.
  */
-export async function commitWorktree({ path: tree, admin }: Worktree, message: string): Promise<string | null> {
+export async function commitWorktree({ path: tree, admin, branch }: Worktree, message: string): Promise<string | null> {
   // The checkout's own ".git" file is not trusted to say where the repository is.
   const at = (...args: string[]) => git(tree, `--git-dir=${admin}`, `--work-tree=${tree}`, ...args);
+  // The branch comes from git's own record. If something moved it, committing would write elsewhere.
+  if ((await at("symbolic-ref", "-q", "HEAD").catch(() => "")) !== `refs/heads/${branch}`) {
+    throw Object.assign(new Error("not on its branch"), { stderr: `the checkout is no longer on ${branch}` });
+  }
   await at("add", "--all");
   if ((await at("status", "--porcelain")) === "") return null;
   await at("-c", "commit.gpgsign=false", "commit", "--quiet", "-m", message);

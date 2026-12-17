@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import type { AgentEvent, Answer, ModelProvider, PlanTask, ThreadWorktree, Tool } from "@tandem/core";
-import type { Project, Store } from "@tandem/store";
+import { addMemory, listMemory, maxMemoryText, type Memory, memoryFolder, memoryKinds, type Project, type Store } from "@tandem/store";
 import {
   addWorktree,
   commitWorktree,
@@ -11,12 +11,13 @@ import {
   type Folder,
   type Policy,
   readTools,
+  redact,
   type Role,
   wrapUntrusted,
   writeTools,
 } from "@tandem/tools";
 import { history } from "./compact.ts";
-import { buildContext } from "./context.ts";
+import { buildContext, rememberedSection } from "./context.ts";
 import { runAgent } from "./loop.ts";
 
 export const maxTasksPerPlan = 5;
@@ -111,6 +112,42 @@ function fileTools(options: TurnOptions, policy: Policy, cwd: string, checkpoint
   };
 }
 
+/** Lets an agent keep a decision, fact or preference. Every call asks, and shows exactly what is saved. */
+function rememberTool(options: TurnOptions, project: Project, threadId: string | null, source: string): Tool {
+  return {
+    name: "remember",
+    description:
+      "Save one decision, fact or preference the user would want in later chats. Only for what will still matter; the user approves each one.",
+    parameters: {
+      type: "object",
+      properties: { kind: { type: "string", enum: [...memoryKinds] }, text: { type: "string", maxLength: maxMemoryText } },
+      required: ["kind", "text"],
+    },
+    async run(input) {
+      const { kind, text } = (input ?? {}) as { kind?: unknown; text?: unknown };
+      const known = memoryKinds.find((value) => value === kind);
+      if (!known || typeof text !== "string" || text.trim() === "" || text.trim().length > maxMemoryText) {
+        throw new Error(`give a kind (${memoryKinds.join(", ")}) and a text of up to ${maxMemoryText} characters`);
+      }
+      if (redact(text) !== text) throw new Error("this looks like it holds a secret, which is never saved to memory");
+      const approvalId = randomUUID();
+      options.emit(threadId, {
+        type: "approval",
+        approvalId,
+        tool: "remember",
+        path: memoryFolder(options.storageRoot, project.name),
+        reason: "memory goes into every later chat in this project",
+        preview: `${known}: ${text.trim()}`,
+      });
+      const answer = await options.approve(approvalId);
+      options.emit(threadId, { type: "approval-answer", approvalId, answer });
+      if (answer === "deny") throw new Error("the user did not want this remembered");
+      addMemory(options.storageRoot, project.name, { kind: known, source, text });
+      return "Saved to project memory.";
+    },
+  };
+}
+
 const slugOf = (title: string, id: string) =>
   `${title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40).replace(/^-|-$/g, "") || "thread"}-${id.slice(0, 6)}`;
 
@@ -137,6 +174,8 @@ async function isolate(policy: Policy, project: Project, storageRoot: string, ti
 }
 
 function threadTool(options: TurnOptions, policy: Policy, tools: FileTools, origin: number, project: Project | undefined): Tool {
+  // Read when each thread starts, so it includes what was saved earlier in this turn.
+  const memory = (): Memory[] => (project ? listMemory(options.storageRoot, project.name) : []);
   const { store, provider, sessionId } = options;
 
   async function runThread(task: PlanTask, signal: AbortSignal): Promise<string> {
@@ -160,18 +199,22 @@ function threadTool(options: TurnOptions, policy: Policy, tools: FileTools, orig
       } else {
         start(place && "reason" in place ? { inPlace: place.reason } : {});
       }
-      const events = runAgent({
-        provider,
-        system: task.edits
+      const system = task.edits
           ? "You are a thread that may change files. Do the brief, change no more than it asks, and report what you changed." +
             (isolated
               ? ` You work in your own git worktree on branch ${isolated.worktree.branch}, made from the last commit. ` +
                 "Your changes are committed to that branch for you when you finish, so do not commit."
               : "")
-          : "You are a read-only research thread. Do the brief and report what you found, with file references.",
+          : "You are a read-only research thread. Do the brief and report what you found, with file references.";
+      const events = runAgent({
+        provider,
+        system: [system, ...rememberedSection(memory())].join("\n\n"),
         messages: [{ role: "user", text: task.brief }],
         // Threads get no thread tool, so they cannot delegate further.
-        tools: task.edits ? tools("executor", thread.id, isolated?.policy) : readTools("researcher", policy, policy.folders[0]!.path),
+        tools: [
+          ...(task.edits ? tools("executor", thread.id, isolated?.policy) : readTools("researcher", policy, policy.folders[0]!.path)),
+          ...(project ? [rememberTool(options, project, thread.id, task.title)] : []),
+        ],
         signal,
       });
       for await (const event of events) {
@@ -290,14 +333,20 @@ export async function runTurn(options: TurnOptions): Promise<void> {
     for (; saved < messages.length; saved++) store.addMessage(sessionId, messages[saved]!);
   };
 
-  const { system, files } = buildContext(policy);
+  const memory = project ? listMemory(options.storageRoot, project.name) : [];
+  const { system, files } = buildContext(policy, memory);
+  if (project && memory.length) files.push(memoryFolder(options.storageRoot, project.name));
   emit(null, { type: "context", files });
   const tools = fileTools(options, policy, cwd, origin, projectId);
   const events = runAgent({
     provider: options.provider,
     system,
     messages,
-    tools: [...tools("coordinator", null), threadTool(options, policy, tools, origin, project)],
+    tools: [
+      ...tools("coordinator", null),
+      threadTool(options, policy, tools, origin, project),
+      ...(project ? [rememberTool(options, project, null, "a chat")] : []),
+    ],
     signal: options.signal,
   });
   for await (const event of events) {

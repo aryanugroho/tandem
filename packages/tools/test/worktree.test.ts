@@ -125,6 +125,15 @@ describe("a checkout's git data", () => {
     expect(await commitWorktree(worktree, "Change a")).toMatch(/^[0-9a-f]{7,}$/);
     expect(git(repo, "log", "-1", "--format=%an %s", "tandem/committed").trim()).toBe("t Change a");
     expect(readFileSync(path.join(repo, "a.txt"), "utf8")).toBe("one");
+
+    // Pointed at your branch behind Tandem's back, it commits nothing.
+    writeFileSync(path.join(worktree.admin, "HEAD"), "ref: refs/heads/main\n");
+    writeFileSync(path.join(worktree.path, "a.txt"), "three");
+    await expect(commitWorktree(worktree, "no")).rejects.toMatchObject({ stderr: expect.stringContaining("no longer on") });
+    expect(git(repo, "log", "-1", "--format=%s", "main").trim()).not.toBe("no");
+    // Nor when it is on no branch at all.
+    writeFileSync(path.join(worktree.admin, "HEAD"), `${git(repo, "rev-parse", "main").trim()}\n`);
+    await expect(commitWorktree(worktree, "no")).rejects.toMatchObject({ stderr: expect.stringContaining("no longer on") });
   });
 });
 

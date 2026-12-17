@@ -27,6 +27,10 @@ function reply(request: ModelRequest): ModelEvent[] {
     if (request.messages.at(-1)!.role === "tool") return [{ type: "text", text: "Left it as it was." }, usage];
     return [call("rule", "write_file", { path: "AGENTS.md", content: "Never restore over uncommitted changes." }), usage];
   }
+  if (request.messages.findLast((message) => message.role === "user")!.text === "Remember the rule") {
+    if (request.messages.at(-1)!.role === "tool") return [{ type: "text", text: "Noted for next time." }, usage];
+    return [call("keep", "remember", { kind: "decision", text: "Restore stops when the tree is dirty." }), usage];
+  }
   if (request.messages.findLast((message) => message.role === "user")!.text === "Fix it") {
     if (request.messages.at(-1)!.role === "tool") return [{ type: "text", text: "Fixed. restore() now reads status first." }, usage];
     return [call("fix", "edit_file", { path: "restore.ts", old_text: "() => checkout()", new_text: "() => {\n  if (dirty()) throw new RestoreConflict();\n  return checkout();\n}" }), usage];
@@ -198,7 +202,33 @@ describe("the desktop UI, end to end", () => {
     await shot("where");
     await page.keyboard.press("Escape");
 
+    await page.getByRole("textbox", { name: "Message" }).fill("Remember the rule");
+    await page.keyboard.press("Enter");
+    await card.getByText("decision: Restore stops when the tree is dirty.").waitFor();
+    await shot("remember");
+    await card.getByRole("button", { name: "Allow once" }).click();
+    await page.getByText("Noted for next time.").waitFor();
+
+    // What was kept is a Markdown file, listed in the project's settings; both can be edited.
     await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByText("0001 · Restore stops when the tree is dirty.").waitFor();
+    const memory = path.join(root, "Tandem", "projects", "restore-app", "memory");
+    await page.getByRole("button", { name: /^Edit:/ }).click();
+    await page.getByRole("textbox", { name: "Memory text" }).fill("Restore stops and lists dirty files.");
+    await shot("memory-edit");
+    await page.getByRole("button", { name: "Save ⌘↵" }).click();
+    await page.getByText("0001 · Restore stops and lists dirty files.").waitFor();
+    expect(readFileSync(path.join(memory, "0001.md"), "utf8")).toContain("Restore stops and lists dirty files.");
+    await page.getByRole("button", { name: "Add a fact" }).click();
+    await page.getByRole("textbox", { name: "Memory text" }).fill("Restore uses git checkout.");
+    await page.keyboard.press("Meta+Enter");
+    await page.getByText("Restore uses git checkout.").waitFor();
+    writeFileSync(path.join(memory, "note.md"), "Written by hand.");
+    await page.evaluate(() => dispatchEvent(new Event("focus")));
+    await page.getByText("Written by hand.").waitFor();
+    await shot("memory");
+
+    await page.getByRole("button", { name: "Permissions and quota" }).click();
     await page.getByText("1 time ·").waitFor();
     await page.getByText(/Asks once more/).waitFor();
     await shot("saved-rules");

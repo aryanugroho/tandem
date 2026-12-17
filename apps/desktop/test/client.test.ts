@@ -81,4 +81,12 @@ describe("the desktop client against a real daemon", () => {
     expect(added.folders).toEqual([{ path: path.join(root, "app"), access: "rw", trusted: true }]);
     await expect(client.addProject("home", homedir())).rejects.toThrow("home directory");
   });
+  it("keeps project memory", async () => {
+    const [app] = await client.projects();
+    const added = await client.addMemory(app!.id, "Uses git.");
+    await client.editMemory(app!.id, added.id, "Uses git refs.");
+    expect((await client.memory(app!.id)).map((entry) => entry.text)).toEqual(["Uses git refs."]);
+    await client.removeMemory(app!.id, added.id);
+    expect(await client.memory(app!.id)).toEqual([]);
+  });
 });

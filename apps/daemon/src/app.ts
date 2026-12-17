@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { runTurn } from "@tandem/agent";
 import type { AgentEvent, Answer, ModelProvider, UndoMode } from "@tandem/core";
-import type { Store } from "@tandem/store";
+import { addMemory, editMemory, listMemory, removeMemory, type Store } from "@tandem/store";
 import {
   canonicalPath,
   describeChanges,
@@ -131,6 +131,12 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
     }
   }
 
+  function projectNamed(id: string): string {
+    const project = store.project(id);
+    if (!project) throw new HttpError(404, "unknown project");
+    return project.name;
+  }
+
   return async (request, response) => {
     const url = new URL(request.url!, "http://localhost");
     const [first, id, action] = url.pathname.split("/").filter(Boolean);
@@ -151,6 +157,29 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
           return sendJson(response, 201, store.createProject(name, folders));
         } catch (error) {
           throw new HttpError(400, (error as Error).message);
+        }
+      }
+      case "GET projects/:id/memory":
+        return sendJson(response, 200, listMemory(storageRoot, projectNamed(id!)));
+      // One entry is added, or the entry named in the body is changed or removed.
+      case "POST projects/:id/memory": {
+        const project = projectNamed(id!);
+        const body = await readBody(request);
+        const entry = body["entry"] === undefined ? null : text(body["entry"], "entry");
+        try {
+          if (entry !== null && body["remove"] === true) {
+            if (!removeMemory(storageRoot, project, entry)) throw new HttpError(404, "unknown memory");
+            return sendJson(response, 200, {});
+          }
+          const written = text(body["text"], "text");
+          if (redact(written) !== written) throw new HttpError(400, "this looks like it holds a secret, which is never saved to memory");
+          if (entry === null) {
+            return sendJson(response, 201, addMemory(storageRoot, project, { kind: "fact", source: "you", text: written }));
+          }
+          if (!editMemory(storageRoot, project, entry, written)) throw new HttpError(404, "unknown memory");
+          return sendJson(response, 200, {});
+        } catch (error) {
+          throw error instanceof HttpError ? error : new HttpError(400, (error as Error).message);
         }
       }
       case "GET sessions":
