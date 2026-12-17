@@ -275,7 +275,7 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
       yield { type: "text", text: waiting };
       waiting = "";
     }
-    const calls = new Map<string, { name: string; started: number }>();
+    const calls = new Map<string, { name: string; started: number; kind?: string | undefined; files?: string[] }>();
     const turn = session.prompt(options.prompt);
     const failed = turn.then(() => new Promise<never>(() => {}));
     failed.catch(() => {});
@@ -314,9 +314,15 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
           calls.set(toolCallId, call);
           yield { type: "tool-start", call: { id: toolCallId, name: call.name, input: {} } };
         }
+        // Which file it is may only be said after the step has started.
+        call.kind = update.kind ?? call.kind;
+        const named = [...(update.locations ?? []), ...(update.content ?? []).filter((item) => item.type === "diff")].map((item) => item.path);
+        if (named.length) call.files = [...new Set([...(call.files ?? []), ...named])].slice(0, 50);
         if (status === "completed" || status === "failed") {
+          const access = call.kind === "read" ? "read" : call.kind === "edit" ? "write" : undefined;
+          const files = access && call.files ? { files: call.files.map((file) => ({ path: visible(hidden(path.resolve(cwd, file))), access }) as const) } : {};
           const durationMs = Math.round(performance.now() - call.started);
-          yield { type: "tool-end", callId: toolCallId, name: call.name, isError: status === "failed", durationMs };
+          yield { type: "tool-end", callId: toolCallId, name: call.name, isError: status === "failed", durationMs, ...files };
           // Between two steps is where it can stop without cutting one in half.
           const over = hold();
           if (over) {

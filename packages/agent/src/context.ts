@@ -82,12 +82,14 @@ export type ProjectContext = {
   settings?: ProjectSettings | undefined;
   /** This project's entries among what was imported from other tools. */
   brought?: Imported[];
+  /** Where documents worth keeping go. */
+  documents?: string;
   /** A folder whose instruction files another checkout already gives. */
   replaced?: string;
 };
 
 /** What every agent of a project is told: its instruction files, pinned files, memory and reply language. */
-export function projectSections(policy: Policy, { memory = [], settings, brought = [], replaced }: ProjectContext): { sections: string[]; files: string[] } {
+export function projectSections(policy: Policy, { memory = [], settings, brought = [], documents, replaced }: ProjectContext): { sections: string[]; files: string[] } {
   const files: string[] = [];
   const instructions: string[] = [];
   // A closed folder holds other threads' checkouts, whose instruction files are not this project's.
@@ -103,6 +105,7 @@ export function projectSections(policy: Policy, { memory = [], settings, brought
     ...pinnedSections(policy, settings, files),
     ...rememberedSection(memory),
     ...broughtSection(brought),
+    ...(documents ? [`When you write a document worth keeping, such as a plan or a report, save it as Markdown in ${documents}.`] : []),
     ...(settings?.language ? [`Reply in ${settings.language}.`] : []),
   ];
   return { sections, files };

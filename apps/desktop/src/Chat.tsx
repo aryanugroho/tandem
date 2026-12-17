@@ -1,6 +1,6 @@
-import { type Answer, heldBack } from "@tandem/core";
+import { type Answer, type Artifact, heldBack } from "@tandem/core";
 import { Copy, FileText, ListTodo, Lock, Plug, ScrollText, SquarePen } from "@wonderblok/icons/react";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import type { Client, RuntimeChoice } from "./api.ts";
 import { Approval } from "./Approval.tsx";
 import { ChangesCard } from "./Changes.tsx";
@@ -8,7 +8,8 @@ import { Comparison } from "./Comparison.tsx";
 import { HeldCard } from "./HeldCard.tsx";
 import { QuotaCard } from "./QuotaCard.tsx";
 import { BrandMark, mcpCall, StateIcon, StepRow, TandemMark } from "./parts.tsx";
-import { clock, compactCount, type Item, tilde, type ThreadView, type View } from "./view.ts";
+import { AnswerChips, DocumentCard, type FileOpener, LinkCards } from "./Sources.tsx";
+import { clock, closesTurn, compactCount, type Item, linksIn, type Source, sourcesFor, tilde, type ThreadView, type View, writtenAt } from "./view.ts";
 
 type Props = {
   view: View;
@@ -31,6 +32,12 @@ type Props = {
   onSwitch(runtime: string, from: string): void;
   runtimes: RuntimeChoice[];
   onLimit(): void;
+  /** Documents agents have kept, so that writing one shows as a card. */
+  documents: Artifact[];
+  onDocument(document: Artifact): void;
+  onLink(url: string): void;
+  opener: FileOpener;
+  onSources(sources: Source[]): void;
 };
 
 type PlanProps = Pick<Props, "view" | "running" | "onAnswer" | "onOpenThread"> & { item: Extract<Item, { kind: "plan" }> };
@@ -142,6 +149,10 @@ function MessageActions({ text, at }: { text: string; at: number }) {
 export function Transcript(props: Props) {
   const { view, model, running } = props;
   let spoken = false;
+  const documents = (index: number) =>
+    writtenAt(view, index, props.documents).map(({ document, version }) => (
+      <DocumentCard key={document.path} title={document.title} version={version} onOpen={() => props.onDocument(document)} />
+    ));
   return (
     <div role="log" aria-label="Conversation" className="selectable flex flex-col gap-space-5">
       {view.items.map((item, index) => {
@@ -150,6 +161,7 @@ export function Transcript(props: Props) {
           return (
             <div key={item.seq} className="group flex flex-col items-end gap-space-1">
               <p className="max-w-[480px] rounded-radius-ml bg-bg px-space-3 py-space-2 whitespace-pre-wrap">{item.text}</p>
+              <LinkCards links={linksIn(item.text)} onOpen={props.onLink} />
               <MessageActions text={item.text} at={item.at} />
             </div>
           );
@@ -170,7 +182,14 @@ export function Transcript(props: Props) {
         if (item.kind === "step") {
           // Calls in a row are one group, headed by how many they were.
           const server = (other: Item | undefined) => (other?.kind === "step" ? mcpCall(other.step.call.name)?.server : undefined);
-          if (!server(item)) return <StepRow key={item.seq} step={item.step} />;
+          if (!server(item)) {
+            return (
+              <Fragment key={item.seq}>
+                <StepRow step={item.step} />
+                {documents(index)}
+              </Fragment>
+            );
+          }
           if (server(view.items[index - 1])) return null;
           let end = index;
           while (server(view.items[end])) end++;
@@ -203,10 +222,13 @@ export function Transcript(props: Props) {
         if (item.kind === "finished") {
           const thread = view.threads.get(item.threadId)!;
           return (
-            <p key={item.seq} className="flex items-center gap-space-2 pl-[22px] text-ui-meta text-ink-2">
-              <StateIcon state={thread.status} size={12} />
-              {thread.title} {thread.status === "completed" ? "finished" : thread.status} · {clock(item.at)}
-            </p>
+            <Fragment key={item.seq}>
+              <p className="flex items-center gap-space-2 pl-[22px] text-ui-meta text-ink-2">
+                <StateIcon state={thread.status} size={12} />
+                {thread.title} {thread.status === "completed" ? "finished" : thread.status} · {clock(item.at)}
+              </p>
+              {documents(index)}
+            </Fragment>
           );
         }
         if (item.kind === "quota") {
@@ -251,6 +273,7 @@ export function Transcript(props: Props) {
               </div>
             )}
             <p className="whitespace-pre-wrap">{item.text}</p>
+            <AnswerChips text={item.text} sources={sourcesFor(view, index)} listed={closesTurn(view.items, index)} onSources={props.onSources} opener={props.opener} />
             <MessageActions text={item.text} at={item.at} />
           </div>
         );

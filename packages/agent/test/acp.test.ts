@@ -82,6 +82,19 @@ describe("runAcp", () => {
     expect(last).toEqual({ type: "done", text: "Reading. Done." });
   });
 
+  it("says which file a step read or wrote, however late it is told", async () => {
+    const call = (toolCallId: string, more: object) => ({ update: { sessionUpdate: "tool_call", toolCallId, title: "x", ...more } });
+    const { events } = await run([
+      call("1", { kind: "read", status: "pending" }),
+      call("1", { status: "completed", locations: [{ path: "/w/a.ts" }] }),
+      call("2", { kind: "edit", status: "completed", content: [{ type: "diff", path: "/w/b.md", newText: "x" }, { type: "diff", path: "/w/d‮.md", newText: "y" }] }),
+      call("3", { kind: "execute", status: "completed", locations: [{ path: "/w/c.ts" }] }),
+      call("4", { kind: "read", status: "completed" }),
+    ]);
+    const written = [{ path: "/w/b.md", access: "write" }, { path: "/w/d\\u{202e}.md", access: "write" }];
+    expect(events.flatMap((event) => (event.type === "tool-end" ? [event.files] : []))).toEqual([[{ path: "/w/a.ts", access: "read" }], written, undefined, undefined]);
+  });
+
   const limit = (info: unknown) => ({ update: { sessionUpdate: "usage_update", used: 1, size: 2, _meta: { "_claude/rateLimit": info } } });
 
   it("passes on the plan window an agent reports, and waits between steps when told", async () => {

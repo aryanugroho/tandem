@@ -1,8 +1,8 @@
-import type { ThreadWorktree, AgentEvent, Answer, PlanTask, ToolCall, Variant } from "@tandem/core";
+import type { ThreadWorktree, AgentEvent, FileTouch, Answer, PlanTask, ToolCall, Variant } from "@tandem/core";
 import type { StoredEvent } from "@tandem/store";
 
 export type ThreadState = "running" | "completed" | "failed" | "cancelled" | "interrupted" | "held" | "moved";
-export type Step = { call: ToolCall; done: boolean; isError: boolean; durationMs: number; output?: string };
+export type Step = { call: ToolCall; done: boolean; isError: boolean; durationMs: number; output?: string; files?: FileTouch[] };
 export type ThreadView = {
   id: string;
   title: string;
@@ -75,10 +75,10 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
   // The card comes after everything its message led to, so it is placed when the next message starts.
   const unplaced: ChangesItem[] = [];
   const started = (call: ToolCall): Step => ({ call, done: false, isError: false, durationMs: 0 });
-  const ended = (steps: Step[], end: { callId: string; isError: boolean; durationMs: number; output?: string }) => {
+  const ended = (steps: Step[], end: { callId: string; isError: boolean; durationMs: number; output?: string; files?: FileTouch[] }) => {
     // The plan's own call shows as the plan, so it has no step to end.
     const step = steps.find((candidate) => candidate.call.id === end.callId && !candidate.done);
-    if (step) Object.assign(step, { done: true, isError: end.isError, durationMs: end.durationMs, output: end.output });
+    if (step) Object.assign(step, { done: true, isError: end.isError, durationMs: end.durationMs, output: end.output, ...(end.files ? { files: end.files } : {}) });
   };
 
   for (const { seq, at, threadId, event } of events) {
@@ -220,3 +220,85 @@ export function ago(at: number, now: number): string {
 
 export const byteSize = (bytes: number) =>
   bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : bytes < 1024 ** 3 ? `${Math.round(bytes / 1024 ** 2)} MB` : `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+
+/** Web addresses in a text. One that hides its host behind a name and password is left out. */
+export const linksIn = (text: string) => [
+  ...new Set(
+    (text.match(/https?:\/\/[^\s<>()[\]"'`]+/g) ?? []).flatMap((found) => {
+      const link = found.replace(/[.,;:!?]{1,20}$/, "");
+      const url = URL.parse(link);
+      return url && !url.username && !url.password ? [link] : [];
+    }),
+  ),
+];
+
+/** "src/restore.ts:44" and the like, as an answer names them. Addresses are not files. */
+// Bounded: this runs on every draw, over text that may hold a very long run of letters and dots.
+export const fileRefs = (text: string) => [...new Set(text.replace(/https?:\/\/\S+/g, " ").match(/[\w@./-]{0,200}\w\.[A-Za-z]{1,8}:\d+\b/g) ?? [])];
+
+export type Source = { kind: "link" | "file"; target: string };
+
+/** The files a step that worked read or wrote, whichever agent ran it. */
+function touched(step: Step): FileTouch[] {
+  if (!step.done || step.isError) return [];
+  if (step.files) return step.files;
+  const access = step.call.name === "read_file" ? "read" : /^(write|edit)_file$/.test(step.call.name) ? "write" : undefined;
+  const path = (step.call.input as { path?: unknown } | undefined)?.path;
+  return access && typeof path === "string" ? [{ path, access }] : [];
+}
+
+/** The files an item stands for: its own step's, or those of the thread it says has finished. */
+function filesAt(view: View, item: Item): FileTouch[] {
+  if (item.kind === "step") return touched(item.step);
+  if (item.kind !== "finished") return [];
+  const thread = view.threads.get(item.threadId)!;
+  const files = thread.steps.flatMap(touched);
+  // A thread with its own checkout means the file there, not the one of the same name in the project.
+  const own = thread.worktree?.path;
+  return own ? files.map((file) => (file.path.startsWith("/") ? file : { ...file, path: `${own}/${file.path}` })) : files;
+}
+
+/** What the answer ending at `index` drew on: the files read and the addresses named since the question. */
+export function sourcesFor(view: View, index: number): Source[] {
+  const files = new Set<string>();
+  const links = new Set<string>();
+  for (let at = index; at >= 0; at--) {
+    const item = view.items[at]!;
+    for (const file of filesAt(view, item)) if (file.access === "read") files.add(file.path);
+    if (item.kind === "user" || item.kind === "coordinator") linksIn(item.text).forEach((url) => links.add(url));
+    if (item.kind === "user") break;
+  }
+  return [...[...links].map((target): Source => ({ kind: "link", target })), ...[...files].map((target): Source => ({ kind: "file", target }))];
+}
+
+/** Whether this answer is the last one before the next question, where its sources are listed. */
+export const closesTurn = (items: Item[], index: number) => {
+  for (let at = index + 1; at < items.length; at++) {
+    const kind = items[at]!.kind;
+    if (kind === "coordinator" || kind === "user") return kind === "user";
+  }
+  return true;
+};
+
+const inArtifacts = (file: string) => file.slice(file.lastIndexOf("/artifacts/"));
+const real = (file: string) => file.replace(/^\/private\//, "/");
+
+/** Whether what a step wrote is this document. A path from elsewhere that only looks alike is not. */
+const writes = (written: string, document: string) =>
+  written.startsWith("/") ? real(written) === real(document) : /^(~|\.\.)\//.test(written) && written.endsWith(inArtifacts(document));
+
+/** The documents among `known` that were written at this item, each with which writing of it that was. */
+export function writtenAt<Document extends { path: string }>(view: View, index: number, known: Document[]): { document: Document; version: number }[] {
+  const written = (item: Item) => filesAt(view, item).filter((file) => file.access === "write");
+  const here = written(view.items[index]!);
+  const found = known.filter((document) => here.some((file) => writes(file.path, document.path)));
+  if (!found.length) return [];
+  const before = view.items.slice(0, index + 1).flatMap(written);
+  return found.map((document) => ({ document, version: before.filter((file) => writes(file.path, document.path)).length }));
+}
+
+/** A file an answer names, matched with one it read: only those can be opened for sure. */
+export const readAs = (ref: string, sources: Source[]) => {
+  const file = `/${ref.replace(/:\d+$/, "").replace(/^(\.\/)+/, "")}`;
+  return sources.find((source) => source.kind === "file" && `/${source.target}`.endsWith(file))?.target;
+};
