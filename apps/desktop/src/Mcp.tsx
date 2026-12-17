@@ -45,6 +45,9 @@ function note(item: McpItem, projectId: string | null): string {
   if (item.reads.length) parts.push(`Reads ${item.reads.join(", ")}.`);
   if (item.missing.length) parts.push(`Not set: ${item.missing.join(", ")}.`);
   if (item.error) parts.push(item.error);
+  if (item.on && item.signIn === "out" && item.status === "sign-in" && URL.canParse(item.line)) {
+    parts.push(`Signing in gives ${new URL(item.line).host} access to the account you sign in with.`);
+  }
   if (compact(item, projectId)) {
     if (!item.on && !item.offEverywhere) parts.unshift("Off here.");
     if (item.from.includes("Tandem")) parts.unshift("Added in Tandem.");
@@ -245,6 +248,8 @@ type Props = {
 export function McpServers({ client, projects, projectId, onGlobal, onError }: Props) {
   const [list, setList] = useState<McpList | null>(null);
   const [adding, setAdding] = useState(false);
+  /** The server whose sign-in page is open in the browser. */
+  const [signing, setSigning] = useState<string | null>(null);
   // Connecting takes a moment, so the list shows first and statuses follow.
   const scan = useCallback(
     () =>
@@ -257,14 +262,28 @@ export function McpServers({ client, projects, projectId, onGlobal, onError }: P
   useEffect(() => void scan(), [scan]);
   if (!list) return <p className="text-ink-2">Looking for MCP servers…</p>;
 
-  const change = (action: "toggle" | "settings" | "remove", body: Record<string, unknown>) =>
+  const signIn = (item: McpItem) => {
+    setSigning(item.id);
+    void client.changeMcp("sign-in", { projectId, id: item.id }).then(setList, onError).finally(() => setSigning(null));
+  };
+  const change = (action: "toggle" | "settings" | "remove" | "sign-out", body: Record<string, unknown>) =>
     client.changeMcp(action, { projectId, ...body }).then((next) => {
       // A server just turned on has not been connected to yet.
       setList(next);
-      if (action === "toggle" && body["on"]) void client.changeMcp("check", { projectId }).then(setList, onError);
+      if ((action === "toggle" && body["on"]) || action === "sign-out") void client.changeMcp("check", { projectId }).then(setList, onError);
     }, onError);
   const row = (item: McpItem) => (
     <ServerRow key={item.id} item={item} projectId={projectId} onToggle={(on) => void change("toggle", { id: item.id, on })}>
+      {item.on && item.signIn !== null && item.status === "sign-in" && (
+        <button type="button" disabled={signing !== null} onClick={() => signIn(item)} className={`${select} shrink-0`}>
+          {signing === item.id ? "Waiting for the browser…" : "Sign in"}
+        </button>
+      )}
+      {item.signIn === "in" && (
+        <button type="button" onClick={() => void change("sign-out", { id: item.id })} className={`${select} shrink-0`}>
+          Sign out
+        </button>
+      )}
       {projectId === null && (
         <Scope item={item} projects={projects} onChange={(id, on) => void client.changeMcp("toggle", { id: item.id, on, projectId: id }).then(scan, onError)} />
       )}

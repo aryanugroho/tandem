@@ -1,5 +1,6 @@
 import {
   addedServer,
+  canSignIn,
   connectMcp,
   definitionHash,
   findMcpServers,
@@ -14,6 +15,7 @@ import {
   resolveServer,
   saveMcpSettings,
   serverKey,
+  signInMcp,
   variablesOf,
 } from "@tandem/agent";
 import type { Store } from "@tandem/store";
@@ -41,6 +43,8 @@ export type McpItem = {
   reads: string[];
   missing: string[];
   status: McpStatus;
+  /** Whether Tandem holds a sign-in for it. Null where signing in does not apply. */
+  signIn: "in" | "out" | null;
   tools: { name: string; writes: boolean }[];
   error: string;
   removable: boolean;
@@ -90,7 +94,9 @@ function fromForm(body: Record<string, unknown>): McpAdded {
   return { name, projectId: typeof body["projectId"] === "string" ? body["projectId"] : null, command, url, env, token };
 }
 
-export function createMcpService({ file, host, store, storageRoot }: { file: string; host: McpHost; store: Store; storageRoot: string }) {
+type Options = { file: string; host: McpHost; store: Store; storageRoot: string; browse?: (url: string) => unknown };
+
+export function createMcpService({ file, host, store, storageRoot, browse }: Options) {
   // What the last connection to each definition showed. Gone with the daemon.
   const seen = new Map<string, Seen>();
   // Tool lists kept so a server starts only when it is used.
@@ -111,6 +117,13 @@ export function createMcpService({ file, host, store, storageRoot }: { file: str
   const lineOf = (server: McpServer, secrets: string[] = resolveServer(server, host.secret).secrets) =>
     redact(server.command ? showCommand(server.command) : shownUrl(server.url!), secrets);
 
+  const keepOf = (server: McpServer) => (canSignIn(server) ? host.oauth?.(server) : undefined);
+  /** What was seen of a server that has been signed in or out is no longer true. */
+  const forgotten = (server: McpServer) => {
+    seen.delete(serverKey(server));
+    cache.delete(serverKey(server));
+  };
+
   function item(server: McpServer, settings: McpSettings, projectId: string | null): McpItem {
     const on = isServerOn(server, settings, projectId);
     const { missing, secrets } = resolveServer(server, (name) => host.secret(name) ?? (server.scope === "repo" ? undefined : host.env[name]));
@@ -129,6 +142,7 @@ export function createMcpService({ file, host, store, storageRoot }: { file: str
       reads: variablesOf(server),
       missing,
       status: on ? (last?.status ?? "unknown") : "off",
+      signIn: keepOf(server) ? (keepOf(server)!.read().tokens ? "in" : "out") : null,
       tools: last?.tools ?? [],
       error: on ? (last?.error ?? "") : "",
       removable: server.from.includes("Tandem"),
@@ -233,6 +247,28 @@ export function createMcpService({ file, host, store, storageRoot }: { file: str
           change((settings) => {
             settings.added = settings.added.filter((other) => addedServer(other).id !== server.id);
           });
+          keepOf(server)?.clear();
+          return list(projectId);
+        }
+        case "sign-in":
+        case "sign-out": {
+          const settings = load();
+          const server = find(settings, projectId).servers.find((candidate) => candidate.id === body["id"]);
+          const keep = server && keepOf(server);
+          if (!server || !keep) throw new HttpError(404, "this server has no sign-in");
+          if (action === "sign-out") {
+            keep.clear();
+            forgotten(server);
+            return list(projectId);
+          }
+          // A repository's server that is off has not been looked at by the user.
+          if (!isServerOn(server, settings, projectId)) throw new HttpError(409, "turn the server on first");
+          const { url, secrets } = resolveServer(server, host.secret);
+          await signInMcp({ url: url!, keep, browse: browse!, signal }).catch((error: Error) => {
+            throw new HttpError(400, `could not sign in: ${redact(error.message, secrets)}`);
+          });
+          forgotten(server);
+          seen.set(serverKey(server), await tryServer(server, projectId, signal));
           return list(projectId);
         }
         case "test": {

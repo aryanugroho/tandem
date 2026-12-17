@@ -23,7 +23,7 @@ Milestones here are a plan, not the PRD's contract.
 | mkbx9Z | Project settings, General | M3 | partial | No coordinator model, Quota guard, "After merge" or Tandem Bot yet (later milestones) |
 | a7W8lf | Settings, Agents | M4 | partial | Routing and fallback for Code and Research; Images, Voice and Video come with media (M11). Compare is always on request only, so it has no toggle |
 | 31yDbz | Tools and MCP in chat | M4 | partial | Server logos, one-line arguments, approval inside the call row, the "Using tools" pill. Lists from a server show as text |
-| iJBWlK | Settings, MCP servers | M4 | partial | "Sign in" for OAuth servers, server logos |
+| iJBWlK | Settings, MCP servers | M4 | partial | Sign in and Sign out (added to the frame) built for HTTP servers; no real provider signed in to yet. Server logos |
 | 73AgqY | Project settings, MCP servers | M4 | partial | Server logos, the tool names under "Tools that write" and choosing other than "Ask each time" for them |
 | CytXTS | Add an MCP server | M4 | partial | "On in" (a server added from a project belongs to it), a value field per variable |
 | LzVLYQ | Settings, Permissions and quota | M5 | partial | Choices are only as strict as the default or stricter, bar the thread question. Project pages have no permissions of their own |
