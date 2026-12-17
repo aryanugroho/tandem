@@ -279,7 +279,7 @@ function threadTool(
     });
   }
 
-  /** `apart` asks for a thread that edits only in a checkout of its own; `model` replaces the coordinator's. */
+  /** `apart` marks a compared thread: it edits only in a checkout of its own and is never held to be carried on. `model` replaces the coordinator's. */
   async function runThread(task: PlanTask, signal: AbortSignal, runtime: PreparedRuntime | undefined, earlier?: Handoff, { apart = false, model = provider } = {}) {
     const thread = store.createThread({ sessionId, originMessage: origin, ...task });
     let status: "completed" | "failed" | "cancelled" | "held" = "failed";
@@ -356,12 +356,13 @@ function threadTool(
           ? outside(runtime, own, isolated !== null, thread.id, task.edits === true, `${told}\n\nYour brief:\n${brief}`, signal)
           : native();
       for await (const event of events) {
-        options.emit(thread.id, event);
+        // Carrying on would not keep its model or its own checkout, so a compared thread that stops has failed.
+        options.emit(thread.id, apart && event.type === "failed" ? { type: "failed", reason: event.reason } : event);
         if (event.type === "usage" && event.cost !== undefined) cost = (cost ?? 0) + event.cost;
         if (event.type === "done") [status, result] = ["completed", event.text];
         if (event.type === "failed") {
           result = event.reason;
-          if (event.quota || result === heldBack) status = "held";
+          if (!apart && (event.quota || result === heldBack)) status = "held";
         }
         if (event.type === "cancelled") status = "cancelled";
       }
@@ -414,12 +415,12 @@ function threadTool(
   }
 
   /** Shows the plan and waits for the user's yes where one is wanted. */
-  async function planned(tasks: PlanTask[], workers: number) {
+  async function planned(tasks: PlanTask[], workers: number, always = false) {
     const planId = randomUUID();
     options.emit(null, { type: "plan", planId, tasks });
     const { showPlan } = options.agents ?? defaultAgentSettings;
     const many = (options.permissions ?? defaultPermissions).manyThreads === "ask" && Math.min(tasks.length, workers) > 3;
-    const approved = (!showPlan && !many) || (await options.approve(planId)) !== "deny";
+    const approved = (!showPlan && !many && !always) || (await options.approve(planId)) !== "deny";
     options.emit(null, { type: "plan-answer", planId, approved });
     return approved;
   }
@@ -446,12 +447,14 @@ function threadTool(
       const chosen = (Array.isArray(on) ? [...new Set(on)] : []).flatMap((name) => all.filter((each) => each.name === name));
       if (chosen.length < 2 || chosen.length > 3) return `Name two or three of these: ${all.map((each) => each.name).join(", ") || "none are set up"}.`;
       const tasks = chosen.map((each) => ({ ...task, title: `${task.title} on ${each.name}` }));
-      if (!(await planned(tasks, 1))) return "The user rejected the plan. Nothing was started.";
+      // It sends the brief to providers the user did not pick for this message, so it asks even with plans off.
+      if (!(await planned(tasks, 1, true))) return "The user rejected the plan. Nothing was started.";
       const variants: Variant[] = [];
       const reports: string[] = [];
-      // shortcut: one after another, so their checkouts start from the same commit without racing; run them together if waiting hurts.
+      // shortcut: one after another; run them together if waiting hurts.
       for (const [index, each] of chosen.entries()) {
-        signal.throwIfAborted();
+        // What already ran still gets its card.
+        if (signal.aborted) break;
         const began = performance.now();
         const done = await runThread(tasks[index]!, signal, each.runtime?.(), undefined, { apart: true, ...(each.provider ? { model: each.provider() } : {}) });
         const { id: threadId, status, result, cost, branch } = done;
@@ -463,7 +466,9 @@ function threadTool(
           summary: redact(result.split("\n\n")[0]!).slice(0, 300),
           ms: Math.round(performance.now() - began),
           ...(cost === undefined ? {} : { cost }),
-          ...(diff ? { diff: { ...diff, snippet: redact(diff.snippet) }, branch: branch! } : {}),
+          ...(diff ? { diff } : {}),
+          // Half-done work is not offered for merging.
+          ...(branch && status === "completed" ? { branch } : {}),
         });
         reports.push(done.report);
       }

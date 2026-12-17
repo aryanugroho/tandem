@@ -495,8 +495,9 @@ describe("writing threads in a git project", () => {
       { name: "b", provider: () => fakeProvider([say("B")]).provider },
     ];
     const ask = (edits: boolean) => callTool("compare", { title: "Look", brief: "b", edits, on: ["a", "b"] });
+    // With plans off, comparing still asks.
     const no = setup(fakeProvider([ask(false), say("ok")]).provider);
-    await runTurn({ ...no.options, contenders, approve: async () => "deny" });
+    await runTurn({ ...no.options, contenders, agents: { showPlan: false, threads: 3 }, approve: async () => "deny" });
     expect(no.store.threads(no.session.id)).toEqual([]);
 
     // A chat has no project, so there is nowhere to make two checkouts.
@@ -514,6 +515,26 @@ describe("writing threads in a git project", () => {
     const agent = setup(fakeProvider([callTool("compare", { title: "Look", brief: `@@${JSON.stringify([{ say: "Seen." }])}`, on: ["a", "Fake"] }), say("ok")]).provider);
     await runTurn({ ...agent.options, contenders: async () => [...(await contenders()), { name: "Fake", runtime: () => outside }] });
     expect(agent.store.threads(agent.session.id).map((thread) => thread.status)).toEqual(["completed", "completed"]);
+  });
+
+  it("leave nothing waiting to be carried on after a comparison, and show what ran before a stop", async () => {
+    const stop = new AbortController();
+    const contenders = async () => [
+      { name: "Fake", runtime: () => outside },
+      { name: "b", provider: () => (stop.abort(), fakeProvider([say("B")]).provider) },
+      { name: "c", provider: () => fakeProvider([say("C")]).provider },
+    ];
+    const ask = (on: string[]) => fakeProvider([callTool("compare", { title: "Look", brief: "b", on }), say("ok")]).provider;
+    const held = setup(ask(["Fake", "c"]));
+    await runTurn({ ...held.options, contenders, held: (agent) => `held back: ${agent}` });
+    expect(held.store.threads(held.session.id).map((thread) => thread.status)).toEqual(["failed", "completed"]);
+    expect(held.events.filter((entry) => entry.event.type === "failed").map((entry) => entry.event)).toEqual([{ type: "failed", reason: "held back: Fake" }]);
+
+    const cut = setup(ask(["b", "c"]));
+    await runTurn({ ...cut.options, contenders, signal: stop.signal }).catch(() => undefined);
+    const comparison = cut.events.find((entry) => entry.event.type === "comparison")!.event as Extract<AgentEvent, { type: "comparison" }>;
+    expect(comparison.variants.map((variant) => variant.name)).toEqual(["b"]);
+    expect(comparison.variants[0]!.branch).toBeUndefined();
   });
 
   it("carry held work over to another agent, by themselves when told to or when asked", async () => {

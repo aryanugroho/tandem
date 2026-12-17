@@ -45,6 +45,7 @@ describe("worktrees", () => {
     writeFileSync(path.join(worktree.path, "new.txt"), "first\nsecond\nthird\n");
     await commitWorktree(worktree, "add");
     expect(await commitSummary(worktree)).toEqual({ added: 3, removed: 0, files: 2, snippet: "+first\n+second" });
+    expect(await commitSummary({ repo, branch: "tandem/none" })).toBeUndefined();
   });
   it("starts on an earlier branch when it is still there", async () => {
     const repo = repository("carried");
