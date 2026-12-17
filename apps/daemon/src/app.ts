@@ -2,9 +2,17 @@ import type { IncomingMessage } from "node:http";
 import { homedir } from "node:os";
 import path from "node:path";
 import { runTurn } from "@tandem/agent";
-import type { AgentEvent, Answer, ModelProvider } from "@tandem/core";
+import type { AgentEvent, Answer, ModelProvider, UndoMode } from "@tandem/core";
 import type { Store } from "@tandem/store";
-import { canonicalPath, type Folder, redact, undoChanges } from "@tandem/tools";
+import {
+  canonicalPath,
+  describeChanges,
+  type Folder,
+  perFile,
+  redact,
+  redoChanges,
+  undoChanges,
+} from "@tandem/tools";
 import { type Handler, HttpError, sendJson } from "./server.ts";
 
 export type AppOptions = {
@@ -67,6 +75,15 @@ export function createApp({ store, storageRoot, denied, provider, model }: AppOp
     const found = store.session(id);
     if (!found) throw new HttpError(404, "unknown session");
     return found;
+  };
+
+  const changesOf = (checkpoint: number) => {
+    const changes = store.checkpoint(checkpoint);
+    if (!changes.length) throw new HttpError(404, "no such checkpoint");
+    return { changes, sessionId: changes[0]!.sessionId };
+  };
+  const idle = (sessionId: string) => {
+    if (running.has(sessionId)) throw new HttpError(409, "this conversation is still working");
   };
 
   /** Runs one turn to the end. It keeps going if the client leaves; only cancel stops it. */
@@ -156,16 +173,36 @@ export function createApp({ store, storageRoot, denied, provider, model }: AppOp
         session(id!);
         running.get(id!)?.abort();
         return sendJson(response, 200, { ok: true });
+      case "GET checkpoints/:id":
+        return sendJson(response, 200, { checkpoint: Number(id), files: describeChanges(changesOf(Number(id)).changes) });
       case "POST checkpoints/:id/undo": {
         const checkpoint = Number(id);
-        const changes = store.checkpoint(checkpoint);
-        const sessionId = changes[0]?.sessionId;
-        if (!sessionId) throw new HttpError(404, "nothing to undo");
-        if (running.has(sessionId)) throw new HttpError(409, "this conversation is still working");
-        const { restored, conflicts } = undoChanges(changes);
-        if (conflicts.length) throw new HttpError(409, `changed again since, nothing was undone: ${conflicts.join(", ")}`);
-        store.markUndone(checkpoint);
-        store.addEvent(sessionId, null, { type: "undone", checkpoint, restored });
+        const body = await readBody(request);
+        const mode: UndoMode = body["mode"] === "keep" || body["mode"] === "discard" ? body["mode"] : "safe";
+        const { changes, sessionId } = changesOf(checkpoint);
+        idle(sessionId);
+        const left = changes.filter((change) => !change.undone && (body["path"] === undefined || change.path === body["path"]));
+        if (!left.length) throw new HttpError(404, "nothing to undo");
+        const { restored, conflicts } = undoChanges(left, mode);
+        if (mode !== "keep" && conflicts.length) {
+          throw new HttpError(409, `changed again since, nothing was undone: ${conflicts.join(", ")}`);
+        }
+        store.markUndone(checkpoint, restored);
+        const paths = restored.map((file) => file.path);
+        store.addEvent(sessionId, null, { type: "undone", checkpoint, restored: paths, kept: conflicts });
+        return sendJson(response, 200, { restored: paths, kept: conflicts });
+      }
+      case "POST checkpoints/:id/redo": {
+        const checkpoint = Number(id);
+        const { changes, sessionId } = changesOf(checkpoint);
+        idle(sessionId);
+        const undone = perFile(changes.filter((change) => change.undone));
+        if (!undone.length) throw new HttpError(404, "nothing to redo");
+        const conflicts = redoChanges(undone);
+        if (conflicts.length) throw new HttpError(409, `changed since the undo, nothing was redone: ${conflicts.join(", ")}`);
+        store.markRedone(checkpoint);
+        const restored = undone.map((file) => file.path);
+        store.addEvent(sessionId, null, { type: "redone", checkpoint, restored });
         return sendJson(response, 200, { restored });
       }
       case "POST approvals/:id": {

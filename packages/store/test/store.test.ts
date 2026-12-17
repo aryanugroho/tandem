@@ -20,19 +20,20 @@ describe("ensureStorage", () => {
 });
 
 describe("store", () => {
-  it("keeps checkpoints until they are undone", () => {
+  it("keeps checkpoints through undo and redo", () => {
     const store = openStore(":memory:");
     const session = store.createSession(null);
-    store.addChange(session.id, 7, { path: "/a", before: null, after: "h1" });
-    store.addChange(session.id, 7, { path: "/b", before: "old", after: "h2" });
-    expect(store.checkpoint(7)).toEqual([
-      { sessionId: session.id, path: "/a", before: null, after: "h1" },
-      { sessionId: session.id, path: "/b", before: "old", after: "h2" },
-    ]);
-    store.removeChange(store.addChange(session.id, 7, { path: "/c", before: null, after: "h3" }));
-    expect(store.checkpoint(7)).toHaveLength(2);
-    store.markUndone(7);
-    expect(store.checkpoint(7)).toEqual([]);
+    const a = { path: "/a", before: null, after: "h1", written: "one" };
+    const b = { path: "/b", before: "old", after: "h2", written: "new" };
+    store.addChange(session.id, 7, a);
+    store.addChange(session.id, 7, b);
+    store.removeChange(store.addChange(session.id, 7, { ...a, path: "/c" }));
+    const kept = { sessionId: session.id, undone: false, replaced: null };
+    expect(store.checkpoint(7)).toEqual([{ ...kept, ...a }, { ...kept, ...b }]);
+    store.markUndone(7, [{ path: "/b", replaced: "new" }]);
+    expect(store.checkpoint(7)).toEqual([{ ...kept, ...a }, { ...kept, ...b, undone: true, replaced: "new" }]);
+    store.markRedone(7);
+    expect(store.checkpoint(7)[1]).toEqual({ ...kept, ...b });
     store.close();
   });
   it("keeps projects, sessions, messages, threads and events across restarts", () => {

@@ -2,6 +2,7 @@ import type { Project, SessionSummary, StoredEvent } from "@tandem/store";
 import { LoaderCircle, PanelRight } from "@wonderblok/icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Client } from "./api.ts";
+import { ChangesPanel } from "./Changes.tsx";
 import { Transcript } from "./Chat.tsx";
 import { Composer } from "./Composer.tsx";
 import { Sidebar } from "./Sidebar.tsx";
@@ -32,6 +33,8 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
   const [error, setError] = useState("");
   const [panel, setPanel] = useState(true);
   const [threadId, setThreadId] = useState<string | null>(null);
+  /** The checkpoint whose diff is open in the side panel. */
+  const [reviewing, setReviewing] = useState<number | null>(null);
   // Answers that arrive for a conversation the user has left are dropped.
   const shown = useRef<string | null>(null);
 
@@ -52,6 +55,7 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
     setRunning(false);
     setStreaming(false);
     setThreadId(null);
+    setReviewing(null);
     setError("");
   }, []);
 
@@ -108,9 +112,19 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
     show(null);
   };
 
+  // New messages scroll into view, unless the user has scrolled up to read.
+  const chat = useRef<HTMLDivElement>(null);
+  const atEnd = useRef(true);
+  useEffect(() => {
+    if (atEnd.current && chat.current) chat.current.scrollTop = chat.current.scrollHeight;
+  }, [events]);
+
+  const reread = useCallback(() => void catchUp(shown.current!).catch(fail), [catchUp, fail]);
+
   const view = deriveView(events, running);
   const project = projects.find((candidate) => candidate.id === projectId);
   const threads = [...view.threads.values()];
+  const review = view.items.flatMap((item) => (item.kind === "changes" && item.checkpoint === reviewing ? [item] : []))[0];
   const composer = (
     <Composer
       model={model}
@@ -156,14 +170,24 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
         </header>
         {sessionId ? (
           <>
-            <div className="flex-1 overflow-y-auto px-space-6 pt-space-2 pb-space-4">
+            <div
+              ref={chat}
+              onScroll={({ currentTarget: at }) => (atEnd.current = at.scrollHeight - at.scrollTop - at.clientHeight < 80)}
+              className="flex-1 overflow-y-auto px-space-6 pt-space-2 pb-space-4"
+            >
               <Transcript
                 view={view}
+                client={client}
+                root={project?.folders[0]?.path}
+                onDone={reread}
+                onError={fail}
+                onReview={setReviewing}
                 model={model}
                 running={running}
                 onAnswer={(planId, approved) => void client.approve(planId, approved).catch(fail)}
                 onDecide={(approvalId, answer) => void client.approve(approvalId, answer).catch(fail)}
                 onOpenThread={(id) => {
+                  setReviewing(null);
                   setPanel(true);
                   setThreadId(id);
                 }}
@@ -210,7 +234,20 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
           </div>
         )}
       </main>
-      {sessionId && panel && (
+      {sessionId && review && (
+        <ChangesPanel
+          key={review.checkpoint}
+          client={client}
+          checkpoint={review.checkpoint}
+          version={review.version}
+          at={review.at}
+          root={project?.folders[0]?.path}
+          onDone={reread}
+          onError={fail}
+          onClose={() => setReviewing(null)}
+        />
+      )}
+      {sessionId && panel && !review && (
         <ThreadsPanel
           threads={threads}
           selected={threadId}

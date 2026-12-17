@@ -25,6 +25,8 @@ export type ApprovalItem = Omit<Extract<AgentEvent, { type: "approval" }>, "type
   threadId: string | null;
   answer: Answer | null;
 };
+/** The files one message changed. `version` moves whenever they should be read again. */
+export type ChangesItem = { kind: "changes"; seq: number; at: number; checkpoint: number; version: number };
 export type Item =
   | { kind: "user"; seq: number; at: number; text: string }
   | { kind: "coordinator"; seq: number; at: number; text: string }
@@ -33,6 +35,7 @@ export type Item =
   | { kind: "plan"; seq: number; planId: string; tasks: PlanTask[]; approved: boolean | null; threads: string[] }
   | { kind: "finished"; seq: number; at: number; threadId: string }
   | ApprovalItem
+  | ChangesItem
   | { kind: "notice"; seq: number; text: string; tone: "danger" | "muted" };
 
 export type View = { items: Item[]; threads: Map<string, ThreadView>; tokens: number };
@@ -46,6 +49,9 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
   let plan: Extract<Item, { kind: "plan" }> | undefined;
   const coordinatorSteps: Step[] = [];
   const approvals = new Map<string, ApprovalItem>();
+  const changes = new Map<number, ChangesItem>();
+  // The card comes after everything its message led to, so it is placed when the next message starts.
+  const unplaced: ChangesItem[] = [];
   const started = (call: ToolCall): Step => ({ call, done: false, isError: false, durationMs: 0 });
   const ended = (steps: Step[], end: { callId: string; isError: boolean; durationMs: number }) => {
     // The plan's own call shows as the plan, so it has no step to end.
@@ -61,6 +67,16 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
       const fresh = { status: "running" as const, startedAt: at, endedAt: null, report: "", steps: [], needsYou: false };
       threads.set(id, { id, title, brief, edits, originAt, ...fresh });
       plan?.threads.push(id);
+      continue;
+    }
+    if (event.type === "changed" || event.type === "undone" || event.type === "redone") {
+      const known = changes.get(event.checkpoint);
+      if (known) known.version = seq;
+      else {
+        const item: ChangesItem = { kind: "changes", seq, at, checkpoint: event.checkpoint, version: seq };
+        changes.set(event.checkpoint, item);
+        unplaced.push(item);
+      }
       continue;
     }
     // Approvals show in the conversation whoever asks.
@@ -89,6 +105,7 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
       continue;
     }
     if (event.type === "user") {
+      items.push(...unplaced.splice(0));
       originAt = at;
       items.push({ kind: "user", seq, at, text: event.text });
     }
@@ -114,10 +131,9 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
     if (event.type === "compacted") {
       items.push({ kind: "notice", seq, tone: "muted", text: "Earlier messages were summarized to save context. Nothing was deleted." });
     }
-    if (event.type === "undone") {
-      items.push({ kind: "notice", seq, tone: "muted", text: `Undone: ${event.restored.map(tilde).join(", ")}` });
-    }
   }
+
+  items.push(...unplaced);
 
   // A thread with no end in a session that is not working was cut off with the daemon.
   if (!running) for (const thread of threads.values()) if (thread.status === "running") thread.status = "interrupted";

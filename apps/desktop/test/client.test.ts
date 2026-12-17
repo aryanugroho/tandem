@@ -55,6 +55,18 @@ describe("the desktop client against a real daemon", () => {
     for (const answer of [true, false, "once", "turn", "deny"] as const) await spy.approve("x", answer);
     expect(bodies).toEqual([true, false, true, "turn", false].map((approved) => ({ approved })));
   });
+  it("reads, undoes and redoes a checkpoint", async () => {
+    await expect(client.checkpoint(999)).rejects.toThrow("no such checkpoint");
+    const asked: string[] = [];
+    const spy = createClient({ port: 1, token: "t" }, async (url, init) => {
+      asked.push(`${init!.method} ${String(url).split(":1")[1]} ${init!.body ?? ""}`.trim());
+      return new Response("{}");
+    });
+    await spy.checkpoint(7);
+    await spy.undo(7, "keep", "/a");
+    await spy.redo(7);
+    expect(asked).toEqual(['GET /checkpoints/7', 'POST /checkpoints/7/undo {"mode":"keep","path":"/a"}', "POST /checkpoints/7/redo {}"]);
+  });
   it("adds a project from a folder", async () => {
     const added = await client.addProject("app", path.join(root, "app"));
     expect(added.folders).toEqual([{ path: path.join(root, "app"), access: "rw", trusted: true }]);

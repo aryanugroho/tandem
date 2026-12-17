@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import type { Tool } from "@tandem/core";
+import type { CheckpointFile, Tool, UndoMode } from "@tandem/core";
+import { structuredPatch } from "diff";
 import { maxFileBytes, object, readText, stringInput } from "./files.ts";
 import { canonicalPath } from "./paths.ts";
 import { decide, type Policy, type Role } from "./policy.ts";
@@ -10,8 +11,8 @@ import { redact } from "./redact.ts";
 /** Something the user is asked to allow. `preview` is what will be written or run. */
 export type ApprovalRequest = { tool: string; path: string; reason: string; preview: string };
 
-/** One change to one file. `before` is null when the file did not exist. */
-export type Change = { path: string; before: string | null; after: string };
+/** One change to one file. `before` is null when the file did not exist; `after` fingerprints `written`. */
+export type Change = { path: string; before: string | null; after: string; written: string };
 
 export type WriteHooks = {
   /** Resolves false when the user says no. */
@@ -72,7 +73,7 @@ export function writeTools(role: Role, policy: Policy, cwd: string, hooks: Write
     const before = current(file);
     const after = next(before);
     if (Buffer.byteLength(after) > maxFileBytes) throw new Error("file is larger than 1 MB");
-    const settle = hooks.record({ path: file, before, after: fingerprint(after) });
+    const settle = hooks.record({ path: file, before, after: fingerprint(after), written: after });
     try {
       replace(file, after);
     } catch (error) {
@@ -122,31 +123,78 @@ export function writeTools(role: Role, policy: Policy, cwd: string, hooks: Write
   ];
 }
 
-/**
- * Puts files back as they were before a set of changes. All or nothing: when any file was changed again
- * since, nothing is touched and those files are returned, so later work is never overwritten.
- */
-export function undoChanges(changes: Change[]): { restored: string[]; conflicts: string[] } {
-  const files = new Map<string, Change>();
+/** A checkpoint's changes folded into one per file: the content before the first, and after the last. */
+export function perFile<T extends Change>(changes: T[]): T[] {
+  const files = new Map<string, T>();
   for (const change of changes) {
-    const known = files.get(change.path);
-    files.set(change.path, known ? { ...known, after: change.after } : change);
+    const first = files.get(change.path);
+    files.set(change.path, first ? { ...change, before: first.before } : change);
   }
-  const unchanged = ({ path: file, after }: Change) => {
-    try {
-      // A link swapped in would point the restore somewhere else.
-      const content = canonicalPath(file) === file ? current(file) : null;
-      return content !== null && fingerprint(content) === after;
-    } catch {
-      return false;
-    }
+  return [...files.values()];
+}
+
+/** What is in a file now. Undefined when it cannot be put back: a link was swapped in, or it is not text. */
+function onDisk(file: string): string | null | undefined {
+  try {
+    return canonicalPath(file) === file ? current(file) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const holds = (content: string | null | undefined, hash: string) => typeof content === "string" && fingerprint(content) === hash;
+
+function put(file: string, content: string | null): void {
+  if (content === null) rmSync(file, { force: true });
+  else replace(file, content);
+}
+
+export type Undone = { restored: { path: string; replaced: string | null }[]; conflicts: string[] };
+
+/** Puts files back as they were before a set of changes. */
+export function undoChanges(changes: Change[], mode: UndoMode = "safe"): Undone {
+  const files = perFile(changes).map((change) => ({ ...change, now: onDisk(change.path) }));
+  const changed = files.filter((file) => !holds(file.now, file.after));
+  // Even a discard never writes to a path that now leads somewhere else.
+  const blocked = mode === "discard" ? changed.filter((file) => file.now === undefined) : changed;
+  if (mode !== "keep" && blocked.length) return { restored: [], conflicts: blocked.map((file) => file.path) };
+  const skipped = new Set(blocked.map((file) => file.path));
+  const restored = files.filter((file) => !skipped.has(file.path));
+  for (const { path: file, before } of restored) put(file, before);
+  return {
+    restored: restored.map((file) => ({ path: file.path, replaced: file.now as string | null })),
+    conflicts: [...skipped],
   };
-  const conflicts = [...files.values()].filter((change) => !unchanged(change)).map((change) => change.path);
-  if (conflicts.length) return { restored: [], conflicts };
-  for (const { path: file, before } of files.values()) {
-    // Undoing a file that did not exist removes it; its content was checked to be what Tandem wrote.
-    if (before === null) rmSync(file);
-    else replace(file, before);
-  }
-  return { restored: [...files.keys()], conflicts };
+}
+
+/** Puts undone files forward again, only where they are still as the undo left them. */
+export function redoChanges(files: { path: string; before: string | null; replaced: string | null }[]): string[] {
+  const conflicts = files.filter((file) => onDisk(file.path) !== file.before).map((file) => file.path);
+  if (!conflicts.length) for (const { path: file, replaced } of files) put(file, replaced);
+  return conflicts;
+}
+
+const maxDiffLines = 2000;
+
+/** The diff of each file in a checkpoint, and whether it can still be undone as it is. */
+export function describeChanges(changes: (Change & { undone: boolean })[]): CheckpointFile[] {
+  return perFile(changes).map(({ path: file, before, after, written, undone }) => {
+    const hunks = structuredPatch(file, file, before ?? "", written, "", "", { context: 3 }).hunks;
+    const lines = hunks.flatMap((hunk) => hunk.lines);
+    const changed = !undone && !holds(onDisk(file), after);
+    let room = maxDiffLines;
+    return {
+      path: file,
+      added: lines.filter((line) => line.startsWith("+")).length,
+      removed: lines.filter((line) => line.startsWith("-")).length,
+      created: before === null,
+      undone,
+      changedSince: changed ? (statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? Date.now()) : null,
+      hunks: hunks.map(({ oldStart, newStart, lines: all }) => {
+        const shown = all.filter((line) => !line.startsWith("\\")).slice(0, room);
+        room -= shown.length;
+        return { oldStart, newStart, lines: shown.map((line) => redact(line)) };
+      }),
+    };
+  });
 }
