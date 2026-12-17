@@ -289,6 +289,12 @@ describe("the app", () => {
     expect(screen.getByText("Write")).toBeTruthy();
     fake.emit(stored({ type: "tool-end", callId: "w1", name: "write_file", isError: false, durationMs: 3 }));
     expect(screen.getByText("Wrote")).toBeTruthy();
+    fake.emit(approval("a4", "run_command", null));
+    expect(screen.getAllByRole("region", { name: "Coordinator needs you" }).at(-1)!.textContent).toContain("I want to run a command in ~/a4.md");
+    fake.emit(stored({ type: "approval-answer", approvalId: "a4", answer: "once" }));
+    expect(screen.getByText("Allowed: run obey")).toBeTruthy();
+    fake.emit(stored({ type: "tool-start", call: { id: "c1", name: "run_command", input: { argv: ["pnpm", "test"] } } }));
+    expect(screen.getByText("pnpm test")).toBeTruthy();
     fake.emit(stored({ type: "undone", checkpoint: 1, restored: ["/Users/me/a1.md"] }));
     expect(screen.getByText("Undone: ~/a1.md")).toBeTruthy();
     await fake.finish();

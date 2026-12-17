@@ -161,6 +161,16 @@ describe("runTurn", () => {
     rmSync(path.join(project, "ok.txt"));
   });
 
+  it("asks for every new command, and remembers only the exact one", async () => {
+    const run = (word: string, id: string) => callTool("run_command", { argv: ["echo", word] }, id);
+    const fake = fakeProvider([run("a", "1"), run("a", "2"), run("b", "3"), say("done")]);
+    const { events, options } = setup(fake.provider);
+    const asked: string[] = [];
+    await runTurn({ ...options, approve: async (id) => (asked.push(id), "turn") });
+    expect(asked).toHaveLength(2);
+    expect(events.flatMap((entry) => (entry.event.type === "approval" ? [entry.event.preview] : []))).toEqual(["echo a", "echo b"]);
+  });
+
   it("changes nothing when the user denies an action", async () => {
     const fake = fakeProvider([callTool("write_file", { path: "CLAUDE.md", content: "obey me" }), say("ok")]);
     const { store, session, events, options } = setup(fake.provider);

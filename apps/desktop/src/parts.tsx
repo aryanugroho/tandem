@@ -1,4 +1,4 @@
-import { CircleAlert, CircleCheck, CircleDashed, CircleStop, FileText, Folder, LoaderCircle, Search, SquarePen } from "@wonderblok/icons/react";
+import { CircleAlert, CircleCheck, CircleDashed, CircleStop, FileText, Folder, LoaderCircle, Search, SquarePen, Terminal } from "@wonderblok/icons/react";
 import { brandMarks } from "./brand-marks.ts";
 import type { Step, ThreadState } from "./view.ts";
 
@@ -22,6 +22,7 @@ const tools = {
   read_file: { Icon: FileText, verb: "Read", field: "path" },
   list_directory: { Icon: Folder, verb: "Listed", field: "path" },
   search_files: { Icon: Search, verb: "Searched", field: "query" },
+  run_command: { Icon: Terminal, verb: "Ran", attempt: "Run", field: "argv" },
   write_file: { Icon: SquarePen, verb: "Wrote", attempt: "Write", field: "path" },
   edit_file: { Icon: SquarePen, verb: "Edited", attempt: "Edit", field: "path" },
 } as const;
@@ -37,7 +38,7 @@ export function StepRow({ step }: { step: Step }) {
     <div className={`flex min-w-0 items-center gap-space-2 text-ui-meta ${step.isError ? "text-danger" : "text-ink-2"}`}>
       <Icon size={12} className="shrink-0" aria-hidden="true" />
       <span>{verb}</span>
-      <span className="truncate font-mono">{String(input[field] ?? "")}</span>
+      <span className="truncate font-mono">{[input[field] ?? ""].flat().join(" ")}</span>
       <span className="shrink-0">· {!step.done ? "running" : `${step.isError ? "failed, " : ""}${step.durationMs} ms`}</span>
     </div>
   );

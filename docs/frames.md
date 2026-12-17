@@ -9,7 +9,7 @@ Milestones here are a plan, not the PRD's contract.
 | y2pKOn | Threads per message | M1 | partial | Talking while threads run, Context/Artifacts/Browser tabs, search, memory sources, plan progress in the status chip, friendly model names |
 | m8ytFR | Thread detail | M1 | partial | Message a thread, Open in editor, cost |
 | uatn0d | Decision card from a thread | M2 | partial | Only its style, for plan approval; thread decisions not built |
-| X5En1Z | Thread needs you | M2 | partial | Ask why, ⌘↵, the pill above the composer, "Needs you" group in the panel; command approvals wait for the terminal |
+| X5En1Z | Thread needs you | M2 | partial | Ask why, ⌘↵, the pill above the composer, "Needs you" group in the panel |
 | NWbdTr | Open a thread worktree in your editor | M2 | todo |  |
 | pS5j4z | Where threads run | M2 | todo | Without Cloud sandbox |
 | 7EUauw | Message hover actions | M2 | todo |  |

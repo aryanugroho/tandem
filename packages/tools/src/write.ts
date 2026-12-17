@@ -7,14 +7,15 @@ import { canonicalPath } from "./paths.ts";
 import { decide, type Policy, type Role } from "./policy.ts";
 import { redact } from "./redact.ts";
 
-export type WriteRequest = { tool: string; path: string; reason: string; preview: string };
+/** Something the user is asked to allow. `preview` is what will be written or run. */
+export type ApprovalRequest = { tool: string; path: string; reason: string; preview: string };
 
 /** One change to one file. `before` is null when the file did not exist. */
 export type Change = { path: string; before: string | null; after: string };
 
 export type WriteHooks = {
   /** Resolves false when the user says no. */
-  approve(request: WriteRequest): Promise<boolean>;
+  approve(request: ApprovalRequest): Promise<boolean>;
   /**
    * Called before the file changes, so the old content is kept even if the process dies halfway.
    * The returned function is told whether the write happened.

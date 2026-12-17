@@ -2,7 +2,7 @@
 
 A local-first, open-source agentic development environment built around one persistent coordinator per project. macOS only for now.
 
-**Status:** early development. It can read and change files in your project, with a checkpoint before every change; it cannot run commands yet. See [docs/frames.md](docs/frames.md).
+**Status:** early development. It can read and change files in your project, with a checkpoint before every change; commands run in a macOS sandbox, after you allow each one. See [docs/frames.md](docs/frames.md).
 
 ## Develop
 

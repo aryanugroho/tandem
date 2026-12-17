@@ -15,7 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { type Change, type Policy, undoChanges, type WriteRequest, writeTools } from "../src/index.ts";
+import { type Change, type Policy, undoChanges, type ApprovalRequest, writeTools } from "../src/index.ts";
 
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "tandem-write-")));
 const project = path.join(root, "project");
@@ -27,7 +27,7 @@ const read = (name: string) => readFileSync(at(name), "utf8");
 const policy: Policy = { folders: [{ path: project, access: "rw", trusted: true }], rules: [], allowedHosts: [] };
 
 let changes: Change[];
-let requests: WriteRequest[];
+let requests: ApprovalRequest[];
 let answer: () => boolean;
 beforeEach(() => {
   rmSync(project, { recursive: true, force: true });
