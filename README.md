@@ -2,7 +2,7 @@
 
 A local-first, open-source agentic development environment built around one persistent coordinator per project. macOS only for now.
 
-**Status:** early development. Not usable yet.
+**Status:** early development. It can read your project and research it with threads; it cannot change files yet. See [docs/frames.md](docs/frames.md).
 
 ## Develop
 
@@ -14,18 +14,31 @@ npx pnpm@12 check
 npx pnpm@12 e2e
 ```
 
-`check` runs the type checker and all tests with a 100% coverage gate. `e2e` starts the real daemon and CLI against a stand-in model; run it before merging.
+`check` runs the type checker and all tests with a 100% coverage gate. `e2e` starts the real daemon, CLI and UI against a stand-in model (the UI test needs Google Chrome); run it before merging.
 
-## Try it
+## The app
 
-Start the daemon, then use the CLI from another terminal. You need your own provider API key.
+Needs Rust and the Xcode command line tools. Apple silicon only for now.
 
 ```bash
-node apps/daemon/src/bin.ts
+npx pnpm@12 app
 ```
+
+The app is built at `apps/desktop/src-tauri/target/release/bundle/macos/Tandem.app`. You need your own provider API key, kept in the macOS Keychain:
 
 ```bash
 node apps/cli/src/bin.ts key set anthropic
+```
+
+Then open the app and add a project folder with the + next to Projects.
+
+`npx pnpm@12 check:shell` lints the Rust shell.
+
+## The CLI
+
+With the app open, or `node apps/daemon/src/bin.ts` running:
+
+```bash
 node apps/cli/src/bin.ts project add demo ~/code/demo
 node apps/cli/src/bin.ts chat demo "what does this project do?"
 ```

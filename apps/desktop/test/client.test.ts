@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { start } from "@tandem/daemon";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -48,5 +48,10 @@ describe("the desktop client against a real daemon", () => {
   it("passes the daemon's own message on when it refuses", async () => {
     await expect(client.session("nope")).rejects.toThrow("unknown session");
     await expect(client.approve("nope", true)).rejects.toThrow("nothing is waiting");
+  });
+  it("adds a project from a folder", async () => {
+    const added = await client.addProject("app", path.join(root, "app"));
+    expect(added.folders).toEqual([{ path: path.join(root, "app"), access: "rw", trusted: true }]);
+    await expect(client.addProject("home", homedir())).rejects.toThrow("home directory");
   });
 });

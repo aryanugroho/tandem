@@ -19,6 +19,9 @@ export function createClient({ port, token }: Connection, fetcher: typeof fetch 
     model: () => json<{ model: string }>("/model"),
     projects: () => json<Project[]>("/projects"),
     sessions: () => json<SessionSummary[]>("/sessions"),
+    /** A folder the user picked themselves, so agents may read and trust it. */
+    addProject: (name: string, path: string) =>
+      json<Project>("/projects", { name, folders: [{ path, access: "rw", trusted: true }] }),
     session: (id: string) => json<{ running: boolean }>(`/sessions/${id}`),
     events: (id: string, after = 0) => json<StoredEvent[]>(`/sessions/${id}/events?after=${after}`),
     createSession: (projectId: string | null) => json<Session>("/sessions", { projectId }),

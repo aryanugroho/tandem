@@ -18,9 +18,9 @@ export const modelName = (model: string) => model.slice(model.indexOf(":") + 1);
 export function TandemMark() {
   return (
     <svg viewBox="0 0 16 16" className="size-[16px] shrink-0" aria-hidden="true">
-      <rect width="16" height="16" rx="4" fill="var(--color-accent)" />
-      <circle cx="9.5" cy="6.5" r="3" fill="var(--color-surface)" opacity="0.6" />
-      <circle cx="6.5" cy="9.5" r="3" fill="var(--color-surface)" />
+      <rect width="16" height="16" rx="3.6" fill="var(--color-accent)" />
+      <circle cx="9.8" cy="6.2" r="3" fill="var(--color-surface)" opacity="0.55" />
+      <circle cx="6.2" cy="9.8" r="3" fill="var(--color-surface)" />
     </svg>
   );
 }

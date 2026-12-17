@@ -36,6 +36,7 @@ function fakeClient(overrides: Partial<Client> = {}) {
   const state = { running: false };
   const base = {
     model: vi.fn(async () => ({ model: "anthropic:claude-test" })),
+    addProject: vi.fn(async (name: string, path: string) => ({ id: "p2", name, folders: [{ path, access: "rw" as const, trusted: true }] })),
     projects: vi.fn(async () => [project]),
     sessions: vi.fn(async () => [...sessions]),
     session: vi.fn(async () => ({ running: state.running })),
@@ -72,13 +73,14 @@ function fakeClient(overrides: Partial<Client> = {}) {
   };
 }
 
+const noFolder = async () => null;
 const message = () => screen.getByRole("textbox", { name: "Message" });
 
 describe("the app", () => {
   it("starts a conversation in a project, asks before threads run and shows their work", async () => {
     const fake = fakeClient();
     const me = userEvent.setup();
-    render(<App client={fake.client} />);
+    render(<App client={fake.client} pickFolder={noFolder} />);
     await screen.findByRole("option", { name: "tandem" });
     expect(screen.getByRole("button", { name: "Send" })).toHaveProperty("disabled", true);
 
@@ -189,7 +191,7 @@ describe("the app", () => {
     fake.log.push(user("old chat"), stored({ type: "plan", planId: "p", tasks: [{ title: "One", brief: "b" }] }));
     fake.state.running = true;
     const me = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    render(<App client={fake.client} />);
+    render(<App client={fake.client} pickFolder={noFolder} />);
     expect(screen.getByText("No projects yet")).toBeTruthy();
     await me.click(await screen.findByRole("button", { name: "old chat" }));
     expect(await screen.findByRole("button", { name: "Start thread" })).toBeTruthy();
@@ -230,13 +232,29 @@ describe("the app", () => {
     expect(screen.queryByText("late")).toBeNull();
   });
 
+  it("adds a project from a picked folder", async () => {
+    const fake = fakeClient({ projects: vi.fn(async () => [project, { ...project, id: "p2", name: "new-app" }]) });
+    const picked: (string | null)[] = [null, "/code/new-app/", "/code/new-app"];
+    const me = userEvent.setup();
+    render(<App client={fake.client} pickFolder={async () => picked.shift()!} />);
+    const add = screen.getByRole("button", { name: "Add project folder" });
+    await me.click(add);
+    expect(fake.client.addProject).not.toHaveBeenCalled();
+    await me.click(add);
+    await waitFor(() => expect(screen.getByRole("combobox")).toHaveProperty("value", "p2"));
+    expect(fake.client.addProject).toHaveBeenCalledWith("new-app", "/code/new-app/");
+    fake.client.addProject.mockRejectedValueOnce(new Error("name taken"));
+    await me.click(add);
+    expect((await screen.findByRole("alert")).textContent).toBe("name taken");
+  });
+
   it("shows the daemon's errors", async () => {
     const down = fakeClient({
       projects: vi.fn(async () => {
         throw new Error("daemon is gone");
       }),
     });
-    render(<App client={down.client} />);
+    render(<App client={down.client} pickFolder={noFolder} />);
     expect((await screen.findByRole("alert")).textContent).toBe("daemon is gone");
     cleanup();
 
@@ -246,7 +264,7 @@ describe("the app", () => {
       }),
     });
     const me = userEvent.setup();
-    render(<App client={busy.client} />);
+    render(<App client={busy.client} pickFolder={noFolder} />);
     await me.type(message(), "hi{Enter}");
     expect((await screen.findByRole("alert")).textContent).toBe("already working");
   });

@@ -12,6 +12,8 @@
     "test": "vitest run --coverage --maxWorkers=3",
     "check": "pnpm typecheck && pnpm test",
     "e2e": "vitest run --config vitest.e2e.config.ts",
+    "check:shell": "cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml -- -D warnings",
+    "app": "pnpm --dir apps/desktop tauri build",
     "build:sidecar": "node_modules/@oven/bun-darwin-aarch64/bin/bun build apps/daemon/src/bin.ts --compile --outfile apps/desktop/src-tauri/binaries/tandemd-aarch64-apple-darwin"
   },
   "devDependencies": {

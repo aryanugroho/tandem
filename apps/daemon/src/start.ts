@@ -47,7 +47,8 @@ export async function start(options: StartOptions) {
   await once(server, "listening");
   const { port } = server.address() as { port: number };
   // Clients of this user find the daemon here. The file is readable by the owner only.
-  // shortcut: a second daemon overwrites it; add a single-instance lock with the desktop app.
+  // shortcut: a second daemon on the same data directory overwrites it (the app itself runs once); add a lock
+  // when something else starts daemons.
   const info = path.join(dataDirectory, "daemon.json");
   rmSync(info, { force: true });
   writeFileSync(info, JSON.stringify({ port, token }), { mode: 0o600 });

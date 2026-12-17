@@ -1,0 +1,69 @@
+# Frame ledger
+
+Every frame of the `Mvp desktop` group on the Wonderblok canvas. Done means built as drawn and covered by a test.
+Milestones here are a plan, not the PRD's contract.
+
+| Frame | Name | Milestone | Status | Still missing |
+| --- | --- | --- | --- | --- |
+| XCRqmt | New chat | M1 | partial | Suggestion chips, model chooser, attach, voice |
+| y2pKOn | Threads per message | M1 | partial | Talking while threads run, Context/Artifacts/Browser tabs, search, memory sources, plan progress in the status chip |
+| m8ytFR | Thread detail | M1 | partial | Message a thread, Open in editor, cost |
+| uatn0d | Decision card from a thread | M2 | partial | Only its style, for plan approval; thread decisions not built |
+| X5En1Z | Thread needs you | M2 | todo |  |
+| NWbdTr | Open a thread worktree in your editor | M2 | todo |  |
+| pS5j4z | Where threads run | M2 | todo | Without Cloud sandbox |
+| 7EUauw | Message hover actions | M2 | todo |  |
+| 1q0hy6 | Scrolled up, jump to latest | M2 | todo |  |
+| DMPnAm | Attachments become mentions | M2 | todo |  |
+| S2v7Se | Project memory | M3 | todo |  |
+| EymOCM | Project settings, Folders | M3 | todo |  |
+| mkbx9Z | Project settings, General | M3 | todo |  |
+| a7W8lf | Settings, Agents | M4 | todo |  |
+| 31yDbz | Tools and MCP in chat | M4 | todo |  |
+| iJBWlK | Settings, MCP servers | M4 | todo |  |
+| 73AgqY | Project settings, MCP servers | M4 | todo |  |
+| LzVLYQ | Settings, Permissions and quota | M5 | todo |  |
+| CgAfo7 | Quota guard | M5 | todo |  |
+| Cl4IVF | Quota monitor | M5 | todo |  |
+| 0ACYb1 | Out of quota, switch and continue | M5 | todo |  |
+| Gn1UMp | Model chooser | M5 | todo |  |
+| UiEjLh | Settings, Providers | M5 | todo |  |
+| RItons | Compare on request | M5 | todo |  |
+| B3fUFh | Home | M6 | todo |  |
+| eKpP69 | Global search | M6 | todo |  |
+| 36iAmp | Sidebar minimized | M6 | todo |  |
+| RwSKJo | Small window, Chat | M6 | todo |  |
+| bGpqtB | Small window, Jump to | M6 | todo |  |
+| AHbBZU | Small window, Threads | M6 | todo |  |
+| uc7gAt | Links, sources and artifact in chat | M7 | todo |  |
+| KewX1Q | Artifacts from other tools | M7 | todo |  |
+| Sfbgke | Import into storage | M7 | todo |  |
+| 0RoTag | Settings, Storage | M7 | todo |  |
+| svhmuv | Onboarding 0, Welcome | M8 | todo |  |
+| Ns5u3u | Onboarding 1, Companion | M8 | todo |  |
+| mkKbxQ | Onboarding 2, Storage folder | M8 | todo |  |
+| EKXjly | Onboarding 3, Agents and providers | M8 | todo |  |
+| hBJmRf | Companion in the app | M8 | todo |  |
+| HwLEQN | Companion, paper style options | M8 | todo |  |
+| eqF1CM | Where the companion shows up | M8 | todo |  |
+| GjfYZD | Dark mode, Home, Duo | M8 | todo |  |
+| YnmqCb | Dark mode, Home, Miko | M8 | todo |  |
+| cQT3TE | Dark mode, Home, Kura | M8 | todo |  |
+| 4zUb1w | Dark mode tokens | M8 | todo |  |
+| UAHfYE | Motion | M8 | todo |  |
+| Lwqmi9 | Settings, General | M8 | todo |  |
+| VlNpOw | Daemon, Reconnecting | M8 | todo |  |
+| tdakOc | Daemon, Failed to start | M8 | todo | A plain message today |
+| POKRmn | Daemon, Back online | M8 | todo |  |
+| PJF0k5 | Tandem Bot | M9 | todo |  |
+| Sa8CCv | Tandem Bot, Jobs | M9 | todo |  |
+| EeATGB | Settings, Tandem Bot | M9 | todo |  |
+| JaYCzK | Tandem Bot crew | M9 | todo |  |
+| VwymfW | Browser with annotate and comment | M10 | todo |  |
+| tP2TNy | Image generation | M11 | todo |  |
+| WXCiJO | Voice-over | M11 | todo |  |
+| O3UBLs | Video clip | M11 | todo |  |
+
+## Screens the canvas does not have yet
+
+These need a design before they are built: context manifest tab, diff review and undo, saved permission rules, compaction notice, restart recovery, relink a moved folder, ACP trust badge, add a custom ACP agent, API key states, spend limit held back, Shortcuts and Companion settings, new job editor, add MCP server form, empty states.

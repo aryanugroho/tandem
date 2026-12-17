@@ -10,6 +10,8 @@
   },
   "devDependencies": {
     "@tailwindcss/vite": "4.3.5",
+    "@tandem/daemon": "workspace:*",
+    "@tandem/store": "workspace:*",
     "@tauri-apps/cli": "2.13.1",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "16.3.3",
@@ -19,15 +21,14 @@
     "@vitejs/plugin-react": "6.3.1",
     "happy-dom": "21.0.4",
     "tailwindcss": "4.3.5",
-    "vite": "8.4.4",
-    "@tandem/store": "workspace:*",
-    "@tandem/daemon": "workspace:*"
+    "vite": "8.4.4"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.1",
     "@fontsource-variable/geist-mono": "^5.3.1",
     "@tandem/core": "workspace:*",
     "@tauri-apps/api": "2.13.0",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
     "@wonderblok/icons": "0.2.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"

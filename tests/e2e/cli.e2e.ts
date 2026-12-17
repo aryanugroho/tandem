@@ -87,6 +87,14 @@ describe("tandem, end to end", () => {
     expect(requests.join("")).not.toContain(secret);
   });
 
+  it("stops the daemon when the app that started it goes away", async () => {
+    const own = { ...env, TANDEM_DATA: path.join(root, "own-data"), TANDEM_PARENT_PIPE: "1" };
+    const child = spawn(process.execPath, ["apps/daemon/src/bin.ts"], { env: own, stdio: ["pipe", "pipe", "inherit"] });
+    await once(child.stdout!, "data");
+    child.stdin!.end();
+    expect((await once(child, "exit"))[0]).toBe(0);
+  });
+
   it("reports errors with a non-zero exit", async () => {
     expect(await tandem("chat", "missing", "hi")).toEqual({ code: 1, output: "no project called missing\n" });
   });

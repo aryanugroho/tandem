@@ -17,7 +17,10 @@ const merge = (known: StoredEvent[], more: StoredEvent[]) => {
   return fresh.length ? [...known, ...fresh] : known;
 };
 
-export function App({ client }: { client: Client }) {
+/** The shell's folder picker; null when the user closes it. */
+export type PickFolder = () => Promise<string | null>;
+
+export function App({ client, pickFolder }: { client: Client; pickFolder: PickFolder }) {
   const [model, setModel] = useState("");
   const [projects, setProjects] = useState<Project[]>([]);
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
@@ -96,6 +99,15 @@ export function App({ client }: { client: Client }) {
     }
   };
 
+  const addProject = async () => {
+    const folder = await pickFolder();
+    if (!folder) return;
+    const project = await client.addProject(folder.split("/").findLast(Boolean)!, folder);
+    await refresh();
+    setProjectId(project.id);
+    show(null);
+  };
+
   const view = deriveView(events, running);
   const project = projects.find((candidate) => candidate.id === projectId);
   const threads = [...view.threads.values()];
@@ -120,6 +132,7 @@ export function App({ client }: { client: Client }) {
         sessions={sessions}
         projectId={projectId}
         sessionId={sessionId}
+        onAddProject={() => void addProject().catch(fail)}
         onNewChat={(id) => {
           setProjectId(id);
           show(null);

@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { open } from "@tauri-apps/plugin-dialog";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { createClient } from "./api.ts";
@@ -12,7 +13,7 @@ connection((command) => invoke(command))
   .then((daemon) =>
     root.render(
       <StrictMode>
-        <App client={createClient(daemon)} />
+        <App client={createClient(daemon)} pickFolder={() => open({ directory: true, title: "Add a project folder" })} />
       </StrictMode>,
     ),
   )

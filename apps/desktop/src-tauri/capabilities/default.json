@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "The window may move itself by its header and ask the user to pick a folder. It gets no file, shell or network access from the shell.",
+  "windows": ["main"],
+  "permissions": ["core:default", "core:window:allow-start-dragging", "dialog:allow-open"]
+}

@@ -1,5 +1,5 @@
 import type { Project, SessionSummary } from "@tandem/store";
-import { Folder, MessageCircle, SquarePen } from "@wonderblok/icons/react";
+import { Folder, MessageCircle, Plus, SquarePen } from "@wonderblok/icons/react";
 import type { ReactNode } from "react";
 
 type Props = {
@@ -7,6 +7,7 @@ type Props = {
   sessions: SessionSummary[];
   projectId: string | null;
   sessionId: string | null;
+  onAddProject(): void;
   onNewChat(projectId: string | null): void;
   onOpen(session: SessionSummary): void;
 };
@@ -24,7 +25,7 @@ function Row({ current, onClick, children }: { current: boolean; onClick(): void
   );
 }
 
-export function Sidebar({ projects, sessions, projectId, sessionId, onNewChat, onOpen }: Props) {
+export function Sidebar({ projects, sessions, projectId, sessionId, onAddProject, onNewChat, onOpen }: Props) {
   const chats = (id: string | null) => sessions.filter((session) => session.projectId === id);
   const chatRow = (session: SessionSummary) => (
     <Row key={session.id} current={session.id === sessionId} onClick={() => onOpen(session)}>
@@ -40,7 +41,12 @@ export function Sidebar({ projects, sessions, projectId, sessionId, onNewChat, o
         <SquarePen size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
         New chat
       </Row>
-      <p className="mt-space-4 px-space-2 text-ui-label text-ink-2">Projects</p>
+      <div className="mt-space-4 flex items-center justify-between px-space-2">
+        <p className="text-ui-label text-ink-2">Projects</p>
+        <button type="button" aria-label="Add project folder" onClick={onAddProject} className="flex size-[20px] items-center justify-center text-ink-2">
+          <Plus size={14} />
+        </button>
+      </div>
       {projects.length === 0 && <p className="px-space-2 text-ui-meta text-ink-2">No projects yet</p>}
       {projects.map((project) => (
         <div key={project.id}>
