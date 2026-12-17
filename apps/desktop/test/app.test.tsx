@@ -1886,6 +1886,27 @@ describe("search", () => {
     return { me, fake, dialog, active };
   };
 
+  it("finds what agents and other tools made, and shows it in Finder", async () => {
+    const { me, fake, dialog } = await open();
+    const made = (path: string, projectId: string | null) => ({ path, tool: "tandem" as const, kind: "artifact" as const, title: path.split("/").at(-1)!, at: now, messages: 0, source: path, projectId, copied: true });
+    await me.keyboard("{Escape}");
+    fake.client.artifacts.mockResolvedValue([made("/store/artifacts/tandem/Restore plan.md", "p1"), made("/store/artifacts/restore notes.md", null)]);
+    await me.keyboard("{Meta>}k{/Meta}");
+    await me.type(dialog().getByRole("combobox"), "restore");
+    const group = await dialog().findByRole("group", { name: "Artifacts" });
+    expect(within(group).getAllByRole("option")).toHaveLength(2);
+    await me.click(dialog().getByRole("button", { name: "Artifacts" }));
+    await me.click(within(await dialog().findByRole("group", { name: "Artifacts" })).getByRole("option", { name: /Restore plan/ }));
+    expect(fake.client.revealArtifact).toHaveBeenLastCalledWith("/store/artifacts/tandem/Restore plan.md");
+
+    // In one project, only its own.
+    await me.click(screen.getByRole("button", { name: "tandem" }));
+    await me.keyboard("{Meta>}k{/Meta}");
+    await me.type(dialog().getByRole("combobox"), "restore");
+    await me.click(await dialog().findByRole("button", { name: "This project" }));
+    await waitFor(() => expect(within(dialog().getByRole("group", { name: "Artifacts" })).getAllByRole("option")).toHaveLength(1));
+  });
+
   it("lists where to jump with nothing typed", async () => {
     const { me, dialog } = await open();
     await dialog().findByRole("group", { name: "Recent chats" });

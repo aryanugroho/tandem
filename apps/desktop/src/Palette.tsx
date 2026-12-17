@@ -1,6 +1,6 @@
-import type { SearchResults } from "@tandem/core";
+import type { Artifact, SearchResults } from "@tandem/core";
 import type { Project } from "@tandem/store";
-import { Brain, Code, MessageCircle, Plus, Search, Split } from "@wonderblok/icons/react";
+import { Brain, Code, FileText, MessageCircle, Plus, Search, Split } from "@wonderblok/icons/react";
 import { type KeyboardEvent, type ReactNode, useEffect, useState } from "react";
 import type { Client } from "./api.ts";
 import { StateIcon, stateLabel } from "./parts.tsx";
@@ -11,6 +11,7 @@ const filters = [
   ["project", "This project"],
   ["chats", "Chats"],
   ["threads", "Threads"],
+  ["artifacts", "Artifacts"],
   ["files", "Files"],
   ["memory", "Memory"],
 ] as const;
@@ -42,6 +43,9 @@ export function Palette({ client, projects, projectId, sessionId, onClose, onCha
   const [filter, setFilter] = useState<Filter>("all");
   const [answer, setAnswer] = useState<{ query: string; scope: string | null; data: SearchResults } | null>(null);
   const [active, setActive] = useState(0);
+  const [artifacts, setArtifacts] = useState<Artifact[]>([]);
+  // Listed once per opening: it walks folders, and typing only narrows it.
+  useEffect(() => void client.artifacts().then(setArtifacts, onError), [client, onError]);
   const query = typed.trim();
   const scope = query && filter === "project" ? projectId : null;
 
@@ -101,6 +105,19 @@ export function Palette({ client, projects, projectId, sessionId, onClose, onCha
     return [
       ...(wanted("threads") ? next.threads.map((thread) => threadRow("Threads", thread, `${stateLabel(thread.status as ThreadState).toLowerCase()} · ${nameOf(thread.projectId)}`)) : []),
       ...(wanted("chats") ? next.chats.map((chat) => chatRow("Chats", chat, `${nameOf(chat.projectId)} · ${ago(chat.at, now)}`)) : []),
+      ...(wanted("artifacts") && query.length > 1
+        ? artifacts
+            .filter((each) => (!scope || each.projectId === scope) && each.title.toLowerCase().includes(query.toLowerCase()))
+            .slice(0, 8)
+            .map((each) => ({
+              id: `artifact ${each.path}`,
+              group: "Artifacts",
+              icon: icon(<FileText size={14} aria-hidden="true" />),
+              title: each.title,
+              meta: `${nameOf(each.projectId)} · ${ago(each.at, now)}`,
+              open: then(() => void client.revealArtifact(each.path).catch(onError)),
+            }))
+        : []),
       ...(wanted("files")
         ? next.files.map((file) => ({
             id: `file ${file.root}/${file.path}`,
