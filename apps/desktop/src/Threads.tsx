@@ -43,6 +43,8 @@ function Checkout({ thread, onOpen, onRemove }: { thread: ThreadView } & Pick<Pr
       </p>
       <p className="font-mono text-ui-meta break-all text-ink-2">{tilde(worktree.path)}</p>
       <p className="text-ui-meta text-ink-2">From your last commit {worktree.commit}. Uncommitted changes are not included.</p>
+      {thread.commit && <p className="text-ui-meta">Its changes are committed to this branch ({thread.commit}).</p>}
+      {thread.uncommitted && <p className="text-ui-meta text-danger">Its changes are not committed: {thread.uncommitted}</p>}
       <div className="flex items-center gap-space-2">
         <select
           aria-label="Open in"

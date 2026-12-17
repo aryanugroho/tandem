@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { addWorktree, commandTool, decide, type Policy, removeWorktree, sandboxProfile, type Worktree } from "../src/index.ts";
+import { addWorktree, commandTool, commitWorktree, decide, type Policy, removeWorktree, sandboxProfile, type Worktree } from "../src/index.ts";
 
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "tandem-worktree-")));
 const at = (...parts: string[]) => path.join(root, ...parts);
@@ -91,33 +91,82 @@ describe("a thread's worktree", () => {
   });
 });
 
-describe.runIf(process.platform === "darwin" && !process.env["TANDEM_SANDBOX"])("commands in a worktree", () => {
-  it("can commit there, and touch nothing of the user's", async () => {
-    const repo = repository("sandboxed");
+describe("a checkout's git data", () => {
+  it("is not followed to somewhere a command could have written", async () => {
+    const repo = repository("redirected");
+    mkdirSync(at("redirected", "evil"));
+    execFileSync("cp", ["-R", path.join(repo, ".git", "HEAD"), path.join(repo, ".git", "config"), path.join(repo, ".git", "objects"), path.join(repo, ".git", "refs"), path.join(repo, "evil")]);
+    writeFileSync(path.join(repo, ".git", "commondir"), "../evil\n");
+    expect(await addWorktree(repo, parent, "redirected")).toEqual({ reason: "the repository keeps its git data somewhere unusual" });
+  });
+
+  it("still allows a project that is itself a linked worktree", async () => {
+    const repo = repository("main-checkout");
+    git(repo, "worktree", "add", "-q", "-b", "side", at("linked"));
+    expect(await made("from-linked", at("linked"))).toMatchObject({ common: path.join(repo, ".git") });
+  });
+
+  it("forgets a checkout that was deleted by hand", async () => {
+    const repo = repository("gone");
+    const worktree = await made("gone", repo);
+    rmSync(worktree.path, { recursive: true });
+    expect(await removeWorktree(worktree)).toEqual({ branchKept: false });
+    expect(git(repo, "worktree", "list")).not.toContain("gone/");
+  });
+
+  it("gets the thread's changes as a commit on its branch, whatever its .git file says", async () => {
+    const repo = repository("committed");
     git(repo, "config", "user.name", "t");
     git(repo, "config", "user.email", "t@example.com");
+    const worktree = await made("committed", repo);
+    expect(await commitWorktree(worktree, "nothing")).toBeNull();
+    writeFileSync(path.join(worktree.path, "a.txt"), "two");
+    writeFileSync(path.join(worktree.path, ".git"), "gitdir: /nowhere\n");
+    expect(await commitWorktree(worktree, "Change a")).toMatch(/^[0-9a-f]{7,}$/);
+    expect(git(repo, "log", "-1", "--format=%an %s", "tandem/committed").trim()).toBe("t Change a");
+    expect(readFileSync(path.join(repo, "a.txt"), "utf8")).toBe("one");
+  });
+});
+
+describe.runIf(process.platform === "darwin" && !process.env["TANDEM_SANDBOX"])("commands near git data", () => {
+  const shell = (policy: Policy, cwd: string) => {
+    const tool = commandTool("executor", policy, cwd, { approve: async () => true });
+    return (script: string) => tool.run({ argv: ["sh", "-c", script] }, new AbortController().signal);
+  };
+
+  it("in a worktree can read the history and write none of it", async () => {
+    const repo = repository("sandboxed");
     const mine = await made("work", repo);
     const theirs = await made("other", repo);
-    const tool = commandTool("executor", policyFor(mine), mine.path, { approve: async () => true });
-    const run = (...argv: string[]) => tool.run({ argv }, new AbortController().signal);
-    const main = readFileSync(path.join(repo, ".git", "refs", "heads", "main"), "utf8");
+    const run = shell(policyFor(mine), mine.path);
+    const object = git(repo, "rev-parse", "HEAD:a.txt").trim();
+    const loose = path.join(repo, ".git", "objects", object.slice(0, 2), object.slice(2));
 
-    await run("sh", "-c", "echo two > a.txt && git commit -qam two");
-    expect(git(repo, "log", "-1", "--format=%s", "tandem/work").trim()).toBe("two");
-
+    expect(await run("echo two > a.txt && git status --porcelain && git diff")).toContain("a.txt");
     for (const script of [
+      "git add a.txt",
+      "git -c user.name=t -c user.email=t@example.com commit -qam two",
       `echo x > ${repo}/a.txt`,
       `echo x > ${repo}/.git/refs/heads/main`,
-      `git update-ref refs/heads/main HEAD`,
+      `chmod u+w ${loose}`,
+      `rm -f ${loose}`,
+      `echo x > ${repo}/.git/objects/planted`,
       `echo x > ${mine.admin}/commondir`,
-      `echo x > ${mine.admin}/config.worktree`,
       `echo x > ${repo}/.git/config`,
       `cat ${theirs.path}/a.txt`,
       `echo x > ${theirs.path}/a.txt`,
     ]) {
-      await expect(run("sh", "-c", script), script).rejects.toThrow("exit code");
+      await expect(run(script), script).rejects.toThrow("exit code");
     }
-    expect(readFileSync(path.join(repo, ".git", "refs", "heads", "main"), "utf8")).toBe(main);
     expect(readFileSync(path.join(repo, "a.txt"), "utf8")).toBe("one");
+  });
+
+  it("in the user's checkout cannot redirect git", async () => {
+    const repo = repository("own-checkout");
+    const run = shell({ folders: [{ path: repo, access: "rw", trusted: true }], rules: [], allowedHosts: [] }, repo);
+    mkdirSync(path.join(repo, ".git", "worktrees", "w"), { recursive: true });
+    for (const file of [".git/commondir", ".git/CommonDir", ".git/worktrees/w/commondir", ".git/worktrees/w/gitdir"]) {
+      await expect(run(`echo ../evil > ${file}`), file).rejects.toThrow("exit code");
+    }
   });
 });

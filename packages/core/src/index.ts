@@ -50,7 +50,8 @@ export type AgentEvent =
   | { type: "redone"; checkpoint: number; restored: string[] }
   | { type: "thread-start"; title: string; brief: string; edits?: boolean; worktree?: ThreadWorktree; inPlace?: string }
   | { type: "worktree-removed"; branchKept: boolean }
-  | { type: "thread-end"; status: "completed" | "failed" | "cancelled" }
+  /** For a thread with its own checkout: the commit made of its changes, or why there is none. */
+  | { type: "thread-end"; status: "completed" | "failed" | "cancelled"; commit?: string; uncommitted?: string }
   | { type: "text"; text: string }
   | { type: "tool-start"; call: ToolCall }
   /** `output` is kept for commands only, whose result the app shows. */

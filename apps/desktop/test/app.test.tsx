@@ -580,7 +580,10 @@ describe("thread worktrees", () => {
     await me.selectOptions(card.getByRole("combobox", { name: "Open in" }), "copy");
     expect(copy).toHaveBeenCalledWith(worktree.path);
 
-    fake.emit(stored({ type: "thread-end", status: "completed" }, "Fix"));
+    fake.emit(stored({ type: "thread-end", status: "completed", commit: "def5678" }, "Fix"));
+    expect(card.getByText("Its changes are committed to this branch (def5678).")).toBeTruthy();
+    fake.emit(stored({ type: "thread-end", status: "completed", uncommitted: "empty ident name" }, "Fix"));
+    expect(card.getByText("Its changes are not committed: empty ident name")).toBeTruthy();
     await me.click(card.getByRole("button", { name: "Remove worktree" }));
     expect(fake.client.removeWorktree).toHaveBeenCalledWith("Fix");
     fake.emit(stored({ type: "worktree-removed", branchKept: true }, "Fix"));

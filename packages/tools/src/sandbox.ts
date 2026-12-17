@@ -41,8 +41,9 @@ const protectedFiles = [
   `/(${names([...executableFiles, ...instructionFiles])})$`,
   // The entry itself: moving it aside, or a "gitdir:" file in its place, would get around the next rule.
   `/${names([".git"])}$`,
-  // At any depth: submodules and worktrees keep hooks and config further down.
-  `/${names([".git"])}/(.*/)?(${anyCase("hooks")}(/|$)|${anyCase("config")}[^/]*$)`,
+  // At any depth: submodules and worktrees keep hooks and config further down. `commondir` and
+  // `gitdir` send git, the user's own included, somewhere else for its config.
+  `/${names([".git"])}/(.*/)?(${anyCase("hooks")}(/|$)|(${anyCase("config")}[^/]*|${anyCase("commondir")}|${anyCase("gitdir")})$)`,
 ];
 
 // Closed by default, after the Codex CLI and Claude Code sandboxes: no job creation, Apple events,
@@ -74,17 +75,6 @@ const fullNetwork = [
   `(allow mach-lookup ${["trustd.agent", "TrustEvaluationAgent", "networkd", "SystemConfiguration.DNSConfiguration", "SystemConfiguration.configd"].map((name) => `(global-name "com.apple.${name}")`).join(" ")})`,
 ];
 
-// What a commit in a worktree writes, and no more: not the user's own branches, hooks or config.
-function commits({ common, admin, branch }: NonNullable<Policy["worktree"]>): string[] {
-  const refs = ["refs", "logs/refs"].map((kind) => path.join(resolved(common), kind, "heads", branch));
-  const files = refs.flatMap((ref) => [ref, `${ref}.lock`]).map((file) => `(literal ${quoted(file)})`);
-  const redirects = ["config", "config.worktree", "commondir", "gitdir"].map((name) => `(literal ${quoted(path.join(resolved(admin), name))})`);
-  return [
-    `(allow file-write* ${under(path.join(common, "objects"))} ${under(admin)} ${files.join(" ")})`,
-    `(deny file-write* ${redirects.join(" ")} ${under(path.join(admin, "hooks"))} ${under(path.join(common, "objects", "info"))})`,
-  ];
-}
-
 /**
  * A macOS Seatbelt profile for one command. It can read the system, write in the writable project
  * folders and its own temporary folder, and reach only this machine unless `network` was approved.
@@ -110,7 +100,6 @@ export function sandboxProfile(policy: Policy, temporary: string, network: boole
       ...secretFiles.map((pattern) => `(deny file-read* file-write* ${matching(folder, pattern)})`),
       `(allow file-read* ${matching(folder, templates)})`,
     ]),
-    ...(policy.worktree ? commits(policy.worktree) : []),
     // Tandem's own data holds the launch token; with it a command could approve itself.
     `(deny file-read* file-write* ${[...secrets, ...(policy.denied ?? []).map(under)].join(" ")})`,
     ...(network ? fullNetwork : localNetwork),

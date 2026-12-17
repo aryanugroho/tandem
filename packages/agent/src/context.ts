@@ -1,6 +1,6 @@
 import { readdirSync } from "node:fs";
 import path from "node:path";
-import { isNeverRead, type Policy, readAllowed, wrapInstructions } from "@tandem/tools";
+import { canonicalPath, isInside, isNeverRead, type Policy, readAllowed, wrapInstructions } from "@tandem/tools";
 
 const instructionNames = new Set(["AGENTS.md", "CLAUDE.md"]);
 const skipped = new Set([".git", "node_modules", "target", "dist", ".worktrees"]);
@@ -22,7 +22,9 @@ function findInstructions(directory: string, depth = 0): string[] {
 export function buildContext(policy: Policy): { system: string; files: string[] } {
   const files: string[] = [];
   const sections: string[] = [];
-  for (const folder of policy.folders) {
+  // A closed folder holds other threads' checkouts, whose instruction files are not this project's.
+  const closed = (policy.closed ?? []).map(canonicalPath);
+  for (const folder of policy.folders.filter(({ path }) => !closed.some((outer) => isInside(outer, canonicalPath(path))))) {
     for (const file of findInstructions(folder.path)) {
       sections.push(wrapInstructions(file, readAllowed("coordinator", policy, file)));
       files.push(file);

@@ -51,7 +51,8 @@ const readOnlyRoles = new Set<Role>(["researcher", "analyst", "reviewer"]);
 // No saved rule covers these: they delete, escalate, move data off the machine or wrap another command.
 const alwaysAskPrograms = new Set([
   "rm", "rmdir", "dd", "sudo", "su", "doas", "env", "xargs", "eval",
-  "sh", "bash", "zsh", "fish", "osascript", "security",
+  "sh", "bash", "zsh", "fish", "dash", "ksh", "csh", "tcsh", "osascript", "security",
+  "nice", "nohup", "timeout", "time", "command", "exec", "caffeinate", "stdbuf", "script", "arch", "sandbox-exec",
   "curl", "wget", "ssh", "scp", "sftp", "rsync", "nc",
 ]);
 

@@ -19,6 +19,9 @@ export type ThreadView = {
   worktree?: ThreadWorktree;
   /** Why a writing thread works in the project folder itself. */
   inPlace?: string;
+  /** The commit made of its changes, or why there is none. */
+  commit?: string;
+  uncommitted?: string;
   /** Set once the checkout is gone. */
   removed?: { branch: string; branchKept: boolean };
   /** Waiting for the user to answer an approval. */
@@ -118,7 +121,8 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
       if (event.type === "tool-start") thread.steps.push(started(event.call));
       if (event.type === "tool-end") ended(thread.steps, event);
       if (event.type === "thread-end") {
-        Object.assign(thread, { status: event.status, endedAt: at });
+        const { status, commit, uncommitted } = event;
+        Object.assign(thread, { status, endedAt: at, ...(commit ? { commit } : {}), ...(uncommitted ? { uncommitted } : {}) });
         items.push({ kind: "finished", seq, at, threadId });
       }
       continue;
