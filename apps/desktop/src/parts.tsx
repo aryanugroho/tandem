@@ -14,6 +14,22 @@ export function BrandMark({ model }: { model: string }) {
   );
 }
 
+export function Toggle({ label, on, disabled, onChange }: { label: string; on: boolean; disabled?: boolean; onChange(on: boolean): void }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
+      disabled={disabled}
+      onClick={() => onChange(!on)}
+      className={`flex h-[18px] w-[30px] shrink-0 items-center rounded-radius-full px-[2px] disabled:opacity-40 ${on ? "justify-end bg-accent" : "justify-start bg-line"}`}
+    >
+      <span className="size-[14px] rounded-radius-full bg-surface" />
+    </button>
+  );
+}
+
 export const modelName = (model: string) => model.slice(model.indexOf(":") + 1);
 
 const vendors: Record<string, string> = { anthropic: "Anthropic", openai: "OpenAI", google: "Google" };

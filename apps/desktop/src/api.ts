@@ -1,4 +1,4 @@
-import type { Answer, CheckpointFile, ProjectSettings, UndoMode } from "@tandem/core";
+import type { Answer, CheckpointFile, ProjectSettings, UndoMode, AgentSettings } from "@tandem/core";
 import type { Memory, Project, Rule, Session, SessionSummary, StoredEvent } from "@tandem/store";
 
 export type ProjectDetails = Project & { settings: ProjectSettings; instructions: string[]; memories: number; git: boolean };
@@ -66,6 +66,8 @@ export function createClient({ port, token }: Connection, fetcher: typeof fetch 
     updateProject: (projectId: string, change: Partial<ProjectSettings> & { folders?: Project["folders"] }) =>
       json<ProjectDetails>(`/projects/${projectId}`, change),
     runtimes: () => json<RuntimeChoice[]>("/runtimes"),
+    agents: () => json<AgentSettings>("/agents"),
+    saveAgents: (change: Partial<AgentSettings>) => json<AgentSettings>("/agents", change),
     mcp: (projectId: string | null) => json<McpList>(projectId === null ? "/mcp" : `/projects/${projectId}/mcp`),
     changeMcp: (action: "toggle" | "settings" | "add" | "remove" | "check", body: Record<string, unknown>) => json<McpList>(`/mcp/${action}`, body),
     testMcp: (server: Record<string, unknown>) => json<McpTest>("/mcp/test", server),

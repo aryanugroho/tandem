@@ -69,7 +69,7 @@ export async function start(options: StartOptions) {
   const env = options.userHome ? { PATH: process.env["PATH"], HOME: options.userHome } : process.env;
   const host = { home: path.join(agentHomes, "mcp"), denied, secret: options.secret ?? keychain, env };
   const mcp = createMcpService({ file: path.join(dataDirectory, "mcp.json"), host, store, storageRoot: storage });
-  const handle = createApp({ store, storageRoot: storage, denied, agentHomes, provider, model, mcp, ...open, ...agents });
+  const handle = createApp({ store, storageRoot: storage, denied, agentHomes, provider, model, mcp, agentsFile: path.join(dataDirectory, "agents.json"), ...open, ...agents });
   const server = createApiServer({ token, allowedOrigins: ["tauri://localhost", ...(options.origins ?? [])], handle });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");

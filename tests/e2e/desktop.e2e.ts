@@ -320,6 +320,12 @@ describe("the desktop UI, end to end", () => {
     await page.getByRole("region", { name: "linear echo" }).getByRole("button").click();
     await page.getByText("echo: LIN-241").waitFor();
     await shot("mcp-calls");
+
+    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("button", { name: "Agents" }).click();
+    await page.getByRole("switch", { name: "Show a plan before starting threads" }).waitFor();
+    await page.getByRole("combobox", { name: "Threads at once" }).selectOption("2");
+    await shot("agents");
     expect(problems).toEqual([]);
   }, 90_000);
 });

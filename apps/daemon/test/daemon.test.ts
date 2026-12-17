@@ -426,6 +426,18 @@ describe("project memory", () => {
   });
 });
 
+describe("coordinator settings", () => {
+  it("saves what it knows and refuses the rest", async () => {
+    expect((await call("/agents")).body).toEqual({ showPlan: true, threads: 3 });
+    expect((await call("/agents", { body: { showPlan: false, extra: 1 } })).body).toEqual({ showPlan: false, threads: 3 });
+    for (const body of [{ threads: 0 }, { threads: 6 }, { threads: 1.5 }, { threads: "2" }, { showPlan: "yes" }]) {
+      expect((await call("/agents", { body })).status).toBe(400);
+    }
+    expect((await call("/agents", { body: { showPlan: true, threads: 5 } })).body).toEqual({ showPlan: true, threads: 5 });
+    expect((await call("/agents")).body).toEqual({ showPlan: true, threads: 5 });
+  });
+});
+
 describe("project settings", () => {
   it("shows a project and changes its folders, language, worktrees and pinned files", async () => {
     const own = path.join(root, "settings-app");

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
-import type { AgentEvent, Answer, ModelProvider, PlanTask, ThreadWorktree, Tool } from "@tandem/core";
+import { type AgentEvent, type AgentSettings, type Answer, defaultAgentSettings, type ModelProvider, type PlanTask, type ThreadWorktree, type Tool } from "@tandem/core";
 import { addMemory, listMemory, maxMemoryText, memoryFolder, memoryKinds, type Project, type Store } from "@tandem/store";
 import {
   addWorktree,
@@ -25,7 +25,6 @@ import type { McpRequest, McpSession } from "./mcp.ts";
 import { runAgent } from "./loop.ts";
 
 export const maxTasksPerPlan = 5;
-export const maxConcurrentThreads = 3;
 
 export type TurnOptions = {
   store: Store;
@@ -42,6 +41,7 @@ export type TurnOptions = {
   mcp?: { session: McpSession; coordinator: boolean; askAll: boolean };
   /** The outside agent that runs this turn's threads, instead of the native loop. */
   runtime?: PreparedRuntime;
+  agents?: AgentSettings;
   /** Waits for the user's answer to a plan or an action. `deny` is also the answer after a cancel. */
   approve(id: string): Promise<Answer>;
   emit(threadId: string | null, event: AgentEvent): void;
@@ -362,7 +362,8 @@ function threadTool(
       const tasks = planTasks(input);
       const planId = randomUUID();
       options.emit(null, { type: "plan", planId, tasks });
-      const approved = (await options.approve(planId)) !== "deny";
+      const { showPlan, threads } = options.agents ?? defaultAgentSettings;
+      const approved = !showPlan || (await options.approve(planId)) !== "deny";
       options.emit(null, { type: "plan-answer", planId, approved });
       if (!approved) return "The user rejected the plan. Nothing was started.";
       signal.throwIfAborted();
@@ -375,7 +376,7 @@ function threadTool(
         }
       };
       // shortcut: threads that edit run one at a time so they cannot clash; worktrees will let them run together.
-      const workers = tasks.some((task) => task.edits) ? 1 : maxConcurrentThreads;
+      const workers = tasks.some((task) => task.edits) ? 1 : threads;
       await Promise.all(Array.from({ length: workers }, worker));
       return reports.join("\n\n");
     },

@@ -1,6 +1,7 @@
 import type { Project } from "@tandem/store";
-import { ChevronLeft, Folder, Lock, Plug } from "@wonderblok/icons/react";
+import { Bot, ChevronLeft, Folder, Lock, Plug } from "@wonderblok/icons/react";
 import { type ReactNode, useState } from "react";
+import { Agents } from "./Agents.tsx";
 import type { Client } from "./api.ts";
 import { McpServers } from "./Mcp.tsx";
 import { MemoryTab } from "./Memory.tsx";
@@ -8,7 +9,7 @@ import { ProjectTab } from "./ProjectTab.tsx";
 import { Rules } from "./Rules.tsx";
 
 /** Which settings page is open: one of the app's (saved rules unless `app` says otherwise), or one project. */
-export type SettingsPage = { projectId: string | null; app?: "mcp" };
+export type SettingsPage = { projectId: string | null; app?: "mcp" | "agents" };
 
 function Item({ current, onClick, children }: { current: boolean; onClick(): void; children: ReactNode }) {
   return (
@@ -34,6 +35,10 @@ export function SettingsNav({ projects, page, backTo, onPage, onBack }: NavProps
         {backTo ? `Back to ${backTo}` : "Back"}
       </Item>
       <p className="mt-space-4 px-space-2 text-ui-label text-ink-2">App</p>
+      <Item current={page.app === "agents"} onClick={() => onPage({ projectId: null, app: "agents" })}>
+        <Bot size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
+        Agents
+      </Item>
       <Item current={page.projectId === null && !page.app} onClick={() => onPage({ projectId: null })}>
         <Lock size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
         Permissions and quota
@@ -84,18 +89,22 @@ export function SettingsScreen({ client, projects, page, pickFolder, onChanged, 
       onError={onError}
     />
   );
-  if (!project && page.app === "mcp") {
-    return (
-      <div className="flex-1 overflow-y-auto px-space-6 pb-space-7">
-        <div className="mx-auto flex max-w-[680px] flex-col gap-space-4">
-          <div className="flex flex-col gap-space-1">
-            <h2 className="text-ui-heading">MCP servers</h2>
-            <p className="text-ink-2">Use the MCP servers you already set up in Claude Code, Cursor, Codex and Antigravity.</p>
-          </div>
-          {servers(null)}
+  const appPage = (title: string, about: string, body: ReactNode) => (
+    <div className="flex-1 overflow-y-auto px-space-6 pb-space-7">
+      <div className="mx-auto flex max-w-[680px] flex-col gap-space-4">
+        <div className="flex flex-col gap-space-1">
+          <h2 className="text-ui-heading">{title}</h2>
+          <p className="text-ink-2">{about}</p>
         </div>
+        {body}
       </div>
-    );
+    </div>
+  );
+  if (!project && page.app === "mcp") {
+    return appPage("MCP servers", "Use the MCP servers you already set up in Claude Code, Cursor, Codex and Antigravity.", servers(null));
+  }
+  if (!project && page.app === "agents") {
+    return appPage("Agents", "How the coordinator plans and hands work to threads.", <Agents client={client} onError={onError} />);
   }
   if (!project) return <Rules client={client} projects={projects} onError={onError} />;
   return (

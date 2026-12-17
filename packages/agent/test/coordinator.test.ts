@@ -91,6 +91,28 @@ describe("runTurn", () => {
     expect(toolOutputs(store, session.id)[0]).toContain("## t4 (completed)");
   });
 
+  it("starts threads without asking when the plan is turned off, as many at once as set", async () => {
+    let active = 0;
+    let peak = 0;
+    let turn = 0;
+    const provider: ModelProvider = {
+      async *stream(request) {
+        if (request.system.startsWith("You are the coordinator")) {
+          yield* turn++ === 0 ? plan(3) : say("summary");
+          return;
+        }
+        peak = Math.max(peak, ++active);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        active--;
+        yield* say("found");
+      },
+    };
+    const { events, options } = setup(provider);
+    await runTurn({ ...options, agents: { showPlan: false, threads: 1 }, approve: async () => "deny" });
+    expect(peak).toBe(1);
+    expect(events.find((entry) => entry.event.type === "plan-answer")!.event).toMatchObject({ approved: true });
+  });
+
   it("starts nothing when the plan is rejected or malformed", async () => {
     const fake = fakeProvider([plan(1), plan(6), callTool("start_threads", null), callTool("start_threads", { tasks: [null] }), say("ok")]);
     const { store, session, events, options } = setup(fake.provider);
