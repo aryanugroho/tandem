@@ -21,6 +21,7 @@ import {
 } from "@tandem/tools";
 import { loadAgentSettings, saveAgentSettings } from "./agents.ts";
 import type { McpService } from "./mcp.ts";
+import { createActivity, firstName } from "./home.ts";
 import { isEditor, openWith, reveal } from "./open.ts";
 import { search } from "./search.ts";
 import type { PermissionService } from "./permissions.ts";
@@ -113,6 +114,8 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
   const running = new Map<string, AbortController>();
   // Keyed by plan or approval id. A client that reconnects finds what is still waiting on its session.
   const approvals = new Map<string, { sessionId: string; answer: (answer: Answer) => void }>();
+  const activity = createActivity();
+  const owner = firstName();
 
   const session = (id: string) => {
     const found = store.session(id);
@@ -139,8 +142,11 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
   async function turn(sessionId: string, message: string, runtime: PreparedRuntime | undefined, chosenModel: string | undefined, write: (line: string) => void, resume = false, from?: string): Promise<void> {
     const controller = new AbortController();
     running.set(sessionId, controller);
-    const emit = (threadId: string | null, event: AgentEvent) =>
+    activity.begin(sessionId);
+    const emit = (threadId: string | null, event: AgentEvent) => {
+      activity.note(sessionId, threadId, event);
       write(`${JSON.stringify(store.addEvent(sessionId, threadId, event))}\n`);
+    };
     const approve = (id: string, signal?: AbortSignal) =>
       new Promise<Answer>((resolve) => {
         const answer = (given: Answer) => {
@@ -180,6 +186,7 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
     } finally {
       await servers?.session.close();
       running.delete(sessionId);
+      activity.end(sessionId);
     }
   }
 
@@ -426,6 +433,8 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
         response.on("close", () => gone.abort());
         return sendJson(response, 200, await mcp.change(id!, body, gone.signal));
       }
+      case "GET home":
+        return sendJson(response, 200, { ...activity.home(store), name: owner });
       // Reads only: what the user typed is matched as plain text.
       case "POST search": {
         const body = await readBody(request);

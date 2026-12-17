@@ -13,7 +13,7 @@ connection((command) => invoke(command))
   .then((daemon) =>
     root.render(
       <StrictMode>
-        <App client={createClient(daemon)} pickFolder={() => open({ directory: true, title: "Add a project folder" })} />
+        <App start="home" client={createClient(daemon)} pickFolder={() => open({ directory: true, title: "Add a project folder" })} />
       </StrictMode>,
     ),
   )

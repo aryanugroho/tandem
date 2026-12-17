@@ -160,6 +160,9 @@ const shot = async (name: string) => {
 describe("the desktop UI, end to end", () => {
   it("runs a conversation with approved threads and keeps it after a reload", async () => {
     await page.goto(address);
+    await page.getByText("All caught up").waitFor();
+    await shot("home-empty");
+    await page.getByRole("main").getByRole("button", { name: /^New chat/ }).click();
     await page.getByRole("combobox").selectOption({ label: "restore-app" });
     await shot("new-chat");
     await page.getByRole("textbox", { name: "Message" }).fill("Is restore safe with uncommitted changes?");
@@ -184,6 +187,12 @@ describe("the desktop UI, end to end", () => {
     const card = page.getByRole("region", { name: "Coordinator needs you" });
     await card.waitFor();
     await shot("approval");
+    await page.getByRole("button", { name: "Home, 1 waiting" }).click();
+    const needs = page.getByRole("region", { name: "Needs you" });
+    await needs.getByText(/wants to/).waitFor();
+    await shot("home-needs-you");
+    await needs.getByRole("button", { name: "Review" }).click();
+    await card.waitFor();
     await card.getByRole("button", { name: "Deny" }).click();
     await page.getByText("Left it as it was.").waitFor();
     expect(existsSync(path.join(project, "AGENTS.md"))).toBe(false);
