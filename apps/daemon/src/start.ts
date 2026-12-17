@@ -38,6 +38,7 @@ export type StartOptions = ReturnType<typeof defaultPaths> & {
   /** Web origins allowed besides the desktop app. The token is still required. */
   origins?: string[];
   open?: AppOptions["open"];
+  show?: AppOptions["show"];
   runtimes?: AppOptions["runtimes"];
   /** Beside the data folder, not inside it: agents may not touch that one. */
   agentHomes?: string;
@@ -81,7 +82,7 @@ export async function start(options: StartOptions) {
     hasKey: () => providers.list().some((each) => each.key !== null),
   });
   const token = randomBytes(32).toString("hex");
-  const open = options.open ? { open: options.open } : {};
+  const open = { ...(options.open ? { open: options.open } : {}), ...(options.show ? { show: options.show } : {}) };
   const agents = options.runtimes ? { runtimes: options.runtimes } : {};
   const agentHomes = options.agentHomes ?? `${dataDirectory} Agents`;
   const denied = [dataDirectory, agentHomes];

@@ -158,3 +158,28 @@ describe("plan windows", () => {
     expect(store.quota()).toMatchObject([{ used: null, resetsAt: 200, passed: false }]);
   });
 });
+
+describe("find", () => {
+  it("looks through what was said and what threads did, ignoring case", () => {
+    const store = openStore(":memory:");
+    const project = store.createProject("app", [folder]);
+    const inside = store.createSession(project.id);
+    const plain = store.createSession(null);
+    store.addMessage(inside.id, { role: "user", text: "Make restore safe\nplease" });
+    store.addMessage(plain.id, { role: "user", text: "Hello" });
+    store.addMessage(plain.id, { role: "assistant", text: "Restoring needs care", toolCalls: [] });
+    store.addMessage(plain.id, { role: "tool", callId: "1", name: "read_file", output: "quokka", isError: false });
+    const thread = store.createThread({ sessionId: inside.id, originMessage: 1, title: "Trace git", brief: "read RESTORE.ts" });
+    store.addEvent(inside.id, thread.id, { type: "failed", reason: "x" });
+
+    const all = store.find("restore", undefined, 10);
+    expect(all.chats.map((chat) => chat.title)).toEqual(["Make restore safe"]);
+    expect(store.find("restor", undefined, 10).chats.map((chat) => chat.title)).toEqual(["Make restore safe", "Hello"]);
+    expect(all.threads).toEqual([expect.objectContaining({ id: thread.id, projectId: project.id, status: "running", at: expect.any(Number) })]);
+    expect(store.find("", project.id, 10).chats).toHaveLength(1);
+    expect(store.find("", undefined, 1).chats).toHaveLength(1);
+    // What tools printed is not something the user or a model said.
+    expect(store.find("quokka", undefined, 10)).toEqual({ chats: [], threads: [] });
+    store.close();
+  });
+});

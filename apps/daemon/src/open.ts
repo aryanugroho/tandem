@@ -17,6 +17,11 @@ export async function openPage(url: string, opener = "/usr/bin/open"): Promise<v
   await promisify(execFile)(opener, [url], { timeout: 30_000 });
 }
 
+/** Shows a file in Finder. It is only pointed at: opening it could run it. */
+export async function reveal(file: string, opener = "/usr/bin/open"): Promise<void> {
+  await promisify(execFile)(opener, ["-R", file], { timeout: 30_000 });
+}
+
 /** Opens a folder in one of the apps above. Only the user asks for this; it is not an agent's tool. */
 export async function openWith(app: Editor, directory: string, opener = "/usr/bin/open"): Promise<void> {
   await promisify(execFile)(opener, [...applications[app], directory], { timeout: 30_000 });

@@ -160,3 +160,11 @@ export type QuotaWindow = { kind: string; used: number | null; resetsAt: number 
 /** The last reading of a window. `passed`: the user chose to go on until it resets. */
 export type QuotaReading = QuotaWindow & { agent: string; at: number; passed: boolean };
 export type Quota = QuotaGuard & { windows: QuotaReading[] };
+
+/** What the search box finds. `line` 0 is a file found by its name. */
+export type SearchResults = {
+  chats: { sessionId: string; projectId: string | null; title: string; at: number }[];
+  threads: { id: string; sessionId: string; projectId: string | null; title: string; status: string; at: number }[];
+  files: { projectId: string; root: string; path: string; line: number; text: string }[];
+  memory: { projectId: string; text: string; at: number }[];
+};

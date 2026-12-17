@@ -1,6 +1,6 @@
 import type { Project } from "@tandem/store";
 import { Bot, ChevronLeft, Folder, KeyRound, Lock, Plug } from "@wonderblok/icons/react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Agents } from "./Agents.tsx";
 import type { Client } from "./api.ts";
 import { McpServers } from "./Mcp.tsx";
@@ -11,7 +11,7 @@ import { ProjectTab } from "./ProjectTab.tsx";
 import { Rules } from "./Rules.tsx";
 
 /** Which settings page is open: one of the app's (saved rules unless `app` says otherwise), or one project. */
-export type SettingsPage = { projectId: string | null; app?: "mcp" | "agents" | "providers" | "rules" };
+export type SettingsPage = { projectId: string | null; app?: "mcp" | "agents" | "providers" | "rules"; tab?: "memory" };
 
 function Item({ current, onClick, children }: { current: boolean; onClick(): void; children: ReactNode }) {
   return (
@@ -83,7 +83,9 @@ const tabs = {
 type Tab = keyof typeof tabs;
 
 export function SettingsScreen({ client, projects, page, pickFolder, onChanged, onError, onPage }: Props) {
-  const [tab, setTab] = useState<Tab>("general");
+  const [tab, setTab] = useState<Tab>(page.tab ?? "general");
+  // Each time a page is asked for with a tab, show that tab.
+  useEffect(() => void (page.tab && setTab(page.tab)), [page]);
   const project = projects.find((candidate) => candidate.id === page.projectId);
   const servers = (projectId: string | null) => (
     <McpServers

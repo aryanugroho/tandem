@@ -1,5 +1,5 @@
 import type { Project, SessionSummary } from "@tandem/store";
-import { Folder, MessageCircle, Plus, Settings, SquarePen } from "@wonderblok/icons/react";
+import { Folder, MessageCircle, Plus, Search, Settings, SquarePen } from "@wonderblok/icons/react";
 import type { ReactNode } from "react";
 
 type Props = {
@@ -8,6 +8,7 @@ type Props = {
   projectId: string | null;
   sessionId: string | null;
   onAddProject(): void;
+  onSearch(): void;
   onNewChat(projectId: string | null): void;
   onOpen(session: SessionSummary): void;
   onSettings(): void;
@@ -15,10 +16,13 @@ type Props = {
   monitor: ReactNode;
 };
 
-function Row({ current, onClick, children }: { current: boolean; onClick(): void; children: ReactNode }) {
+const shortcut = "ml-auto font-sans text-ui-meta font-normal text-ink-2";
+
+function Row({ current, label, onClick, children }: { current: boolean; label?: string; onClick(): void; children: ReactNode }) {
   return (
     <button
       type="button"
+      aria-label={label}
       aria-current={current ? "page" : undefined}
       onClick={onClick}
       className={`flex h-[28px] w-full shrink-0 items-center gap-space-2 rounded-radius-md px-space-2 text-left ${current ? "bg-accent-bg font-semibold" : "hover:bg-surface"}`}
@@ -28,7 +32,7 @@ function Row({ current, onClick, children }: { current: boolean; onClick(): void
   );
 }
 
-export function Sidebar({ projects, sessions, projectId, sessionId, onAddProject, onNewChat, onOpen, onSettings, monitor }: Props) {
+export function Sidebar({ projects, sessions, projectId, sessionId, onAddProject, onSearch, onNewChat, onOpen, onSettings, monitor }: Props) {
   const chats = (id: string | null) => sessions.filter((session) => session.projectId === id);
   const chatRow = (session: SessionSummary) => (
     <Row key={session.id} current={session.id === sessionId} onClick={() => onOpen(session)}>
@@ -40,9 +44,15 @@ export function Sidebar({ projects, sessions, projectId, sessionId, onAddProject
     <nav aria-label="Conversations" className="flex w-[240px] shrink-0 flex-col gap-space-1 overflow-y-auto border-r border-line bg-bg px-space-2 pb-space-2">
       {/* Room for the window buttons of the desktop shell. */}
       <div data-tauri-drag-region className="h-[48px] shrink-0" />
-      <Row current={false} onClick={() => onNewChat(null)}>
+      <Row current={false} label="Search" onClick={onSearch}>
+        <Search size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
+        Search
+        <kbd className={shortcut} aria-hidden="true">⌘K</kbd>
+      </Row>
+      <Row current={false} label="New chat" onClick={() => onNewChat(null)}>
         <SquarePen size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
         New chat
+        <kbd className={shortcut} aria-hidden="true">⌘N</kbd>
       </Row>
       <div className="mt-space-4 flex items-center justify-between px-space-2">
         <p className="text-ui-label text-ink-2">Projects</p>
@@ -64,9 +74,10 @@ export function Sidebar({ projects, sessions, projectId, sessionId, onAddProject
       {chats(null).map(chatRow)}
       <div className="mt-auto flex items-center gap-space-1 pt-space-4">
         <div className="min-w-0 flex-1">
-          <Row current={false} onClick={onSettings}>
+          <Row current={false} label="Settings" onClick={onSettings}>
             <Settings size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
             Settings
+            <kbd className={shortcut} aria-hidden="true">⌘,</kbd>
           </Row>
         </div>
         {monitor}

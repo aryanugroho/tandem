@@ -1,5 +1,5 @@
 import { type AgentSettings, defaultGuard, defaultPermissions, heldBack, type PermissionSettings, type Quota, type QuotaReading, type ProviderCheck, type ProviderInfo, type Spend } from "@tandem/core";
-import type { AgentEvent, CheckpointFile } from "@tandem/core";
+import type { AgentEvent, CheckpointFile, SearchResults } from "@tandem/core";
 import type { Memory, Rule, StoredEvent } from "@tandem/store";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -9,7 +9,7 @@ import { App, pollMilliseconds } from "../src/App.tsx";
 import type { ProjectDetails } from "../src/api.ts";
 import { connection } from "../src/connect.ts";
 import { BrandMark } from "../src/parts.tsx";
-import { compactCount, duration, tilde } from "../src/view.ts";
+import { ago, compactCount, duration, tilde } from "../src/view.ts";
 
 afterEach(() => {
   cleanup();
@@ -79,6 +79,8 @@ function fakeClient(overrides: Partial<Client> = {}) {
     removeMemory: vi.fn(async (): Promise<unknown> => ({})),
     mcp: vi.fn(async (): Promise<McpList> => ({ servers: [], errors: [], coordinator: true, askAll: false, askReads: false })),
     changeMcp: vi.fn(async (): Promise<McpList> => ({ servers: [], errors: [], coordinator: true, askAll: false, askReads: false })),
+    search: vi.fn(async (_query: string, _projectId: string | null, _signal?: AbortSignal): Promise<SearchResults> => ({ chats: [], threads: [], files: [], memory: [] })),
+    revealFile: vi.fn(async (_projectId: string, _path: string) => ({})),
     testMcp: vi.fn(async (): Promise<McpTest> => ({ status: "connected", tools: [], error: "" })),
     providers: vi.fn(async (): Promise<ProviderInfo[]> => []),
     checkProvider: vi.fn(async (_id: string): Promise<ProviderCheck> => ({ status: "ok", models: [] })),
@@ -1736,5 +1738,198 @@ describe("providers and models", () => {
     fake.client.model.mockResolvedValue({ model: "anthropic:claude-opus-5-5" });
     await me.click(screen.getByRole("button", { name: /^Back/ }));
     expect(await screen.findByRole("button", { name: /claude-opus-5-5/ })).toBeTruthy();
+  });
+});
+
+describe("search", () => {
+  const now = Date.now();
+  const everything: SearchResults = {
+    chats: [
+      { sessionId: "s1", projectId: "p1", title: "Restore button copy", at: now },
+      { sessionId: "s2", projectId: null, title: "A plain chat", at: now - 3 * 86_400_000 },
+    ],
+    threads: [{ id: "t1", sessionId: "s1", projectId: "p1", title: "Trace git restore", status: "running", at: now - 120_000 }],
+    files: [
+      { projectId: "p1", root: "/work/tandem", path: "src/restore.ts", line: 44, text: "restore()" },
+      { projectId: "p1", root: "/work/tandem", path: "restore.md", line: 0, text: "" },
+    ],
+    memory: [{ projectId: "p1", text: "Restore stops on conflicts", at: now }],
+  };
+  const open = async (found: () => SearchResults = () => everything) => {
+    const me = userEvent.setup();
+    const fake = fakeClient();
+    fake.client.search.mockImplementation(async () => found());
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await screen.findByRole("option", { name: "tandem" });
+    await me.keyboard("{Meta>}k{/Meta}");
+    const dialog = () => within(screen.getByRole("dialog", { name: "Search" }));
+    const active = () => dialog().getByRole("option", { selected: true }).textContent;
+    return { me, fake, dialog, active };
+  };
+
+  it("lists where to jump with nothing typed", async () => {
+    const { me, dialog } = await open();
+    await dialog().findByRole("group", { name: "Recent chats" });
+    expect(dialog().getByText("A plain chat")).toBeTruthy();
+    await me.click(dialog().getByRole("button", { name: "tandem" }));
+    expect(screen.queryByRole("dialog", { name: "Search" })).toBeNull();
+
+    // With a project picked, its threads and chats come first.
+    await me.keyboard("{Meta>}k{/Meta}");
+    await dialog().findByRole("group", { name: "Threads in tandem" });
+    expect(dialog().getByRole("group", { name: "Chats in tandem" }).textContent).toContain("Restore button copy");
+    expect(dialog().getByRole("group", { name: "Recent in other projects" }).textContent).toContain("A plain chat");
+    await me.keyboard("{Tab}{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Search" })).toBeNull();
+    await me.keyboard("{Meta>}k{/Meta}");
+    await me.keyboard("{Meta>}k{/Meta}");
+    expect(screen.queryByRole("dialog", { name: "Search" })).toBeNull();
+  });
+
+  it("finds, filters and moves with the keyboard", async () => {
+    const { me, fake, dialog, active } = await open();
+    await me.type(dialog().getByRole("combobox", { name: "Search" }), "restore");
+    await dialog().findByRole("group", { name: "Files" });
+    expect(fake.client.search).toHaveBeenLastCalledWith("restore", null, expect.any(AbortSignal));
+    expect(active()).toContain("Trace git restore");
+    await me.keyboard("{ArrowDown}{ArrowDown}");
+    expect(active()).toContain("A plain chat");
+    await me.keyboard("{ArrowUp}{ArrowUp}{ArrowUp}");
+    expect(active()).toContain("Start threads on");
+
+    // Tab goes round the filters, past "This project" while there is none.
+    await me.keyboard("{Tab}");
+    expect(dialog().getByRole("button", { name: "Chats" }).getAttribute("aria-pressed")).toBe("true");
+    expect(dialog().queryByRole("group", { name: "Files" })).toBeNull();
+    await me.keyboard("{Shift>}{Tab}{/Shift}{Shift>}{Tab}{/Shift}");
+    expect(dialog().getByRole("button", { name: "Memory" }).getAttribute("aria-pressed")).toBe("true");
+    await me.click(dialog().getByRole("button", { name: "Files" }));
+    await me.click(dialog().getByRole("option", { name: /src\/restore\.ts.*line 44/ }));
+    expect(fake.client.revealFile).toHaveBeenCalledWith("p1", "/work/tandem/src/restore.ts");
+  });
+
+  it("opens a chat, a thread and a memory, and searches one project", async () => {
+    const { me, fake, dialog } = await open();
+    const type = async () => {
+      await me.type(dialog().getByRole("combobox", { name: "Search" }), "restore");
+      await dialog().findByRole("group", { name: "Files" });
+    };
+    const again = async () => {
+      await me.keyboard("{Meta>}k{/Meta}");
+      await type();
+    };
+    await type();
+    await me.hover(dialog().getByRole("option", { name: /Restore button copy/ }));
+    await me.keyboard("{Enter}");
+    await waitFor(() => expect(fake.client.events).toHaveBeenCalledWith("s1"));
+
+    await again();
+    await me.click(dialog().getByRole("button", { name: "This project" }));
+    await waitFor(() => expect(fake.client.search).toHaveBeenLastCalledWith("restore", "p1", expect.any(AbortSignal)));
+    await me.click(dialog().getByRole("option", { name: /Trace git restore/ }));
+    expect(screen.queryByRole("dialog", { name: "Search" })).toBeNull();
+
+    await again();
+    await me.click(dialog().getByRole("option", { name: /Restore stops on conflicts/ }));
+    await screen.findByRole("button", { name: "Memory", pressed: true });
+  });
+
+  it("starts threads on the words, says when nothing matches and reports a failure", async () => {
+    const { me, fake, dialog } = await open(() => ({ chats: [], threads: [], files: [], memory: [] }));
+    const box = () => dialog().getByRole("combobox", { name: "Search" });
+    await me.type(box(), "zebra");
+    await dialog().findByText("Nothing matches “zebra”.");
+    await me.keyboard("{Meta>}{Enter}{/Meta}");
+    await waitFor(() => expect(fake.client.send).toHaveBeenCalledWith(expect.any(String), 'Start threads on "zebra"', expect.any(Function), undefined, undefined));
+
+    fake.client.search.mockRejectedValue(new Error("search is down"));
+    await me.keyboard("{Meta>}k{/Meta}");
+    await screen.findByText("search is down");
+  });
+
+  it("opens from the sidebar and the project's name, adds a project, and closes on the backdrop", async () => {
+    const me = userEvent.setup();
+    const fake = fakeClient();
+    let answer!: (found: SearchResults) => void;
+    fake.client.search.mockImplementation(() => new Promise<SearchResults>((resolve) => (answer = resolve)));
+    const picked = vi.fn(async () => null);
+    render(<App client={fake.client} pickFolder={picked} />);
+    await screen.findByRole("option", { name: "tandem" });
+    const dialog = () => screen.getByRole("dialog", { name: "Search" });
+    await me.click(screen.getByRole("button", { name: "Search" }));
+    await me.click(within(dialog()).getByText("Projects", { exact: false }));
+    await me.click(within(dialog()).getByRole("button", { name: "Add project folder" }));
+    expect(picked).toHaveBeenCalled();
+
+    // An answer that arrives after closing is dropped.
+    await me.click(screen.getByRole("button", { name: "Search" }));
+    await waitFor(() => expect(fake.client.search).toHaveBeenCalled());
+    fireEvent.mouseDown(dialog().parentElement!);
+    expect(screen.queryByRole("dialog", { name: "Search" })).toBeNull();
+    await act(async () => answer(everything));
+
+    fake.client.search.mockImplementation(async () => everything);
+    await me.click(screen.getByRole("button", { name: "Search" }));
+    await me.click(await within(dialog()).findByRole("option", { name: /Restore button copy/ }));
+    await me.click(within(screen.getByRole("heading", { level: 1 })).getByRole("button", { name: "tandem" }));
+    expect(dialog()).toBeTruthy();
+  });
+
+  it("does not act on ↵ before the results for what was typed are in", async () => {
+    const { me, fake, dialog } = await open();
+    const box = () => dialog().getByRole("combobox", { name: "Search" });
+    await me.type(box(), "restore");
+    await dialog().findByRole("group", { name: "Files" });
+    let answer!: (found: SearchResults) => void;
+    fake.client.search.mockImplementation(() => new Promise<SearchResults>((resolve) => (answer = resolve)));
+    // Old rows stay on screen, but ↵ neither opens one nor starts threads.
+    await me.type(box(), "x{Enter}");
+    screen.getByRole("dialog", { name: "Search" });
+    await me.clear(box());
+    await me.type(box(), "y{Enter}");
+    expect(fake.client.send).not.toHaveBeenCalled();
+    await waitFor(() => expect(fake.client.search).toHaveBeenLastCalledWith("y", null, expect.any(AbortSignal)));
+    await act(async () => answer({ chats: [], threads: [], files: [], memory: [] }));
+    await me.keyboard("{Enter}");
+    await waitFor(() => expect(fake.client.send).toHaveBeenCalled());
+  });
+
+  it("leaves an open dialog alone and shows the memory tab again", async () => {
+    const { me, dialog } = await open();
+    const memory = async () => {
+      await me.type(dialog().getByRole("combobox", { name: "Search" }), "restore");
+      await me.click(await dialog().findByRole("option", { name: /Restore stops on conflicts/ }));
+      await screen.findByRole("button", { name: "Memory", pressed: true });
+    };
+    await memory();
+    await me.click(screen.getByRole("button", { name: "General", pressed: false }));
+    await me.keyboard("{Meta>}k{/Meta}");
+    await memory();
+
+    const modal = document.body.appendChild(document.createElement("div"));
+    modal.setAttribute("aria-modal", "true");
+    await me.keyboard("{Meta>}n{/Meta}");
+    screen.getByRole("heading", { name: "Settings", level: 1 });
+    modal.remove();
+  });
+
+  it("answers ⌘N, ⌘, and ⌘1", async () => {
+    const { me } = await open();
+    await me.keyboard("{Meta>},{/Meta}");
+    expect(screen.queryByRole("dialog", { name: "Search" })).toBeNull();
+    screen.getByRole("heading", { name: "Settings", level: 1 });
+    await me.keyboard("{Meta>}n{/Meta}");
+    screen.getByRole("heading", { name: "New chat", level: 1 });
+    await me.keyboard("{Meta>}1{/Meta}");
+    screen.getByText(/In tandem I can use its instructions/);
+    await me.keyboard("{Meta>}9{/Meta}{Control>}k{/Control}");
+    expect(screen.queryByRole("dialog", { name: "Search" })).toBeNull();
+  });
+});
+
+describe("when something happened", () => {
+  it("counts minutes and hours today, then names the day", () => {
+    const now = new Date(2026, 11, 18, 15, 0).getTime();
+    expect([20_000, 5 * 60_000, 3 * 3_600_000, 20 * 3_600_000, 9 * 86_400_000].map((past) => ago(now - past, now))).toEqual(["now", "5m", "3h", "yesterday", "9 Dec"]);
   });
 });

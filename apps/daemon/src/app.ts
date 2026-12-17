@@ -21,7 +21,8 @@ import {
 } from "@tandem/tools";
 import { loadAgentSettings, saveAgentSettings } from "./agents.ts";
 import type { McpService } from "./mcp.ts";
-import { isEditor, openWith } from "./open.ts";
+import { isEditor, openWith, reveal } from "./open.ts";
+import { search } from "./search.ts";
 import type { PermissionService } from "./permissions.ts";
 import type { ProviderService } from "./providers.ts";
 import { agentFromForm, type CustomAgent, customId, customRuntime, loadCustomAgents, saveCustomAgents } from "./custom-agents.ts";
@@ -37,6 +38,8 @@ export type AppOptions = {
   model: () => string;
   /** Opens a worktree in the user's editor. Only tests replace it. */
   open?: typeof openWith;
+  /** Shows a file in Finder. Only tests replace it. */
+  show?: typeof reveal;
   /** The outside agents threads can run on. Only tests replace them. */
   runtimes?: Record<string, Runtime>;
   /** The agents the user added, and where their variables' values come from. */
@@ -106,7 +109,7 @@ function projectFolder(value: unknown, own: string[]): Folder {
   return { path: real, access: input["access"] === "ro" ? "ro" : "rw", trusted: input["trusted"] === true };
 }
 
-export function createApp({ store, storageRoot, denied, provider, model, open = openWith, runtimes: builtIn = installable, customFile, secret, agentHomes, mcp, agentsFile, providers, permissions, quota }: AppOptions): Handler {
+export function createApp({ store, storageRoot, denied, provider, model, open = openWith, show = reveal, runtimes: builtIn = installable, customFile, secret, agentHomes, mcp, agentsFile, providers, permissions, quota }: AppOptions): Handler {
   const running = new Map<string, AbortController>();
   // Keyed by plan or approval id. A client that reconnects finds what is still waiting on its session.
   const approvals = new Map<string, { sessionId: string; answer: (answer: Answer) => void }>();
@@ -422,6 +425,24 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
         const gone = new AbortController();
         response.on("close", () => gone.abort());
         return sendJson(response, 200, await mcp.change(id!, body, gone.signal));
+      }
+      // Reads only: what the user typed is matched as plain text.
+      case "POST search": {
+        const body = await readBody(request);
+        const query = String(body["query"] ?? "").trim().slice(0, 200);
+        const projectId = body["projectId"] == null ? undefined : String(body["projectId"]);
+        const gone = new AbortController();
+        response.on("close", () => gone.abort());
+        return sendJson(response, 200, await search({ store, storageRoot, denied, query, projectId, signal: gone.signal }));
+      }
+      case "POST projects/:id/reveal": {
+        projectNamed(id!);
+        const { path: file } = await readBody(request);
+        const real = canonicalPath(text(file, "path"));
+        const inside = store.project(id!)!.folders.some((folder) => isInside(folder.path, real));
+        if (!inside || isNeverRead(real) || !existsSync(real)) throw new HttpError(404, "no such file in this project");
+        await show(real);
+        return sendJson(response, 200, { ok: true });
       }
       case "GET projects/:id/memory":
         return sendJson(response, 200, listMemory(storageRoot, projectNamed(id!)));

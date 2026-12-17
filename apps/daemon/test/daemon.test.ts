@@ -39,12 +39,13 @@ const reply = (...turns: ModelEvent[][]) => {
 
 let daemon: Awaited<ReturnType<typeof start>>;
 const opened: string[][] = [];
+const shown: string[] = [];
 beforeAll(async () => {
   const open = async (app: string, directory: string) => {
     if (app === "vscode") throw new Error("not installed");
     opened.push([app, directory]);
   };
-  daemon = await start({ dataDirectory: path.join(root, "data"), storageRoot: path.join(root, "Tandem"), userHome: root, provider, open, keychain: keychain.run, fetch: listing, env: {} });
+  daemon = await start({ dataDirectory: path.join(root, "data"), storageRoot: path.join(root, "Tandem"), userHome: root, provider, open, show: async (file) => void shown.push(file), keychain: keychain.run, fetch: listing, env: {} });
 });
 afterAll(async () => {
   await daemon.stop();
@@ -405,6 +406,38 @@ describe("turns", () => {
     expect([response.status, await response.json()]).toEqual([500, { error: "internal error" }]);
     server.closeAllConnections();
     server.close();
+  });
+});
+
+describe("search", () => {
+  it("finds files, memory and chats of the projects, and shows only their files", async () => {
+    const folder = path.join(root, "searched");
+    mkdirSync(folder);
+    writeFileSync(path.join(folder, "notes.md"), "The zebra crosses here.");
+    writeFileSync(path.join(folder, ".env"), "zebra=1");
+    const made = (await call("/projects", { body: { name: "searched", folders: [{ path: folder, access: "rw" }] } })).body.id as string;
+    await call(`/projects/${made}/memory`, { body: { text: "A zebra is kept." } });
+
+    const found = (await call("/search", { body: { query: " zebra " } })).body;
+    expect(found.files).toEqual([{ projectId: made, root: folder, path: "notes.md", line: 1, text: "The zebra crosses here." }]);
+    expect(found.memory).toEqual([{ projectId: made, text: "A zebra is kept.", at: expect.any(Number) }]);
+    expect((await call("/search", { body: { query: "zebra", projectId: made } })).body.files).toHaveLength(1);
+    // One letter, or nothing, reads no files.
+    expect((await call("/search", { body: { query: "z" } })).body.files).toEqual([]);
+    expect((await call("/search", { body: {} })).body.files).toEqual([]);
+
+    const reveal = (file: unknown, project = made) => call(`/projects/${project}/reveal`, { body: { path: file } });
+    expect((await reveal(path.join(folder, "notes.md"))).status).toBe(200);
+    expect(shown).toEqual([path.join(folder, "notes.md")]);
+    for (const file of [path.join(folder, ".env"), path.join(folder, "gone"), daemon.info, path.join(folder, "..", "Tandem")]) {
+      expect((await reveal(file)).status, file).toBe(404);
+    }
+    expect((await reveal(path.join(folder, "notes.md"), "none")).status).toBe(404);
+    expect(shown).toHaveLength(1);
+
+    // A folder that is gone is passed over.
+    rmSync(folder, { recursive: true });
+    expect((await call("/search", { body: { query: "zebra", projectId: made } })).body.files).toEqual([]);
   });
 });
 

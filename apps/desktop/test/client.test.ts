@@ -58,6 +58,11 @@ describe("the desktop client against a real daemon", () => {
     expect((await client.changeMcp("settings", { coordinator: false })).coordinator).toBe(false);
     await expect(client.testMcp({})).rejects.toThrow("give the server a name");
   });
+  it("searches and reveals", async () => {
+    expect((await client.search("", null)).threads).toEqual([]);
+    await expect(client.search("x", null, AbortSignal.abort())).rejects.toThrow();
+    await expect(client.revealFile("nope", "/x")).rejects.toThrow("unknown project");
+  });
   it("reads and changes the coordinator settings", async () => {
     expect((await client.agents()).showPlan).toBe(true);
     expect((await client.saveAgents({ threads: 2 })).threads).toBe(2);
