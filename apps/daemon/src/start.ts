@@ -1,13 +1,54 @@
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
+import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import path from "node:path";
+import type { ModelProvider } from "@tandem/core";
+import { resolveModel } from "@tandem/providers";
+import { ensureStorage, openStore } from "@tandem/store";
+import { createApp } from "./app.ts";
 import { createApiServer } from "./server.ts";
 
+export const defaultModel = "anthropic:claude-sonnet-5-5";
+
+export function defaultPaths(env: NodeJS.ProcessEnv = process.env) {
+  return {
+    dataDirectory: env["TANDEM_DATA"] ?? path.join(homedir(), "Library", "Application Support", "Tandem"),
+    storageRoot: env["TANDEM_STORAGE"] ?? path.join(homedir(), "Tandem"),
+  };
+}
+
+export type StartOptions = ReturnType<typeof defaultPaths> & { provider?: () => ModelProvider };
+
 /** Starts on a free loopback port with a fresh token for this launch. */
-export async function start() {
+export async function start(options: StartOptions) {
+  const { dataDirectory, storageRoot } = options;
+  mkdirSync(dataDirectory, { recursive: true, mode: 0o700 });
+  chmodSync(dataDirectory, 0o700);
+  const store = openStore(path.join(dataDirectory, "tandem.db"));
+  const provider =
+    options.provider ??
+    (() => {
+      const baseURL = process.env["TANDEM_BASE_URL"];
+      return resolveModel(process.env["TANDEM_MODEL"] ?? defaultModel, baseURL ? { baseURL } : {});
+    });
   const token = randomBytes(32).toString("hex");
-  const server = createApiServer({ token, allowedOrigins: ["tauri://localhost"] });
+  const handle = createApp({ store, storageRoot: ensureStorage(storageRoot), provider });
+  const server = createApiServer({ token, allowedOrigins: ["tauri://localhost"], handle });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const { port } = server.address() as { port: number };
-  return { server, port, token };
+  // Clients of this user find the daemon here. The file is readable by the owner only.
+  // shortcut: a second daemon overwrites it; add a single-instance lock with the desktop app.
+  const info = path.join(dataDirectory, "daemon.json");
+  rmSync(info, { force: true });
+  writeFileSync(info, JSON.stringify({ port, token }), { mode: 0o600 });
+  const stop = async () => {
+    rmSync(info, { force: true });
+    server.closeAllConnections();
+    server.close();
+    await once(server, "close");
+    store.close();
+  };
+  return { port, token, info, stop };
 }

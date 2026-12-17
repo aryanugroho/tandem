@@ -2,5 +2,13 @@
   "name": "@tandem/daemon",
   "private": true,
   "type": "module",
-  "scripts": { "start": "node src/bin.ts" }
+  "exports": "./src/start.ts",
+  "scripts": { "start": "node src/bin.ts" },
+  "dependencies": {
+    "@tandem/agent": "workspace:*",
+    "@tandem/core": "workspace:*",
+    "@tandem/providers": "workspace:*",
+    "@tandem/store": "workspace:*",
+    "@tandem/tools": "workspace:*"
+  }
 }

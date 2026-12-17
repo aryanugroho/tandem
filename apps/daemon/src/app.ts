@@ -1,0 +1,156 @@
+import type { IncomingMessage } from "node:http";
+import { homedir } from "node:os";
+import path from "node:path";
+import { runTurn } from "@tandem/agent";
+import type { AgentEvent, ModelProvider } from "@tandem/core";
+import type { Store } from "@tandem/store";
+import { canonicalPath, type Folder, redact } from "@tandem/tools";
+import { type Handler, HttpError, sendJson } from "./server.ts";
+
+export type AppOptions = { store: Store; storageRoot: string; provider: () => ModelProvider };
+
+const maxBodyBytes = 1024 * 1024;
+
+async function readBody(request: IncomingMessage): Promise<Record<string, unknown>> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of request as AsyncIterable<Buffer>) {
+    size += chunk.length;
+    if (size > maxBodyBytes) throw new HttpError(413, "request body is too large");
+    chunks.push(chunk);
+  }
+  let body: unknown;
+  try {
+    body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
+  } catch {
+    throw new HttpError(400, "request body is not JSON");
+  }
+  if (typeof body !== "object" || body === null) throw new HttpError(400, "request body must be an object");
+  return body as Record<string, unknown>;
+}
+
+function text(value: unknown, name: string): string {
+  if (typeof value !== "string" || value.trim() === "") throw new HttpError(400, `"${name}" is required`);
+  return value;
+}
+
+// A project folder grants agents read access, so the whole disk or home directory is refused.
+function projectFolder(value: unknown): Folder {
+  const input = (value ?? {}) as Record<string, unknown>;
+  const given = text(input["path"], "path");
+  if (!path.isAbsolute(given)) throw new HttpError(400, "folder paths must be absolute");
+  let real: string;
+  try {
+    real = canonicalPath(given);
+  } catch {
+    throw new HttpError(400, "the folder cannot be resolved");
+  }
+  if (real === path.parse(real).root || real === canonicalPath(homedir())) {
+    throw new HttpError(400, "pick a project folder, not the whole disk or your home directory");
+  }
+  return { path: real, access: input["access"] === "ro" ? "ro" : "rw", trusted: input["trusted"] === true };
+}
+
+export function createApp({ store, storageRoot, provider }: AppOptions): Handler {
+  const running = new Map<string, AbortController>();
+  const approvals = new Map<string, (approved: boolean) => void>();
+
+  const session = (id: string) => {
+    const found = store.session(id);
+    if (!found) throw new HttpError(404, "unknown session");
+    return found;
+  };
+
+  /** Runs one turn to the end. It keeps going if the client leaves; only cancel stops it. */
+  async function turn(sessionId: string, message: string, write: (line: string) => void): Promise<void> {
+    const controller = new AbortController();
+    running.set(sessionId, controller);
+    const emit = (threadId: string | null, event: AgentEvent) =>
+      write(`${JSON.stringify(store.addEvent(sessionId, threadId, event))}\n`);
+    const approvePlan = (planId: string) =>
+      new Promise<boolean>((resolve) => {
+        const answer = (approved: boolean) => {
+          approvals.delete(planId);
+          resolve(approved);
+        };
+        approvals.set(planId, answer);
+        controller.signal.addEventListener("abort", () => answer(false), { once: true });
+      });
+    try {
+      await runTurn({
+        store,
+        storageRoot,
+        sessionId,
+        text: message,
+        provider: provider(),
+        signal: controller.signal,
+        approvePlan,
+        emit,
+      });
+    } catch (error) {
+      emit(null, { type: "failed", reason: redact(error instanceof Error ? error.message : String(error)) });
+    } finally {
+      running.delete(sessionId);
+    }
+  }
+
+  return async (request, response) => {
+    const url = new URL(request.url!, "http://localhost");
+    const [first, id, action] = url.pathname.split("/").filter(Boolean);
+    const route = `${request.method} ${[first, id && ":id", action].filter(Boolean).join("/")}`;
+
+    switch (route) {
+      case "GET health":
+        return sendJson(response, 200, { ok: true });
+      case "GET projects":
+        return sendJson(response, 200, store.projects());
+      case "POST projects": {
+        const body = await readBody(request);
+        const name = text(body["name"], "name");
+        const folders = Array.isArray(body["folders"]) ? body["folders"].map(projectFolder) : [];
+        try {
+          return sendJson(response, 201, store.createProject(name, folders));
+        } catch (error) {
+          throw new HttpError(400, (error as Error).message);
+        }
+      }
+      case "POST sessions": {
+        const { projectId = null } = await readBody(request);
+        if (projectId !== null && !store.project(String(projectId))) throw new HttpError(404, "unknown project");
+        return sendJson(response, 201, store.createSession(projectId === null ? null : String(projectId)));
+      }
+      case "GET sessions/:id":
+        return sendJson(response, 200, {
+          ...session(id!),
+          running: running.has(id!),
+          messages: store.messages(id!),
+          threads: store.threads(id!),
+        });
+      case "GET sessions/:id/events":
+        session(id!);
+        return sendJson(response, 200, store.events(id!, Number(url.searchParams.get("after")) || 0));
+      case "POST sessions/:id/messages": {
+        session(id!);
+        const message = text((await readBody(request))["text"], "text");
+        if (running.has(id!)) throw new HttpError(409, "this conversation is already working");
+        response.writeHead(200, { "content-type": "application/x-ndjson" });
+        await turn(id!, message, (line) => void (response.destroyed || response.write(line)));
+        response.end();
+        return;
+      }
+      case "POST sessions/:id/cancel":
+        session(id!);
+        running.get(id!)?.abort();
+        return sendJson(response, 200, { ok: true });
+      case "POST approvals/:id": {
+        const { approved } = await readBody(request);
+        const answer = approvals.get(id!);
+        if (!answer) throw new HttpError(404, "nothing is waiting for that approval");
+        answer(approved === true);
+        return sendJson(response, 200, { ok: true });
+      }
+      default:
+        throw new HttpError(404, "not found");
+    }
+  };
+}

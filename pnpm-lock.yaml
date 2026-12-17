@@ -198,7 +198,35 @@ importers:
         specifier: 5.1.2
         version: 5.1.2(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(vite@8.4.4(@types/node@26.6.12))
 
-  apps/daemon: {}
+  apps/cli:
+    dependencies:
+      '@tandem/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@tandem/daemon':
+        specifier: workspace:*
+        version: link:../daemon
+      '@tandem/providers':
+        specifier: workspace:*
+        version: link:../../packages/providers
+
+  apps/daemon:
+    dependencies:
+      '@tandem/agent':
+        specifier: workspace:*
+        version: link:../../packages/agent
+      '@tandem/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@tandem/providers':
+        specifier: workspace:*
+        version: link:../../packages/providers
+      '@tandem/store':
+        specifier: workspace:*
+        version: link:../../packages/store
+      '@tandem/tools':
+        specifier: workspace:*
+        version: link:../../packages/tools
 
   packages/agent:
     dependencies:
