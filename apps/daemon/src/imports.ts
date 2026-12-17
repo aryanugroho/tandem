@@ -2,13 +2,14 @@ import { createHash } from "node:crypto";
 import { mkdir, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { ImportFound, ImportMode, ImportResult } from "@tandem/core";
-import { type Item, read, type Roots, scan, type Tool, toolNames, tools } from "@tandem/importers";
+import { type Item, read, type Roots, scan, scrub, type Tool, toolNames, tools } from "@tandem/importers";
 import type { Project, Store } from "@tandem/store";
 import { canonicalPath, isInside } from "@tandem/tools";
 
 /** The project whose folder the work was done in; the closest one when folders are nested. */
 function projectOf(projects: Project[], cwd: string | null): Project | undefined {
-  if (!cwd) return undefined;
+  // A relative folder would be read against wherever Tandem happens to run.
+  if (!cwd || !path.isAbsolute(cwd)) return undefined;
   let real: string;
   try {
     real = canonicalPath(cwd);
@@ -75,7 +76,7 @@ export function createImports(store: Store, storageRoot: string, roots: Roots) {
         const result: ImportResult = { imported: 0, unchanged: 0, secrets: [], problems: [] };
         const projects = store.projects();
         const known = new Map(store.imports().map((entry) => [entry.source, entry]));
-        const hashes = new Map([...known.values()].map((entry) => [entry.hash, entry.source]));
+        const sources = new Map([...known.values()].map((entry) => [entry.hash, entry.source]));
         for (const { tool, items, problems } of await found()) {
           const mode = choices[tool];
           if (mode !== "copy" && mode !== "link") continue;
@@ -85,23 +86,26 @@ export function createImports(store: Store, storageRoot: string, roots: Roots) {
               const content = await read(item);
               const hash = sha(content.text);
               const before = known.get(item.path);
-              // The same content under another name is the same work.
-              if ((before?.hash === hash && before.mode === mode) || (hashes.get(hash) ?? item.path) !== item.path) {
+              // One conversation can sit in two of a tool's folders. Short ones that only read alike are each kept.
+              const twin = sources.get(hash);
+              if ((before?.hash === hash && before.mode === mode) || (twin && twin !== item.path && twin.endsWith(path.relative(item.root, item.path)))) {
                 result.unchanged++;
                 continue;
               }
               const project = projectOf(projects, item.cwd);
-              let copy: string | null = null;
+              // An earlier copy stays known, so that no file is left that nothing points to.
+              let copy = before?.copy ?? null;
               if (mode === "copy") {
-                copy = before?.copy ?? copyPath(item, project);
-                const about = [`From ${toolNames[tool]}`, new Date(item.at).toISOString().slice(0, 10), item.cwd].filter(Boolean).join(" · ");
+                copy ??= copyPath(item, project);
+                const cwd = item.cwd && scrub(item.cwd).replace(/[\r\n]+/g, " ");
+                const about = [`From ${toolNames[tool]}`, new Date(item.at).toISOString().slice(0, 10), cwd].filter(Boolean).join(" · ");
                 await mkdir(path.dirname(copy), { recursive: true });
                 // Written beside and renamed, so that a copy is whole or not there.
                 await writeFile(`${copy}.part`, `# ${item.title}\n\n${about}\n\n${content.text}`);
                 await rename(`${copy}.part`, copy);
               }
               store.saveImport({ source: item.path, tool, kind: item.kind, mode, copy, hash, title: item.title, at: item.at, messages: content.messages, projectId: project?.id ?? null });
-              hashes.set(hash, item.path);
+              sources.set(hash, item.path);
               result.imported++;
               if (content.secrets.length) result.secrets.push({ path: item.path, lines: content.secrets });
             } catch (error) {

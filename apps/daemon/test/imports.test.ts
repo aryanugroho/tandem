@@ -41,29 +41,44 @@ describe("imports", () => {
     const { code, storage, store, project, session, imports } = setup();
     session("one", code, `Use ${secret} here`);
     session("same", code, `Use ${secret} here`);
+    session("relative", "..", "A relative folder");
     session("loose", null, "No folder, no project");
     session("odd", "/dev/null/never", "A folder that cannot be looked at");
     session("blank", code, "<system-reminder>only</system-reminder>");
     const first = await imports.run({ "claude-code": "copy" });
-    expect(first).toMatchObject({ imported: 3, unchanged: 1, problems: [] });
-    expect(first.secrets).toEqual([{ path: expect.stringContaining(".jsonl"), lines: [1] }]);
+    expect(first).toMatchObject({ imported: 5, unchanged: 0, problems: [] });
+    expect(first.secrets.map((each) => each.lines)).toEqual([[1], [1]]);
 
     const projectFolder = path.join(storage, "projects", "app", "imports", "claude-code");
     const [file, ...others] = readdirSync(projectFolder);
-    expect(others).toEqual([]);
+    expect(others).toHaveLength(1);
     const copy = readFileSync(path.join(projectFolder, file!), "utf8");
     expect(copy).toMatch(/^# Use \[redacted\] here\n\nFrom Claude Code · \d{4}-\d\d-\d\d · .*app\n\n## You\n\nUse \[redacted\] here\n$/);
-    expect(readdirSync(path.join(storage, "artifacts", "imports", "claude-code"))[0]).toMatch(/^(no-folder-no-project|a-folder-that-cannot)/);
-    expect(store.imports().map((entry) => entry.projectId).sort()).toEqual([project.id, null, null].sort());
+    expect(readdirSync(path.join(storage, "artifacts", "imports", "claude-code"))[0]).toMatch(/^(no-folder-no-project|a-folder-that-cannot|a-relative-folder)/);
+    expect(store.imports().map((entry) => entry.projectId).sort()).toEqual([project.id, project.id, null, null, null].sort());
 
-    expect(await imports.run({ "claude-code": "copy" })).toMatchObject({ imported: 0, unchanged: 4 });
+    expect(await imports.run({ "claude-code": "copy" })).toMatchObject({ imported: 0, unchanged: 5 });
     // A conversation that went on replaces its own copy.
     const source = store.imports().find((entry) => entry.projectId === project.id)!.source;
     writeFileSync(source, `${readFileSync(source, "utf8")}\n${JSON.stringify({ type: "assistant", message: { content: "Done." } })}`);
     expect(await imports.run({ "claude-code": "copy" })).toMatchObject({ imported: 1 });
-    expect(readdirSync(projectFolder)).toHaveLength(1);
+    expect(readdirSync(projectFolder)).toHaveLength(2);
     expect(readFileSync(path.join(projectFolder, file!), "utf8")).toContain("Done.");
-    expect((await imports.found())[0]!.imported).toBe(3);
+    expect((await imports.found())[0]!.imported).toBe(5);
+  });
+
+  it("keeps one of a conversation found in two of a tool's folders", async () => {
+    const { root, store, imports } = setup();
+    for (const folder of ["antigravity", "antigravity-cli"]) {
+      const file = path.join(root, "home", ".gemini", folder, "brain", "c1", ".system_generated", "logs", "transcript.jsonl");
+      mkdirSync(path.dirname(file), { recursive: true });
+      writeFileSync(file, JSON.stringify({ type: "USER_INPUT", content: "Hi" }));
+    }
+    expect(await imports.run({ antigravity: "copy" })).toMatchObject({ imported: 1, unchanged: 1 });
+    const [entry] = store.imports();
+    // Linking later keeps the copy it already made known.
+    expect(await imports.run({ antigravity: "link" })).toMatchObject({ imported: 1 });
+    expect(store.imports()[0]).toMatchObject({ mode: "link", copy: entry!.copy });
   });
 
   it("lists without copying, and leaves out what was not chosen", async () => {

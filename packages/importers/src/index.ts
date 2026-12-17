@@ -1,11 +1,12 @@
 // Reads what other tools kept on this machine. These are their private formats, which can change
 // without notice: everything here only reads, and says so when it does not recognize something.
 import { createReadStream } from "node:fs";
-import { readdir, readFile, stat } from "node:fs/promises";
+import { readdir, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { DatabaseSync } from "node:sqlite";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { text as textFrom } from "node:stream/consumers";
 import { isNeverRead, redact } from "@tandem/tools";
 
 export const tools = ["claude-code", "antigravity", "codex"] as const;
@@ -24,6 +25,8 @@ export type ItemKind = "session" | "plan" | "artifact";
 export type Item = {
   tool: Tool;
   kind: ItemKind;
+  /** The tool's folder it was found in; it is read only if it is really below this. */
+  root: string;
   path: string;
   title: string;
   at: number;
@@ -120,9 +123,28 @@ const formats: Record<Tool, Format> = {
   },
 };
 
-const titleOf = (text: string) => redact(text).split("\n")[0]!.slice(0, 80);
+// A transcript quotes files and shells, so copies are held to a stricter rule than what agents read
+// while they work, where hiding a value could make them write the file back without it.
+const quoted = [
+  // The password in a connection string.
+  /(?<=\b[a-z][a-z0-9+.-]{1,20}:\/\/[^\s:/@]{0,100}:)[^\s/@]{3,200}(?=@)/g,
+  // A value given to a name that says it is secret, as in .env files and AWS credentials.
+  /(?<=\b[A-Za-z0-9_]{0,60}(?:SECRET|PASSWORD|PASSWD|TOKEN|API_KEY|APIKEY|ACCESS_KEY|secret_access_key)[A-Za-z0-9_]{0,20}[ \t]{0,4}=[ \t]{0,4}["']?)[A-Za-z0-9/+_.~=-]{8,}/g,
+];
+export const scrub = (text: string) => quoted.reduce((result, pattern) => result.replace(pattern, "[redacted]"), redact(text));
 
-/** Regular files below a folder. Links are not followed, so nothing outside it is reached. */
+const titleOf = (text: string) => scrub(text).split("\n")[0]!.slice(0, 80);
+
+/**
+ * Whether a file is where it says it is: no link on the way below the tool's folder, and not one that
+ * may not be read. The folder itself may be a link, such as one into a dotfiles repository.
+ */
+async function genuine(root: string, file: string): Promise<boolean> {
+  const real = await realpath(file);
+  return real === path.join(await realpath(root), path.relative(root, file)) && !isNeverRead(real);
+}
+
+/** Regular files below a folder. Links inside it are not listed. */
 async function filesIn(folder: string, depth: number): Promise<string[]> {
   const entries = await readdir(folder, { withFileTypes: true }).catch(() => []);
   const found: string[] = [];
@@ -157,7 +179,13 @@ function antigravitySummaries(root: string, problems: string[]): Map<string, { t
   try {
     for (const row of database.prepare("SELECT conversation_id, title, workspace_uris FROM conversation_summaries").all()) {
       const uri = /file:\/\/[^\s"',\]]+/.exec(string(row["workspace_uris"]))?.[0];
-      found.set(string(row["conversation_id"]), { title: string(row["title"]), cwd: uri ? decodeURIComponent(new URL(uri).pathname) : "" });
+      let cwd = "";
+      try {
+        if (uri) cwd = fileURLToPath(uri);
+      } catch {
+        // One address that cannot be read leaves only that conversation without a folder.
+      }
+      found.set(string(row["conversation_id"]), { title: string(row["title"]), cwd });
     }
   } catch {
     problems.push("Antigravity's list of conversations is in a form Tandem does not know, so projects are not matched.");
@@ -195,7 +223,8 @@ async function sourcesOf(tool: Tool, root: string, problems: string[]): Promise<
 }
 
 /** What a source is, from its head; nothing when there is nothing in it to bring over. */
-async function itemOf(tool: Tool, source: Source, problems: string[]): Promise<Item | null> {
+async function itemOf(tool: Tool, root: string, source: Source, problems: string[]): Promise<Item | null> {
+  if (!(await genuine(root, source.file))) return null;
   const info = await stat(source.file);
   if (info.size > maxSourceBytes) {
     problems.push(`${source.file} is too large to read.`);
@@ -224,6 +253,7 @@ async function itemOf(tool: Tool, source: Source, problems: string[]): Promise<I
   return {
     tool,
     kind: source.kind,
+    root,
     path: source.file,
     title: titleOf(title) || path.basename(source.file),
     at: Math.round(info.mtimeMs),
@@ -242,7 +272,7 @@ export async function scan(tool: Tool, roots: Roots): Promise<Scan | null> {
   for (const root of present) {
     for (const source of await sourcesOf(tool, root, problems)) {
       try {
-        const item = await itemOf(tool, source, problems);
+        const item = await itemOf(tool, root, source, problems);
         if (item) items.push(item);
       } catch (error) {
         problems.push(`${source.file} could not be read: ${(error as Error).message}`);
@@ -261,17 +291,20 @@ export type Read = {
 };
 
 export async function read(item: Item): Promise<Read> {
-  if (isNeverRead(item.path)) throw new Error(`${item.path} may not be read`);
+  // Checked again: what was listed may have been swapped for a link since.
+  if (isNeverRead(item.path) || !(await genuine(item.root, item.path))) throw new Error(`${item.path} may not be read`);
   const secrets: number[] = [];
   const clean = (text: string, line: number) => {
-    const result = redact(text);
+    const result = scrub(text);
     if (result !== text) secrets.push(line);
     return result;
   };
   if (!item.path.endsWith(".jsonl")) {
-    const lines = (await readFile(item.path, "utf8")).slice(0, maxTextChars).split("\n");
+    // Only the part that can be kept is loaded.
+    const head = await textFrom(createReadStream(item.path, { end: maxTextChars * 4 }));
+    const lines = head.slice(0, maxTextChars).split("\n");
     // Checked as one text, since a private key spans lines.
-    const text = redact(lines.join("\n"));
+    const text = scrub(lines.join("\n"));
     lines.forEach((line, index) => void clean(line, index + 1));
     return { text, messages: 0, secrets };
   }

@@ -126,7 +126,7 @@ export function Import({ client, onError }: { client: Client; onError(cause: unk
             <dd className="text-ui-meta text-ink-2">Nothing is copied. Tandem reads the files where they are.</dd>
           </div>
         </dl>
-        <p className="text-ui-meta text-ink-2">Never-read rules apply. Secrets found in transcripts are left out and listed.</p>
+        <p className="text-ui-meta text-ink-2">Never-read rules apply. Secrets Tandem recognizes are left out and listed; it cannot recognize every kind.</p>
       </section>
       {result && (
         <section aria-label="Import result" role="status" className="flex flex-col gap-space-1 rounded-radius-ml bg-bg p-space-3">

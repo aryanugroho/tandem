@@ -1,9 +1,9 @@
-import { chmodSync, mkdirSync, mkdtempSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, symlinkSync, truncateSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { defaultRoots, type Item, read, scan } from "../src/index.ts";
+import { defaultRoots, type Item, read, scan, scrub } from "../src/index.ts";
 
 const home = () => mkdtempSync(path.join(tmpdir(), "tandem-import-"));
 const put = (file: string, content: string) => {
@@ -15,6 +15,17 @@ const jsonl = (...records: unknown[]) => records.map((record) => (typeof record 
 const secret = `sk-${"a".repeat(24)}`;
 
 const claude = (role: "user" | "assistant", content: unknown, more: object = {}) => ({ type: role, cwd: "/code/app", message: { role, content }, ...more });
+
+describe("scrub", () => {
+  it("also removes what transcripts quote from files and shells", () => {
+    expect(scrub("postgres://app:p4ssw0rd@db:5432/x")).toBe("postgres://app:[redacted]@db:5432/x");
+    expect(scrub('AWS_SECRET_ACCESS_KEY="wJalrXUtnFEMI/K7MDENG"')).toBe('AWS_SECRET_ACCESS_KEY="[redacted]"');
+    expect(scrub("aws_secret_access_key = abcdefgh1234")).toBe("aws_secret_access_key = [redacted]");
+    expect(scrub("DB_PASSWORD=correcthorse")).toBe("DB_PASSWORD=[redacted]");
+    // Ordinary code that only mentions such a name is left alone.
+    for (const code of ["const token = next();", "if (TOKEN == expected)", "https://example.com:8080/a@b"]) expect(scrub(code)).toBe(code);
+  });
+});
 
 describe("claude code", () => {
   it("lists sessions and plans, and reads what was said without the rest", async () => {
@@ -53,6 +64,26 @@ describe("claude code", () => {
     expect(said).toMatchObject({ messages: 2, secrets: [5] });
     const plan = await read(found.items[1]!);
     expect(plan).toEqual({ text: "# Plan\n\nUse [redacted]\n", messages: 0, secrets: [3] });
+  });
+
+  it("does not read through a folder or file that became a link", async () => {
+    const root = home();
+    const secretFolder = home();
+    put(path.join(secretFolder, "private.md"), "private");
+    mkdirSync(path.join(root, ".claude"), { recursive: true });
+    symlinkSync(secretFolder, path.join(root, ".claude", "plans"));
+    expect((await scan("claude-code", defaultRoots(root)))!.items).toEqual([]);
+
+    // The tool's own folder may be a link.
+    const linked = home();
+    put(path.join(secretFolder, "plans", "p.md"), "a plan");
+    symlinkSync(secretFolder, path.join(linked, ".claude"));
+    const [item] = (await scan("claude-code", defaultRoots(linked)))!.items;
+    expect((await read(item!)).text).toBe("a plan");
+    // Swapped after it was listed.
+    unlinkSync(path.join(secretFolder, "plans", "p.md"));
+    symlinkSync(path.join(secretFolder, "private.md"), path.join(secretFolder, "plans", "p.md"));
+    await expect(read(item!)).rejects.toThrow("may not be read");
   });
 
   it("follows no link out of its folders and reads nothing that may not be read", async () => {
@@ -114,7 +145,8 @@ describe("antigravity", () => {
     const database = new DatabaseSync(path.join(root, ".gemini", "antigravity-cli", "conversation_summaries.db"));
     database.exec("CREATE TABLE conversation_summaries (conversation_id TEXT, title TEXT, workspace_uris TEXT)");
     database.prepare("INSERT INTO conversation_summaries VALUES (?, ?, ?)").run("c1", "Restore plan", '["file:///code/my%20app"]');
-    database.prepare("INSERT INTO conversation_summaries VALUES (?, ?, ?)").run("c2", "", null);
+    database.prepare("INSERT INTO conversation_summaries VALUES (?, ?, ?)").run("c2", "", '["file://elsewhere/%E0"]');
+    database.prepare("INSERT INTO conversation_summaries VALUES (?, ?, ?)").run("c3", "No workspace", null);
     database.close();
 
     const found = (await scan("antigravity", defaultRoots(root)))!;
