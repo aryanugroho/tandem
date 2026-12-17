@@ -1,5 +1,5 @@
 import type { Answer } from "@tandem/core";
-import { FileText, ListTodo, Lock, ScrollText, SquarePen } from "@wonderblok/icons/react";
+import { Copy, FileText, ListTodo, Lock, ScrollText, SquarePen } from "@wonderblok/icons/react";
 import { useState } from "react";
 import type { Client } from "./api.ts";
 import { Approval } from "./Approval.tsx";
@@ -108,6 +108,23 @@ function Compaction({ item }: { item: Extract<Item, { kind: "compaction" }> }) {
   );
 }
 
+/** Time and copy under a message, shown on hover and reachable by keyboard. */
+function MessageActions({ text, at }: { text: string; at: number }) {
+  return (
+    <span className="flex items-center gap-space-1 text-ui-meta text-ink-2 opacity-0 group-hover:opacity-100 focus-within:opacity-100">
+      {clock(at)}
+      <button
+        type="button"
+        aria-label="Copy message"
+        onClick={() => void navigator.clipboard.writeText(text)}
+        className="flex size-[24px] items-center justify-center"
+      >
+        <Copy size={14} />
+      </button>
+    </span>
+  );
+}
+
 export function Transcript(props: Props) {
   const { view, model, running } = props;
   let spoken = false;
@@ -117,8 +134,9 @@ export function Transcript(props: Props) {
         if (item.kind === "user") {
           spoken = false;
           return (
-            <div key={item.seq} className="flex justify-end">
+            <div key={item.seq} className="group flex flex-col items-end gap-space-1">
               <p className="max-w-[480px] rounded-radius-ml bg-bg px-space-3 py-space-2 whitespace-pre-wrap">{item.text}</p>
+              <MessageActions text={item.text} at={item.at} />
             </div>
           );
         }
@@ -167,7 +185,7 @@ export function Transcript(props: Props) {
         const header = !spoken;
         spoken = true;
         return (
-          <div key={item.seq} className="flex flex-col gap-space-2">
+          <div key={item.seq} className="group flex flex-col gap-space-2">
             {header && (
               <div className="flex items-center gap-space-2">
                 <TandemMark />
@@ -177,6 +195,7 @@ export function Transcript(props: Props) {
               </div>
             )}
             <p className="whitespace-pre-wrap">{item.text}</p>
+            <MessageActions text={item.text} at={item.at} />
           </div>
         );
       })}
