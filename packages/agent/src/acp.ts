@@ -41,7 +41,7 @@ export function signInCommand(runtime: Runtime, profile: string): string {
 }
 
 // Under GEMINI_CLI_HOME the files are one level down, in .gemini.
-const geminiLocked = ["settings.json", "GEMINI.md", "commands", "extensions", "policies", "hooks", "skills", "agents", "trustedFolders.json"];
+const geminiLocked = [".env", "settings.json", "GEMINI.md", "commands", "extensions", "policies", "hooks", "skills", "agents", "trustedFolders.json"];
 
 export const runtimes = {
   claude: {
@@ -69,7 +69,7 @@ export const runtimes = {
     moveWith: { variable: "CODEX_HOME" },
     signIn: "codex login",
     securityTool: false,
-    locked: ["config.toml", "AGENTS.md", "AGENTS.override.md", "hooks.json", "rules", "skills", "prompts"],
+    locked: [".env", "config.toml", "AGENTS.md", "AGENTS.override.md", "hooks.json", "rules", "skills", "prompts"],
   },
   gemini: {
     name: "Gemini CLI",
@@ -81,7 +81,7 @@ export const runtimes = {
     moveWith: { variable: "GEMINI_CLI_HOME" },
     signIn: "gemini",
     securityTool: false,
-    locked: geminiLocked.map((name) => `.gemini/${name}`),
+    locked: [".env", ...geminiLocked.map((name) => `.gemini/${name}`)],
   },
   agy: {
     name: "Antigravity",
@@ -91,7 +91,7 @@ export const runtimes = {
     moveWith: { flag: "--gemini-dir" },
     signIn: "agy acp --login",
     securityTool: false,
-    locked: ["config", "antigravity-cli/settings.json", "antigravity-cli/bin", "GEMINI.md", "AGENTS.md"],
+    locked: [".env", "config", "antigravity-cli/settings.json", "antigravity-cli/bin", "GEMINI.md", "AGENTS.md"],
   },
 } satisfies Record<string, Runtime>;
 
