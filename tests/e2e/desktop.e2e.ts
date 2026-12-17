@@ -405,6 +405,16 @@ describe("the desktop UI, end to end", () => {
     await page.getByRole("button", { name: /Import 1 source/ }).click();
     await page.getByRole("status", { name: "Import result" }).getByText("Brought in 1").waitFor();
     await shot("imported");
+    // Work done there since is offered in the chat, and listed beside what was copied.
+    writeFileSync(path.join(transcripts, "two.jsonl"), `${said("user", "Guard the restore with a status check")}\n`);
+    await page.getByRole("button", { name: /^Back/ }).click();
+    await page.getByRole("heading", { name: /Found 1 piece of work/ }).waitFor();
+    await shot("found-work");
+    await page.getByRole("button", { name: "Use as they are" }).click();
+    await page.getByRole("complementary", { name: "Artifacts" }).getByRole("button", { name: /Guard the restore/ }).waitFor();
+    await shot("artifacts");
+    await page.getByRole("button", { name: /^Threads/ }).first().click();
+    await page.getByRole("button", { name: "Settings" }).click();
     await page.getByRole("button", { name: "Agents" }).click();
     await page.getByRole("switch", { name: "Show a plan before starting threads" }).waitFor();
     await page.getByRole("combobox", { name: "Threads at once" }).selectOption("2");

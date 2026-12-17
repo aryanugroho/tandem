@@ -106,6 +106,19 @@ describe("access", () => {
     const answer = await call("/sessions", { headers: { origin: "tauri://localhost" } });
     expect(answer.status).toBe(200);
   });
+  it("lists artifacts and shows only listed files", async () => {
+    const file = path.join(root, "Tandem", "artifacts", "made.md");
+    writeFileSync(file, "x");
+    const [artifact] = (await call("/artifacts")).body;
+    expect(artifact).toMatchObject({ tool: "tandem", title: "made.md" });
+    expect((await call("/reveal-artifact", { body: { path: "/etc/hosts" } })).status).toBe(404);
+    expect((await call("/reveal-artifact", { body: { path: artifact.path } })).status).toBe(200);
+    expect(shown.pop()).toBe(artifact.path);
+    expect((await call("/discovered/nothing")).body).toEqual({ count: 0 });
+    expect((await call("/import", { body: { projectId: "nothing" } })).body).toMatchObject({ imported: 0 });
+    rmSync(file);
+  });
+
   it("measures the storage folder and shows it in Finder", async () => {
     const storage = (await call("/storage")).body;
     expect(storage.folders.map((folder: { name: string }) => folder.name)).toEqual(["projects", "memory", "artifacts", "threads", "logs", ".worktrees"]);

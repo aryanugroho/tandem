@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import { mkdir, rename, writeFile } from "node:fs/promises";
+import { mkdir, readdir, rename, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { ImportFound, ImportMode, ImportResult } from "@tandem/core";
+import type { Artifact, ImportFound, ImportMode, ImportResult } from "@tandem/core";
 import { type Item, read, type Roots, scan, scrub, type Tool, toolNames, tools } from "@tandem/importers";
 import type { Project, Store } from "@tandem/store";
 import { canonicalPath, isInside } from "@tandem/tools";
@@ -24,6 +24,22 @@ function projectOf(projects: Project[], cwd: string | null): Project | undefined
 }
 
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+
+/** Files Tandem's agents left under artifacts/; a first folder named after a project puts them with it. */
+async function ownArtifacts(folder: string, projects: Project[], within: string[] = []): Promise<Artifact[]> {
+  const found: Artifact[] = [];
+  for (const entry of await readdir(path.join(folder, ...within), { withFileTypes: true }).catch(() => [])) {
+    // Links are neither files nor folders here, so none is followed.
+    if (entry.name.startsWith(".") || (!within.length && entry.name === "imports")) continue;
+    const full = path.join(folder, ...within, entry.name);
+    if (entry.isDirectory() && within.length < 2) found.push(...(await ownArtifacts(folder, projects, [...within, entry.name])));
+    if (!entry.isFile()) continue;
+    const at = Math.round((await stat(full)).mtimeMs);
+    const projectId = projects.find((project) => project.name === within[0])?.id ?? null;
+    found.push({ path: full, tool: "tandem", kind: "artifact", title: entry.name, at, messages: 0, source: full, projectId, copied: true });
+  }
+  return found;
+}
 
 export function createImports(store: Store, storageRoot: string, roots: Roots) {
   let running = false;
@@ -69,7 +85,34 @@ export function createImports(store: Store, storageRoot: string, roots: Roots) {
       });
     },
 
-    async run(choices: Partial<Record<Tool, ImportMode>>): Promise<ImportResult> {
+    async artifacts(): Promise<Artifact[]> {
+      const listed = store.imports().map((entry): Artifact => ({
+        path: entry.copy ?? entry.source,
+        tool: entry.tool,
+        kind: entry.kind,
+        title: entry.title,
+        at: entry.at,
+        messages: entry.messages,
+        source: entry.source,
+        projectId: entry.projectId,
+        copied: entry.copy !== null,
+      }));
+      return [...listed, ...(await ownArtifacts(path.join(storageRoot, "artifacts"), store.projects()))].sort((a, b) => b.at - a.at);
+    },
+
+    /** How much other tools did in one project's folders that Tandem does not list yet. */
+    async discovered(projectId: string): Promise<number> {
+      const projects = store.projects();
+      const known = store.imports();
+      const items = (await found()).flatMap((each) => each.items);
+      return items.filter(
+        (item) =>
+          projectOf(projects, item.cwd)?.id === projectId &&
+          !known.some((entry) => entry.tool === item.tool && entry.source.endsWith(path.relative(item.root, item.path))),
+      ).length;
+    },
+
+    async run(choices: Partial<Record<Tool, ImportMode>>, only?: string): Promise<ImportResult> {
       if (running) throw new Error("an import is already running");
       running = true;
       try {
@@ -82,6 +125,7 @@ export function createImports(store: Store, storageRoot: string, roots: Roots) {
           if (mode !== "copy" && mode !== "link") continue;
           result.problems.push(...problems);
           for (const item of items) {
+            if (only !== undefined && projectOf(projects, item.cwd)?.id !== only) continue;
             try {
               const content = await read(item);
               const hash = sha(content.text);

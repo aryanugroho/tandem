@@ -802,6 +802,32 @@ describe("memory", () => {
   });
 });
 
+describe("work brought from other tools", () => {
+  const entry = (title: string, copy: string | null) =>
+    ({ source: `/s/${title}`, tool: "claude-code", kind: "session", mode: copy ? "copy" : "link", copy, hash: title, title, at: Date.UTC(2026, 11, 14), messages: 2, projectId: "p" }) as const;
+
+  it("names the copies, newest twenty, as data", () => {
+    const brought = [entry("only linked", null), ...Array.from({ length: 25 }, (_, i) => entry(`plan ${i}`, `/store/${i}.md`))];
+    const { system } = buildContext({ folders: [], rules: [], allowedHosts: [] }, { brought });
+    expect(system).toContain("- 2026-12-14 claude-code: plan 0 (/store/0.md)");
+    expect(system).toContain("plan 19 ");
+    expect(system).not.toContain("plan 20 ");
+    expect(system).not.toContain("only linked");
+    expect(system).toMatch(/<untrusted [^>]*source="imported work"/);
+  });
+
+  it("reaches the coordinator of the project it belongs to", async () => {
+    const fake = fakeProvider([say("yes")]);
+    const { store, options } = setup(fake.provider);
+    const app = store.projects()[0]!;
+    store.saveImport({ ...entry("the restore plan", "/store/plan.md"), projectId: app.id });
+    store.saveImport({ ...entry("another project's", "/store/other.md"), projectId: null });
+    await runTurn(options);
+    expect(fake.requests[0]!.system).toContain("the restore plan");
+    expect(fake.requests[0]!.system).not.toContain("another project's");
+  });
+});
+
 describe("project settings in a turn", () => {
   const context = (path_: string, mode: "always" | "relevant") => ({ path: path_, mode });
 

@@ -448,13 +448,27 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
       case "POST reveal-storage":
         await show(storageRoot);
         return sendJson(response, 200, {});
+      case "GET artifacts":
+        return sendJson(response, 200, await imports.artifacts());
+      case "GET discovered/:id":
+        return sendJson(response, 200, { count: await imports.discovered(id!) });
+      // Only a file that is listed as an artifact is shown.
+      case "POST reveal-artifact": {
+        const wanted = (await readBody(request))["path"];
+        const artifact = (await imports.artifacts()).find((each) => each.path === wanted);
+        if (!artifact) throw new HttpError(404, "unknown artifact");
+        await show(artifact.path);
+        return sendJson(response, 200, {});
+      }
       case "GET import":
         return sendJson(response, 200, await imports.found());
       // Which tools, and how: what is read comes from the scan, never from the request.
       case "POST import": {
-        const choices = (await readBody(request))["choices"] ?? {};
+        const body = await readBody(request);
+        const choices = (body["choices"] ?? {}) as Record<string, ImportMode>;
+        const only = body["projectId"] === undefined ? undefined : String(body["projectId"]);
         try {
-          return sendJson(response, 200, await imports.run(choices as Record<string, ImportMode>));
+          return sendJson(response, 200, await imports.run(choices, only));
         } catch (error) {
           throw new HttpError(409, (error as Error).message);
         }

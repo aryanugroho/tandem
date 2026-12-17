@@ -1,5 +1,5 @@
 import type { Project, SessionSummary, StoredEvent } from "@tandem/store";
-import type { Home, Quota, QuotaReading } from "@tandem/core";
+import type { Artifact, Home, Quota, QuotaReading } from "@tandem/core";
 import { ArrowDown, ArrowLeft, ChevronDown, LoaderCircle, MessageCircle, PanelLeft, PanelRight, Search } from "@wonderblok/icons/react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Client, RuntimeChoice } from "./api.ts";
@@ -12,6 +12,7 @@ import { type SettingsPage, SettingsNav, SettingsScreen } from "./Settings.tsx";
 import { QuotaMonitor } from "./QuotaMonitor.tsx";
 import { Sidebar } from "./Sidebar.tsx";
 import { ThreadsPanel } from "./Threads.tsx";
+import { ArtifactsPanel, FoundCard, type PanelTab, PanelTabs } from "./Artifacts.tsx";
 import { compactCount, deriveView, tilde, spent } from "./view.ts";
 import { filled, open, openWindows, resetText, usedText } from "./windows.ts";
 
@@ -68,6 +69,12 @@ export function App({ client, pickFolder, start }: { client: Client; pickFolder:
   const [drawerOpen, setDrawerOpen] = useState(false);
   const drawer = compact && drawerOpen;
   const [onThreads, setOnThreads] = useState(false);
+  const [tab, setTab] = useState<PanelTab>("threads");
+  const [artifacts, setArtifacts] = useState<Artifact[]>([]);
+  // What other tools did in a project that is not listed yet, and how many times the user has acted on it.
+  const [found, setFound] = useState<{ projectId: string; count: number }>();
+  const [bringing, setBringing] = useState(false);
+  const [brought, setBrought] = useState(0);
   const drawerBox = useRef<HTMLDivElement>(null);
   const drawerOpener = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -211,6 +218,17 @@ export function App({ client, pickFolder, start }: { client: Client; pickFolder:
     chat.current!.scrollTop = chat.current!.scrollHeight;
     setReadUpTo(null);
   };
+
+  const inChat = Boolean(sessionId);
+  // Settings has its own import page, so leaving it is a reason to look again.
+  const inSettings = Boolean(settings);
+  useEffect(() => {
+    if (inChat) void client.artifacts().then(setArtifacts, fail);
+  }, [client, fail, inChat, inSettings, running, brought]);
+  // Looking through other tools' folders takes a moment, so only when the project changes or something may have been brought in.
+  useEffect(() => {
+    if (projectId) void client.discovered(projectId).then(({ count }) => setFound({ projectId, count }), fail);
+  }, [client, fail, projectId, inSettings, brought]);
 
   const reread = useCallback(() => void catchUp(shown.current!).catch(fail), [catchUp, fail]);
 
@@ -378,18 +396,61 @@ export function App({ client, pickFolder, start }: { client: Client; pickFolder:
       onClose={() => setReviewing(null)}
     />
   );
+  const tabs = (
+    <PanelTabs
+      tab={tab}
+      counts={{ threads: threads.length, artifacts: artifacts.filter((each) => !project || each.projectId === project.id).length }}
+      onTab={(next) => {
+        setTab(next);
+        setThreadId(null);
+      }}
+    />
+  );
+  const closePanel = () => {
+    setOnThreads(false);
+    if (!compact) setPanel(false);
+  };
+  const foundCard = project && found && found.projectId === project.id && found.count > 0 && (
+    <FoundCard
+      count={found.count}
+      project={project.name}
+      busy={bringing}
+      onUse={(mode) => {
+        setBringing(true);
+        void client
+          .runImport({ "claude-code": mode, antigravity: mode, codex: mode }, project.id)
+          .then(({ problems }) => {
+            // What could not be brought in is said once, not offered again and again.
+            setFound(undefined);
+            if (problems.length) fail(new Error(problems.join("\n")));
+            setArtifacts([]);
+            setTab("artifacts");
+            setBrought((times) => times + 1);
+          }, fail)
+          .finally(() => setBringing(false));
+      }}
+    />
+  );
+  const artifactsPanel = (
+    <ArtifactsPanel
+      items={artifacts}
+      projectId={project?.id ?? null}
+      full={compact}
+      tabs={tabs}
+      onShow={(artifact) => void client.revealArtifact(artifact.path).catch(fail)}
+      onClose={closePanel}
+    />
+  );
   const threadsPanel = (
     <ThreadsPanel
+      tabs={tabs}
       full={compact}
       threads={threads}
       selected={threadId}
       model={model}
       now={Date.now()}
       onSelect={setThreadId}
-      onClose={() => {
-        setOnThreads(false);
-        if (!compact) setPanel(false);
-      }}
+      onClose={closePanel}
       onOpen={(id, app) => void client.openWorktree(id, app).catch(fail)}
       onRemove={(id) => void client.removeWorktree(id).then(reread, fail)}
     />
@@ -468,21 +529,25 @@ export function App({ client, pickFolder, start }: { client: Client; pickFolder:
         {compact && sessionId && !settings && !atHome && (
           <nav aria-label="Views" className="flex shrink-0 items-center gap-space-1 border-b border-line px-space-3 pb-space-2">
             {([
-              ["Chat", false],
-              ["Threads", true],
-            ] as const).map(([name, wanted]) => (
+              ["Chat", undefined],
+              ["Threads", "threads"],
+              ["Artifacts", "artifacts"],
+            ] as const).map(([name, wanted]) => {
+              const current = !review && (wanted ? onThreads && tab === wanted : !onThreads);
+              return (
               <button
                 key={name}
                 type="button"
                 aria-label={!wanted && waitingHere ? "Chat, waiting for you" : undefined}
-                aria-current={onThreads === wanted && !review ? "page" : undefined}
+                aria-current={current ? "page" : undefined}
                 onClick={() => {
-                  setOnThreads(wanted);
+                  setOnThreads(Boolean(wanted));
+                  if (wanted) setTab(wanted);
                   setReviewing(null);
                 }}
-                className={`flex h-[26px] items-center gap-space-1 rounded-radius-md px-space-2 text-ui-strong ${onThreads === wanted && !review ? "bg-bg" : "text-ink-2"}`}
+                className={`flex h-[26px] items-center gap-space-1 rounded-radius-md px-space-2 text-ui-strong ${current ? "bg-bg" : "text-ink-2"}`}
               >
-                {wanted && threads.some((each) => each.status === "running") && (
+                {wanted === "threads" && threads.some((each) => each.status === "running") && (
                   <LoaderCircle size={12} className="animate-[spin_3.2s_linear_infinite] text-accent" aria-hidden="true" />
                 )}
                 {!wanted && running && (onThreads || review) && (
@@ -490,9 +555,10 @@ export function App({ client, pickFolder, start }: { client: Client; pickFolder:
                 )}
                 {name}
                 {!wanted && waitingHere && <span className="size-[8px] rounded-radius-full bg-warn" aria-hidden="true" />}
-                {wanted && threads.length > 0 && <span className="text-ui-meta font-normal text-ink-2">{threads.length}</span>}
+                {wanted === "threads" && threads.length > 0 && <span className="text-ui-meta font-normal text-ink-2">{threads.length}</span>}
               </button>
-            ))}
+              );
+            })}
           </nav>
         )}
         {atHome && !settings ? (
@@ -568,6 +634,7 @@ export function App({ client, pickFolder, start }: { client: Client; pickFolder:
                       setReviewing(null);
                       setPanel(true);
                       setThreadId(id);
+                      setTab("threads");
                       setOnThreads(true);
                     }}
                   />
@@ -591,13 +658,14 @@ export function App({ client, pickFolder, start }: { client: Client; pickFolder:
                       Working
                     </p>
                   )}
+                  {foundCard}
                   {composer}
                 </div>
               </div>
               {covered && (
                 <div className="absolute inset-0 flex flex-col bg-surface">
                   {alert && <div className="px-space-4 py-space-2">{alert}</div>}
-                  {review ? changes : threadsPanel}
+                  {review ? changes : tab === "artifacts" ? artifactsPanel : threadsPanel}
                 </div>
               )}
             </div>
@@ -627,6 +695,7 @@ export function App({ client, pickFolder, start }: { client: Client; pickFolder:
                 </select>
               </label>
               {alert}
+              {foundCard}
               {composer}
             </div>
           </div>
@@ -652,7 +721,7 @@ export function App({ client, pickFolder, start }: { client: Client; pickFolder:
           onError={fail}
         />
       )}
-      {!compact && !settings && sessionId && panel && !review && threadsPanel}
+      {!compact && !settings && sessionId && panel && !review && (tab === "artifacts" ? artifactsPanel : threadsPanel)}
     </div>
   );
 }
