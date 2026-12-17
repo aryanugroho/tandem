@@ -30,6 +30,10 @@ export type Runtime = {
   securityTool: boolean;
   /** What in its profile configures or instructs it, so no thread may write it. */
   locked: string[];
+  /** Its profile is empty at every start and thrown away after. */
+  fresh?: boolean;
+  /** Values it was given that are never shown. */
+  secrets?: string[];
 };
 
 /** A runtime with the folder of Tandem's that holds its profile. */
@@ -125,13 +129,15 @@ export type AcpOptions = {
   /** False for research: requests to change files are refused without asking. */
   edits: boolean;
   signal: AbortSignal;
-  /** Asks the user about one action the agent wants to take. */
-  approve(request: AcpRequest): Promise<"once" | "turn" | "deny">;
+  /** Asks the user about one action the agent wants to take. Without it every action is refused. */
+  approve?(request: AcpRequest): Promise<"once" | "turn" | "deny">;
   /** Why a thread on this agent waits for its plan window, or null. */
   held?(): string | null;
   env?: NodeJS.ProcessEnv;
   /** Overrides `sandbox-exec`, for tests. */
   sandbox?: string;
+  /** Only checks that it starts and has a mode that asks; no prompt is sent. */
+  probe?: boolean;
 };
 
 // The user approves what they can read: longer is refused, not cut off.
@@ -141,7 +147,7 @@ const signedOut = /auth|log ?in|api key|credential/i;
 
 type ToolCallDetail = RequestPermissionRequest["toolCall"];
 
-function describe(call: ToolCallDetail): string {
+function describe(call: ToolCallDetail, secrets?: readonly string[]): string {
   const parts = [call.title ?? call.kind ?? "an action"];
   if (call.rawInput !== undefined) parts.push(JSON.stringify(call.rawInput, null, 2));
   else {
@@ -149,7 +155,7 @@ function describe(call: ToolCallDetail): string {
       if (item.type === "diff") parts.push(`--- ${item.path}`, item.newText);
     }
   }
-  return visible(redact(parts.join("\n")));
+  return visible(redact(parts.join("\n"), secrets));
 }
 
 /** Runs one brief with an outside agent, confined to the policy's folders, and reports what it does. */
@@ -165,24 +171,27 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
     const reason = options.held?.();
     return reason ? ({ type: "failed", reason, quota: runtime.name } as const) : null;
   };
+  const temporary = mkdtempSync(path.join(tmpdir(), "tandem-agent-"));
+  const own = runtime.fresh ? path.join(temporary, "home") : runtime.profile;
   // The agent can write inside its profile but not replace it, so a link here was never its doing to follow.
-  mkdirSync(runtime.profile, { recursive: true, mode: 0o700 });
-  if (!lstatSync(runtime.profile).isDirectory()) {
-    yield { type: "failed", reason: `${runtime.name}: ${runtime.profile} is not a folder` };
+  mkdirSync(own, { recursive: true, mode: 0o700 });
+  if (!lstatSync(own).isDirectory()) {
+    rmSync(temporary, { recursive: true });
+    yield { type: "failed", reason: `${runtime.name}: ${own} is not a folder` };
     return;
   }
   // The folders around locked files exist first, so the agent never needs to make or move them.
-  for (const name of runtime.locked) mkdirSync(path.join(runtime.profile, path.dirname(name)), { recursive: true });
-  const temporary = mkdtempSync(path.join(tmpdir(), "tandem-agent-"));
+  for (const name of runtime.locked) mkdirSync(path.join(own, path.dirname(name)), { recursive: true });
+  const hidden = (text: string) => redact(text, runtime.secrets);
   const environment: NodeJS.ProcessEnv = { ...commandEnvironment(env, temporary), ...runtime.env };
   environment["PATH"] = `${environment["PATH"]}:${path.join(env["HOME"] ?? homedir(), ".local/bin")}`;
   const installed = runtime.cli && findProgram(runtime.cli.command, env);
   if (installed) environment[runtime.cli!.variable] = installed;
   const { moveWith } = runtime;
-  if ("variable" in moveWith) environment[moveWith.variable] = runtime.profile;
-  else args.push(moveWith.flag, runtime.profile);
+  if ("variable" in moveWith) environment[moveWith.variable] = own;
+  else args.push(moveWith.flag, own);
 
-  const profile = agentProfile(policy, temporary, runtime, env["HOME"] ?? homedir());
+  const profile = agentProfile(policy, temporary, { ...runtime, profile: own }, env["HOME"] ?? homedir());
   const child = spawn(sandbox, ["-p", profile, program, ...args], { cwd, env: environment, detached: true, stdio: "pipe" });
   let errors = "";
   child.stderr.on("data", (chunk: Buffer) => (errors = (errors + chunk.toString()).slice(-2000)));
@@ -209,11 +218,11 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
     const files = (toolCall.locations ?? []).map((location) => path.resolve(cwd, location.path));
     if (files.some((file) => isNeverRead(file) || isDenied(policy, file))) return answer("reject_once");
     if (!options.edits && changing.has(toolCall.kind ?? "")) return answer("reject_once");
-    const preview = describe(toolCall);
+    const preview = describe(toolCall, runtime.secrets);
     if (preview.length > maxPreview) return answer("reject_once");
     const key = JSON.stringify([toolCall.kind, files, preview]);
     if (!allowed.has(key)) {
-      const said = await options.approve({ title: visible(toolCall.title ?? "an action"), path: files[0] ?? cwd, preview });
+      const said = !options.approve ? "deny" : await options.approve({ title: visible(hidden(toolCall.title ?? "an action")), path: files[0] ?? cwd, preview });
       if (said === "deny") return answer("reject_once");
       if (said === "turn") allowed.add(key);
     }
@@ -232,6 +241,10 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
     const mode = runtime.modes.find((id) => offered.includes(id));
     if (!mode) throw new Error(`it has no mode that asks before acting (it offers ${offered.join(", ") || "none"})`);
     if (session.modes!.currentModeId !== mode) await agent.request("session/set_mode", { sessionId: session.sessionId, modeId: mode });
+    if (options.probe) {
+      yield { type: "done", text: mode };
+      return;
+    }
 
     let text = "";
     const calls = new Map<string, { name: string; started: number }>();
@@ -251,8 +264,10 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
         throw new Error(`it switched to "${update.currentModeId}", which acts without asking`);
       }
       if (update.sessionUpdate === "agent_message_chunk" && update.content.type === "text") {
-        text += update.content.text;
-        yield { type: "text", text: update.content.text };
+        // shortcut: a value split across two chunks is not caught, buffer the tail if an agent ever echoes one.
+        const delta = runtime.secrets?.length ? hidden(update.content.text) : update.content.text;
+        text += delta;
+        yield { type: "text", text: delta };
       }
       if (update.sessionUpdate === "usage_update") {
         const windows = quotaWindows(update._meta?.["_claude/rateLimit"]);
@@ -262,7 +277,7 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
         const { toolCallId, status } = update;
         let call = calls.get(toolCallId);
         if (!call) {
-          call = { name: visible(update.title ?? "tool"), started: performance.now() };
+          call = { name: visible(hidden(update.title ?? "tool")), started: performance.now() };
           calls.set(toolCallId, call);
           yield { type: "tool-start", call: { id: toolCallId, name: call.name, input: {} } };
         }
@@ -281,9 +296,9 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
   } catch (error) {
     stop();
     await exited;
-    const said = redact(errors.trim().split("\n").slice(-3).join("\n"));
-    const reason = `${runtime.name}: ${redact((error as Error).message)}${said ? `\n${said}` : ""}`;
-    const hint = signedOut.test(reason) ? `\nSign in once for Tandem, in Terminal: ${signInCommand(runtime, runtime.profile)}` : "";
+    const said = hidden(errors.trim().split("\n").slice(-3).join("\n"));
+    const reason = `${runtime.name}: ${hidden((error as Error).message)}${said ? `\n${said}` : ""}`;
+    const hint = runtime.signIn && signedOut.test(reason) ? `\nSign in once for Tandem, in Terminal: ${signInCommand(runtime, own)}` : "";
     // A turn refused for the plan's limit says when it can run again.
     const windows = quotaWindows((error as { data?: { rateLimit?: unknown } }).data?.rateLimit);
     if (windows.length) yield { type: "quota", agent: runtime.name, windows };

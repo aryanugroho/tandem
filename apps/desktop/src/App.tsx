@@ -97,7 +97,15 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
   const readings = events.filter((entry) => entry.event.type === "quota").length;
   useEffect(readQuota, [readQuota, running, readings, settings]);
   const [runtime, setRuntime] = useState("");
-  useEffect(() => void client.runtimes().then(setRuntimes, fail), [client]);
+  // Read again around settings, where agents are added and removed.
+  useEffect(
+    () =>
+      void client.runtimes().then((found) => {
+        setRuntimes(found);
+        setRuntime((chosen) => (found.some((each) => each.id === chosen) ? chosen : ""));
+      }, fail),
+    [client, settings],
+  );
 
   // `resume` carries the held threads on instead of sending a message.
   const send = async (text: string, on = runtime, resume = false) => {
@@ -275,7 +283,7 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
                 running={running}
                 onContinue={(text, agent) => {
                   // Held work goes on where it was held, whatever the composer showed since.
-                  const on = agent === undefined ? runtime : runtimes.find((each) => each.name === agent)!.id;
+                  const on = agent === undefined ? runtime : runtimes.find((each) => each.name === agent)?.id ?? runtime;
                   setRuntime(on);
                   void send(text, on);
                 }}

@@ -576,6 +576,65 @@ describe("outside agents", () => {
   });
 });
 
+describe("added agents", () => {
+  const fake = fileURLToPath(new URL("../../../packages/agent/test/fake-acp.ts", import.meta.url));
+  const line = `"${process.execPath}" "${fake}" "default default"`;
+  const change = (body: object) => call("/agents-custom", { body });
+
+  it("are tested, saved without their values, run like the others and can be removed", async () => {
+    const before = daemon;
+    daemon = await start({ dataDirectory: path.join(root, "data5"), storageRoot: path.join(root, "Tandem5"), userHome: root, provider, secret: (name) => (name === "ACME_KEY" ? "hunter2-value" : undefined), env: {} });
+    try {
+      for (const bad of [
+        { name: " ", command: line },
+        { name: 3, command: line },
+        { name: "x/y", command: line },
+        { name: "Acme", command: "  " },
+        { name: "Acme", command: 7 },
+        { name: "Acme", command: `acme --key ${["sk", "ant", "x".repeat(40)].join("-")}` },
+        { name: "Acme", command: line, env: ["PATH"] },
+        { name: "Acme", command: line, env: ["A=B"] },
+      ]) {
+        expect((await change({ action: "add", ...bad })).status).toBe(400);
+      }
+      expect((await change({ action: "test", name: "Acme", command: line })).body).toEqual({ ok: true, message: expect.stringContaining('mode "default"') });
+      expect((await change({ action: "test", name: "Acme", command: "/no/such/agent" })).body).toEqual({ ok: false, message: expect.stringContaining("not installed") });
+      const limit = AbortSignal.timeout.bind(AbortSignal);
+      const soon = vi.spyOn(AbortSignal, "timeout").mockImplementationOnce(() => limit(200));
+      expect((await change({ action: "test", name: "Acme", command: "/bin/sleep 30" })).body).toEqual({ ok: false, message: "it did not answer in time" });
+      soon.mockRestore();
+
+      const agent = { action: "add", name: "Acme Agent", command: line, env: [" ACME_KEY ", "OTHER_KEY", ""] };
+      expect((await change(agent)).status).toBe(200);
+      expect((await change(agent)).status).toBe(409);
+      expect((await change({ ...agent, name: "acme.agent" })).status).toBe(409);
+      expect((await change({ ...agent, name: "codex cli" })).status).toBe(409);
+      const file = path.join(root, "data5", "custom-agents.json");
+      expect(statSync(file).mode & 0o777).toBe(0o600);
+      expect(readFileSync(file, "utf8")).not.toContain("hunter2");
+
+      const listed = ((await call("/runtimes")).body as { id: string }[]).find((each) => each.id === "custom-acme-agent");
+      expect(listed).toMatchObject({ name: "Acme Agent", installed: true, signIn: "", added: { line: expect.stringContaining("fake-acp"), missing: ["OTHER_KEY"] } });
+
+      const id = await newSession();
+      reply([{ type: "tool-call", call: { id: "1", name: "start_threads", input: { tasks: [{ title: "t", brief: `@@${JSON.stringify([{ env: "ACME_KEY" }])}` }] } } }]);
+      const turn = call(`/sessions/${id}/messages`, { body: { text: "go", runtime: "custom-acme-agent" } });
+      const planId = async () => (await eventsOf(id)).find((entry) => entry.event.type === "plan")?.event.planId;
+      await until(async () => (await planId()) !== undefined);
+      await call(`/approvals/${await planId()}`, { body: { approved: true } });
+      const lines = JSON.stringify((await turn).body);
+      expect(lines).toContain("ACME_KEY=[redacted]");
+      expect(lines).not.toContain("hunter2");
+
+      expect((await change({ action: "remove", id: "custom-acme-agent" })).status).toBe(200);
+      expect((await call(`/sessions/${id}/messages`, { body: { text: "go", runtime: "custom-acme-agent" } })).status).toBe(400);
+    } finally {
+      await daemon.stop();
+      daemon = before;
+    }
+  });
+});
+
 describe("held threads", () => {
   it("move to the agent with the most left when told to, and to a chosen one when asked", async () => {
     const fake = fileURLToPath(new URL("../../../packages/agent/test/fake-acp.ts", import.meta.url));

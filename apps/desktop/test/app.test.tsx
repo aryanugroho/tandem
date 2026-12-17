@@ -4,7 +4,7 @@ import type { Memory, Rule, StoredEvent } from "@tandem/store";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Client, McpItem, McpList, McpTest } from "../src/api.ts";
+import type { AgentForm, Client, McpItem, McpList, McpTest } from "../src/api.ts";
 import { App, pollMilliseconds } from "../src/App.tsx";
 import type { ProjectDetails } from "../src/api.ts";
 import { connection } from "../src/connect.ts";
@@ -89,6 +89,9 @@ function fakeClient(overrides: Partial<Client> = {}) {
       { id: "gemini", name: "Gemini CLI", installed: false, install: "npm install -g gemini", signIn: "gemini" },
     ]),
     resume: vi.fn(async () => undefined),
+    addAgent: vi.fn(async (_agent: AgentForm) => ({ ok: true })),
+    testAgent: vi.fn(async (_agent: AgentForm) => ({ ok: true, message: "It speaks ACP." })),
+    removeAgent: vi.fn(async (_id: string) => ({ ok: true })),
     send: vi.fn(
       (_id: string, _text: string, onEvent: (event: StoredEvent) => void, _runtime?: string, _model?: string) =>
         new Promise<void>((resolve) => {
@@ -696,6 +699,18 @@ describe("plan windows", () => {
     expect(fake.client.continueQuota).toHaveBeenCalledWith("Claude Code");
     // It goes on with the agent it was held on, not whatever the composer had.
     expect(fake.client.send).toHaveBeenLastCalledWith("s1", "Continue the work that was held back.", expect.anything(), "claude", undefined);
+  });
+
+  it("goes on with the composer's agent when the held one has been removed", async () => {
+    const { me, fake } = await start([reading()]);
+    fake.client.runtimes.mockResolvedValue([codex]);
+    cleanup();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.type(message(), "fix it{Enter}");
+    await fake.emit(...held());
+    await fake.finish();
+    await me.click(await screen.findByRole("button", { name: "Keep going" }));
+    expect(fake.client.send).toHaveBeenLastCalledWith("s1", "Continue the work that was held back.", expect.anything(), undefined, undefined);
   });
 
   it("offers only waiting when the plan refused it, and nothing once it has reset", async () => {
@@ -1396,6 +1411,57 @@ describe("providers and models", () => {
     expect(await screen.findByText("Not installed. npm install -g gemini")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Manage OpenAI" }).textContent).toBe("Update key");
     expect(screen.getByRole("button", { name: "Add key for Google" })).toBeTruthy();
+  });
+  it("adds, tests and removes an agent of one's own", async () => {
+    const added = { id: "custom-aider", name: "Aider", installed: true, install: "check PATH", signIn: "", added: { line: "aider --acp", missing: [] as string[] } };
+    const broken = { ...added, id: "custom-old", name: "Old", added: { line: "old --acp", missing: ["OLD_KEY"] } };
+    let listed = [added, broken];
+    const testAgent = vi.fn(async () => ({ ok: false, message: "old: not installed" }));
+    const { me, fake } = await setup({
+      runtimes: vi.fn(async () => listed),
+      testAgent,
+      removeAgent: vi.fn(async (id: string) => {
+        listed = listed.filter((each) => each.id !== id);
+        return { ok: true };
+      }),
+    });
+    // Chosen in the composer, then removed: the composer goes back to Native.
+    await me.click(await screen.findByRole("button", { name: /This Mac/ }));
+    await me.selectOptions(screen.getByRole("combobox", { name: "Runtime" }), "custom-aider");
+    expect(screen.getByText(/You added it/)).toBeTruthy();
+    await openPage(me);
+    expect(await screen.findByText("aider --acp · Through ACP")).toBeTruthy();
+    expect(screen.getByText("old --acp · Through ACP · not in the Keychain: OLD_KEY")).toBeTruthy();
+
+    await me.click(screen.getByRole("button", { name: "Add ACP agent" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Add an ACP agent" }));
+    await me.type(dialog.getByRole("textbox", { name: "Name" }), "Acme");
+    await me.type(dialog.getByRole("textbox", { name: "Command" }), "acme --acp");
+    await me.type(dialog.getByRole("textbox", { name: "Environment variables" }), "ACME_KEY, B_KEY");
+    await me.click(dialog.getByRole("button", { name: "Test" }));
+    expect(await dialog.findByText("old: not installed")).toBeTruthy();
+    testAgent.mockResolvedValueOnce({ ok: true, message: "It speaks ACP." });
+    await me.click(dialog.getByRole("button", { name: "Test" }));
+    expect(await dialog.findByText("It speaks ACP.")).toBeTruthy();
+    testAgent.mockRejectedValueOnce(new Error("no daemon"));
+    await me.click(dialog.getByRole("button", { name: "Test" }));
+    expect(await screen.findByText(/no daemon/)).toBeTruthy();
+    fake.client.addAgent.mockRejectedValueOnce(new Error("name taken"));
+    await me.click(dialog.getByRole("button", { name: "Add agent" }));
+    expect(await screen.findByText(/name taken/)).toBeTruthy();
+    await me.click(dialog.getByRole("button", { name: "Add agent" }));
+    expect(fake.client.addAgent).toHaveBeenLastCalledWith({ name: "Acme", command: "acme --acp", env: ["ACME_KEY", "B_KEY"] });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await me.click(screen.getByRole("button", { name: "Add ACP agent" }));
+    await me.click(screen.getByRole("button", { name: "Close" }));
+    await me.click(screen.getByRole("button", { name: "Add ACP agent" }));
+    await me.click(screen.getByRole("button", { name: "Cancel" }));
+
+    await me.click(screen.getByRole("button", { name: "Remove Aider" }));
+    await waitFor(() => expect(screen.queryByText("aider --acp · Through ACP")).toBeNull());
+    await me.click(screen.getByRole("button", { name: /^Back/ }));
+    await me.click(await screen.findByRole("button", { name: /This Mac/ }));
+    expect((screen.getByRole("combobox", { name: "Runtime" }) as HTMLSelectElement).value).toBe("");
   });
   it("saves a key and keeps the sheet open while it does not work", async () => {
     const saveKey = vi.fn(async (): Promise<ProviderCheck> => ({ status: "rejected", message: "401 invalid", models: [] }));

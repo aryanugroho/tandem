@@ -1,8 +1,8 @@
-import { existsSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
-import { findInstructions, findProgram, type PreparedRuntime, type Runtime, runtimes as installable, signInCommand, runTurn } from "@tandem/agent";
+import { findInstructions, findProgram, type PreparedRuntime, type Runtime, runtimes as installable, runAcp, signInCommand, runTurn } from "@tandem/agent";
 import { type AgentEvent, type Answer, type ModelProvider, type ProjectSettings, replyLanguages, type UndoMode } from "@tandem/core";
 import { isModelSpec, type ProviderName, providerNames } from "@tandem/providers";
 import { addMemory, editMemory, listMemory, removeMemory, type Store } from "@tandem/store";
@@ -24,6 +24,7 @@ import type { McpService } from "./mcp.ts";
 import { isEditor, openWith } from "./open.ts";
 import type { PermissionService } from "./permissions.ts";
 import type { ProviderService } from "./providers.ts";
+import { agentFromForm, type CustomAgent, customId, customRuntime, loadCustomAgents, saveCustomAgents } from "./custom-agents.ts";
 import type { QuotaService } from "./quota.ts";
 import { type Handler, HttpError, sendJson } from "./server.ts";
 
@@ -38,6 +39,9 @@ export type AppOptions = {
   open?: typeof openWith;
   /** The outside agents threads can run on. Only tests replace them. */
   runtimes?: Record<string, Runtime>;
+  /** The agents the user added, and where their variables' values come from. */
+  customFile: string;
+  secret(name: string): string | undefined;
   /** Where each outside agent keeps the profile Tandem gives it. */
   agentHomes: string;
   mcp: McpService;
@@ -102,7 +106,7 @@ function projectFolder(value: unknown, own: string[]): Folder {
   return { path: real, access: input["access"] === "ro" ? "ro" : "rw", trusted: input["trusted"] === true };
 }
 
-export function createApp({ store, storageRoot, denied, provider, model, open = openWith, runtimes = installable, agentHomes, mcp, agentsFile, providers, permissions, quota }: AppOptions): Handler {
+export function createApp({ store, storageRoot, denied, provider, model, open = openWith, runtimes: builtIn = installable, customFile, secret, agentHomes, mcp, agentsFile, providers, permissions, quota }: AppOptions): Handler {
   const running = new Map<string, AbortController>();
   // Keyed by plan or approval id. A client that reconnects finds what is still waiting on its session.
   const approvals = new Map<string, { sessionId: string; answer: (answer: Answer) => void }>();
@@ -172,7 +176,35 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
     }
   }
 
-  const outsideAgent = (id: string) => ({ ...runtimes[id]!, profile: path.join(agentHomes, id) });
+  /** Every outside agent: the built-in ones and those the user added. */
+  const runtimes = (): Record<string, Runtime> => ({
+    ...builtIn,
+    ...Object.fromEntries(loadCustomAgents(customFile).map((agent) => [customId(agent.name), customRuntime(agent, secret)])),
+  });
+  const outsideAgent = (id: string) => ({ ...runtimes()[id]!, profile: path.join(agentHomes, id) });
+
+  /** Starts an agent from the form in the sandbox and asks for its modes; no prompt is sent. */
+  async function testAgent(agent: CustomAgent) {
+    const empty = mkdtempSync(path.join(tmpdir(), "tandem-test-"));
+    try {
+      const events = runAcp({
+        runtime: { ...customRuntime(agent, secret), profile: empty },
+        policy: { folders: [{ path: empty, access: "ro", trusted: false }], rules: [], allowedHosts: [], denied },
+        cwd: empty,
+        prompt: "",
+        edits: false,
+        probe: true,
+        signal: AbortSignal.timeout(20_000),
+      });
+      for await (const event of events) {
+        if (event.type === "done") return { ok: true, message: `It speaks ACP and asks before it acts (mode "${event.text}").` };
+        if (event.type === "failed") return { ok: false, message: event.reason };
+      }
+      return { ok: false, message: "it did not answer in time" };
+    } finally {
+      rmSync(empty, { recursive: true, force: true });
+    }
+  }
 
   /** With "switch on my own" on: the installed agent with the most plan left. Never one billed per use. */
   function switchTo(agent: string) {
@@ -180,11 +212,13 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
     if (atLimit !== "switch") return null;
     const used = (name: string) =>
       Math.max(0, ...windows.filter((window) => window.agent === name && Number(window.resetsAt) > Date.now()).map((window) => Number(window.used)));
-    const [best] = Object.entries(runtimes)
+    const [best] = Object.entries(runtimes())
       .filter(([, runtime]) => runtime.name !== agent && findProgram(runtime.command[0]!) !== null && quota.held(runtime.name) === null)
       .sort(([, a], [, b]) => used(a.name) - used(b.name));
     return best ? outsideAgent(best[0]) : null;
   }
+
+  const missingOf = (id: string) => loadCustomAgents(customFile).find((agent) => customId(agent.name) === id)!.env.filter((name) => secret(name) === undefined);
 
   function projectNamed(id: string): string {
     const project = store.project(id);
@@ -307,16 +341,32 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
           throw new HttpError(400, (error as Error).message);
         }
       }
+      case "POST agents-custom": {
+        const body = await readBody(request);
+        const known = loadCustomAgents(customFile);
+        if (body["action"] === "remove") {
+          saveCustomAgents(customFile, known.filter((agent) => customId(agent.name) !== body["id"]));
+          return sendJson(response, 200, { ok: true });
+        }
+        const agent = agentFromForm(body);
+        if (body["action"] === "test") return sendJson(response, 200, await testAgent(agent));
+        // The name is how quota and held work tell agents apart.
+        const taken = Object.entries(runtimes()).some(([id, each]) => id === customId(agent.name) || each.name.toLowerCase() === agent.name.toLowerCase());
+        if (taken) throw new HttpError(409, "there is already an agent with this name");
+        saveCustomAgents(customFile, [...known, agent]);
+        return sendJson(response, 200, { ok: true });
+      }
       case "GET runtimes":
         return sendJson(
           response,
           200,
-          Object.entries(runtimes).map(([name, runtime]) => ({
+          Object.entries(runtimes()).map(([name, runtime]) => ({
             id: name,
+            ...(runtime.fresh ? { added: { line: runtime.command.join(" "), missing: missingOf(name) } } : {}),
             name: runtime.name,
             installed: findProgram(runtime.command[0]!) !== null,
             install: runtime.install,
-            signIn: signInCommand(runtime, path.join(agentHomes, name)),
+            signIn: runtime.signIn && signInCommand(runtime, path.join(agentHomes, name)),
           })),
         );
       case "GET projects/:id":
@@ -399,7 +449,7 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
         const resume = route.endsWith("continue");
         const message = resume ? "" : text(body["text"], "text");
         const chosen = body["runtime"];
-        const runtime = typeof chosen === "string" && Object.hasOwn(runtimes, chosen) ? outsideAgent(chosen) : undefined;
+        const runtime = typeof chosen === "string" && Object.hasOwn(runtimes(), chosen) ? outsideAgent(chosen) : undefined;
         if (chosen !== undefined && !runtime) throw new HttpError(400, "unknown runtime");
         const chosenModel = body["model"];
         if (chosenModel !== undefined && !isModelSpec(chosenModel)) throw new HttpError(400, "unknown model");
