@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { loadAgentSettings } from "../src/agents.ts";
 import { createApiServer } from "../src/server.ts";
 import { defaultPaths, start } from "../src/start.ts";
-import { listen } from "../../../packages/agent/test/fake-mcp.ts";
+import { listen, listenOAuth } from "../../../packages/agent/test/fake-mcp.ts";
 import { fakeKeychain } from "../../../packages/providers/test/fake-keychain.ts";
 
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "tandem-daemon-")));
@@ -922,6 +922,57 @@ describe("MCP servers", () => {
     writeFileSync(file, JSON.stringify({ ...settings, always: { gone: { k: { name: "x", line: "x", origin: "y", at: 0 } } } }));
     expect((await call("/mcp-rules")).body).toEqual([]);
     expect(await run(projectId, "once")).toBe(true);
+  });
+
+  it("signs a server in through the browser and out again, keeping it in the Keychain", async () => {
+    const protectedServer = await listenOAuth();
+    const vault = fakeKeychain();
+    let opened = 0;
+    const own = await start({
+      dataDirectory: path.join(root, "oauth-data"),
+      storageRoot: path.join(root, "Tandem5"),
+      userHome,
+      provider,
+      secret: () => undefined,
+      keychain: vault.run,
+      browse: async (url) => (opened++, void (await (await fetch(url)).text())),
+    });
+    const previous = daemon;
+    daemon = own;
+    try {
+      await change("add", { name: "Protected", url: protectedServer.url });
+      const found = async () => byName(await servers(), "Protected");
+      const id = (await found()).id;
+      expect((await found())).toMatchObject({ signIn: "out" });
+      expect(byName(await servers(), "Fake").signIn).toBeNull();
+      expect(byName((await change("check", {})).body.servers, "Protected")).toMatchObject({ status: "sign-in" });
+      expect(opened).toBe(0);
+
+      // Nothing to sign in to, a server switched off, and a browser that says no.
+      expect((await change("sign-in", { id: byName(await servers(), "Fake").id })).status).toBe(404);
+      expect((await change("sign-out", { id: "none" })).status).toBe(404);
+      await change("toggle", { id, on: false });
+      expect((await change("sign-in", { id })).status).toBe(409);
+      await change("toggle", { id, on: true });
+      protectedServer.state.answer = { error: "access_denied" };
+      expect((await change("sign-in", { id })).body.error).toContain("could not sign in: the sign-in was refused");
+      protectedServer.state.answer = {};
+
+      const signed = byName((await change("sign-in", { id })).body.servers, "Protected");
+      expect(signed).toMatchObject({ signIn: "in", status: "connected" });
+      expect(Object.keys(vault.items).length).toBeGreaterThan(0);
+      expect(JSON.stringify(await servers())).not.toContain("access-token");
+
+      expect(byName((await change("sign-out", { id })).body.servers, "Protected")).toMatchObject({ signIn: "out", status: "unknown" });
+      expect(vault.items).toEqual({});
+      await change("sign-in", { id });
+      await change("remove", { id });
+      expect(vault.items).toEqual({});
+    } finally {
+      await own.stop();
+      await protectedServer.close();
+      daemon = previous;
+    }
   });
 
   it("reads the configs of whoever runs it, and asks the Keychain before the environment", async () => {

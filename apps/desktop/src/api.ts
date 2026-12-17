@@ -20,6 +20,7 @@ export type McpItem = {
   changed: boolean;
   reads: string[];
   missing: string[];
+  signIn: "in" | "out" | null;
   status: "connected" | "failed" | "sign-in" | "off" | "unknown";
   tools: { name: string; writes: boolean }[];
   error: string;
@@ -89,7 +90,7 @@ export function createClient({ port, token }: Connection, fetcher: typeof fetch 
     agents: () => json<AgentSettings>("/agents"),
     saveAgents: (change: Partial<AgentSettings>) => json<AgentSettings>("/agents", change),
     mcp: (projectId: string | null) => json<McpList>(projectId === null ? "/mcp" : `/projects/${projectId}/mcp`),
-    changeMcp: (action: "toggle" | "settings" | "add" | "remove" | "check", body: Record<string, unknown>) => json<McpList>(`/mcp/${action}`, body),
+    changeMcp: (action: "toggle" | "settings" | "add" | "remove" | "check" | "sign-in" | "sign-out", body: Record<string, unknown>) => json<McpList>(`/mcp/${action}`, body),
     testMcp: (server: Record<string, unknown>) => json<McpTest>("/mcp/test", server),
     memory: (projectId: string) => json<Memory[]>(`/projects/${projectId}/memory`),
     addMemory: (projectId: string, text: string) => json<Memory>(`/projects/${projectId}/memory`, { text }),

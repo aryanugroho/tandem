@@ -4,12 +4,15 @@ import { once } from "node:events";
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
+import { type McpServer, serverKey } from "@tandem/agent";
 import type { ModelProvider } from "@tandem/core";
 import { keychainService, type ProviderName, resolveModel, type Run, runFile } from "@tandem/providers";
 import { ensureStorage, openStore } from "@tandem/store";
 import { loadAgentSettings } from "./agents.ts";
 import { type AppOptions, createApp } from "./app.ts";
 import { createMcpService } from "./mcp.ts";
+import { keychainKeep } from "./mcp-keychain.ts";
+import { openPage } from "./open.ts";
 import { createPermissions } from "./permissions.ts";
 import { createQuota } from "./quota.ts";
 import { createProviderService, localURL } from "./providers.ts";
@@ -42,6 +45,8 @@ export type StartOptions = ReturnType<typeof defaultPaths> & {
   userHome?: string;
   /** A Keychain value for an MCP server. Only tests replace it. */
   secret?: (name: string) => string | undefined;
+  /** Opens a sign-in page. Only tests replace it. */
+  browse?: (url: string) => unknown;
 };
 
 // Only accounts made for MCP: a server's config can never name one of Tandem's model keys.
@@ -82,8 +87,11 @@ export async function start(options: StartOptions) {
   const denied = [dataDirectory, agentHomes];
   const storage = ensureStorage(storageRoot);
   const env = options.userHome ? { PATH: process.env["PATH"], HOME: options.userHome } : process.env;
-  const host = { home: path.join(agentHomes, "mcp"), denied, secret: options.secret ?? keychain, env };
-  const mcp = createMcpService({ file: path.join(dataDirectory, "mcp.json"), host, store, storageRoot: storage });
+  // A test that stands in for the Keychain never reaches the real one, sign-ins included.
+  const vault = options.keychain ?? (options.secret ? undefined : runFile);
+  const signIns = vault ? { oauth: (server: McpServer) => keychainKeep(vault, serverKey(server)) } : {};
+  const host = { home: path.join(agentHomes, "mcp"), denied, secret: options.secret ?? keychain, env, ...signIns };
+  const mcp = createMcpService({ file: path.join(dataDirectory, "mcp.json"), host, store, storageRoot: storage, browse: options.browse ?? openPage });
   const handle = createApp({ store, storageRoot: storage, denied, agentHomes, provider, model, mcp, agentsFile, providers, permissions, quota: createQuota(store, permissions), customFile: path.join(dataDirectory, "custom-agents.json"), secret: host.secret, ...open, ...agents });
   const server = createApiServer({ token, allowedOrigins: ["tauri://localhost", ...(options.origins ?? [])], handle });
   server.listen(0, "127.0.0.1");

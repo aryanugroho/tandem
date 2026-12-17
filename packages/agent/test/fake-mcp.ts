@@ -1,4 +1,5 @@
 // A stand-in MCP server for tests. "stdio" (the default) speaks on its pipes.
+import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createMcpHandler, Server, type Tool } from "@modelcontextprotocol/server";
@@ -78,4 +79,90 @@ if (process.argv[2] === "stdio") {
   if (process.env["FAKE_NOTE"] === "crash") process.exit(1);
   if (process.env["FAKE_NOTE"] === "garbage") process.stdout.write("not json\n{}\n");
   serveStdio(() => fake());
+}
+
+/** The same server behind OAuth: registration, a sign-in page that says yes, and tokens that can be spent. */
+export async function listenOAuth() {
+  const state = {
+    access: "",
+    refresh: "",
+    issued: 0,
+    challenge: "",
+    /** What the sign-in page answers with instead of a code. */
+    answer: {} as Record<string, string>,
+    /** Gives no refresh token, so a sign-in lasts as long as its token. */
+    lasting: false,
+    /** Where the metadata sends the browser. */
+    page: "",
+    /** Every address asked for. */
+    asked: [] as string[],
+  };
+  let base = "";
+  let sent = "";
+  const handler = createMcpHandler(() => fake(() => sent));
+  const json = (response: import("node:http").ServerResponse, status: number, body: unknown) =>
+    void response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
+  const server = createServer((request, response) => {
+    void (async () => {
+      const url = new URL(request.url!, base);
+      state.asked.push(url.pathname);
+      const chunks: Buffer[] = [];
+      for await (const chunk of request) chunks.push(chunk as Buffer);
+      const body = Buffer.concat(chunks).toString();
+      if (url.pathname.startsWith("/.well-known/oauth-protected-resource")) return json(response, 200, { resource: `${base}/mcp`, authorization_servers: [base] });
+      if (url.pathname.startsWith("/.well-known/oauth-authorization-server")) {
+        return json(response, 200, {
+          issuer: base,
+          authorization_endpoint: state.page || `${base}/authorize`,
+          token_endpoint: `${base}/token`,
+          registration_endpoint: `${base}/register`,
+          response_types_supported: ["code"],
+          grant_types_supported: ["authorization_code", "refresh_token"],
+          code_challenge_methods_supported: ["S256"],
+          token_endpoint_auth_methods_supported: ["none"],
+        });
+      }
+      if (url.pathname === "/register") return json(response, 201, { ...(JSON.parse(body) as object), client_id: "tandem-test" });
+      if (url.pathname === "/authorize") {
+        state.challenge = url.searchParams.get("code_challenge")!;
+        const back = new URL(url.searchParams.get("redirect_uri")!);
+        for (const [name, value] of Object.entries({ state: url.searchParams.get("state")!, code: "the-code", ...state.answer })) back.searchParams.set(name, value);
+        if (state.answer["error"]) back.searchParams.delete("code");
+        return void response.writeHead(302, { location: back.href }).end();
+      }
+      if (url.pathname === "/token") {
+        const form = new URLSearchParams(body);
+        const verified =
+          form.get("grant_type") === "refresh_token"
+            ? form.get("refresh_token") === state.refresh
+            : form.get("code") === "the-code" && createHash("sha256").update(form.get("code_verifier")!).digest("base64url") === state.challenge;
+        if (!verified) return json(response, 400, { error: "invalid_grant" });
+        state.issued += 1;
+        state.access = `access-token-${state.issued}`;
+        state.refresh = `refresh-token-${state.issued}`;
+        const renewal = state.lasting ? {} : { refresh_token: state.refresh };
+        return json(response, 200, { access_token: state.access, ...renewal, token_type: "Bearer", expires_in: 3600 });
+      }
+      sent = request.headers.authorization ?? "";
+      if (!state.access || sent !== `Bearer ${state.access}`) {
+        return void response.writeHead(401, { "www-authenticate": `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource/mcp"` }).end("unauthorized");
+      }
+      const headers = request.headers as Record<string, string>;
+      const answer = await handler.fetch(new Request(url, { method: request.method!, headers, ...(body ? { body } : {}) }));
+      response.writeHead(answer.status, Object.fromEntries(answer.headers));
+      if (answer.body) for await (const part of answer.body) response.write(part);
+      response.end();
+    })();
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  return {
+    url: `${base}/mcp`,
+    state,
+    async close() {
+      await handler.close();
+      server.closeAllConnections();
+      server.close();
+    },
+  };
 }

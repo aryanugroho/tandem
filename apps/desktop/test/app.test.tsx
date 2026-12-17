@@ -1313,6 +1313,7 @@ describe("MCP servers", () => {
       { name: "read", writes: false },
       { name: "write", writes: true },
     ],
+    signIn: null,
     error: "",
     removable: false,
     ...over,
@@ -1335,6 +1336,21 @@ describe("MCP servers", () => {
     return { me, fake, sent };
   };
   const row = (name: string) => within(screen.getByRole("group", { name }));
+
+  it("signs a server in, waiting for the browser, and out again", async () => {
+    let remote = server("sentry", { status: "sign-in", signIn: "out" });
+    const { me, fake } = await open(() => list([remote]));
+    let answered!: (next: McpList) => void;
+    fake.client.changeMcp.mockImplementationOnce(() => new Promise<McpList>((resolve) => (answered = resolve)));
+    await me.click(await screen.findByRole("button", { name: "Sign in" }));
+    expect(fake.client.changeMcp).toHaveBeenLastCalledWith("sign-in", expect.objectContaining({ id: "sentry" }));
+    expect(screen.getByRole("button", { name: "Waiting for the browser…" })).toHaveProperty("disabled", true);
+    remote = server("sentry", { signIn: "in" });
+    await act(async () => answered(list([remote])));
+    expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
+    await me.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(fake.client.changeMcp).toHaveBeenLastCalledWith("sign-out", expect.objectContaining({ id: "sentry" }));
+  });
 
   it("lists what other tools set up and what was added, and switches them", async () => {
     const found = list(

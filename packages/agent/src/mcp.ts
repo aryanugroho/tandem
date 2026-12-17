@@ -15,6 +15,7 @@ import type { Tool } from "@tandem/core";
 import { agentProfile, commandEnvironment, redact, wrapUntrusted } from "@tandem/tools";
 import { findProgram } from "./acp.ts";
 import { definitionHash, type McpServer, resolveServer, slug, variablesOf } from "./mcp-config.ts";
+import { canSignIn, type OAuthKeep, safeFetch, storedAuth } from "./mcp-oauth.ts";
 import { killTree, visible } from "./process.ts";
 
 /** What connecting needs from the app that hosts the servers. */
@@ -25,6 +26,8 @@ export type McpHost = {
   denied: string[];
   /** A value kept in the Keychain for a server. */
   secret(name: string): string | undefined;
+  /** Where the sign-in of a server over HTTP is kept. Absent, no server is signed in. */
+  oauth?(server: McpServer): OAuthKeep;
   env: NodeJS.ProcessEnv;
   /** Overrides `sandbox-exec`, for tests. */
   sandbox?: string;
@@ -165,12 +168,17 @@ export async function connectMcp(
     } else {
       const address = new URL(url!);
       const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(address.hostname);
+      const keep = canSignIn(server) ? host.oauth?.(server) : undefined;
+      const saved = keep?.read();
+      const hidden = ({ access_token, refresh_token }: { access_token: string; refresh_token?: string | undefined }) =>
+        secrets.push(access_token, ...(refresh_token ? [refresh_token] : []));
+      if (saved?.tokens) hidden(saved.tokens);
       const bare = !Object.keys(headers).length && !secrets.length && !variablesOf(server).length;
       if (address.protocol !== "https:" && !(address.protocol === "http:" && (loopback || bare))) {
         throw new McpError("use https: its keys would be sent in the clear");
       }
       // A redirect could carry the headers somewhere else.
-      const options = { requestInit: { headers, redirect: "error" as const } };
+      const options = { requestInit: { headers, redirect: "error" as const }, ...(saved?.tokens ? { authProvider: storedAuth(keep!, saved, hidden), fetch: safeFetch } : {}) };
       transport = server.sse ? new SSEClientTransport(address, options) : new StreamableHTTPClientTransport(address, options);
     }
 
@@ -210,7 +218,8 @@ export async function connectMcp(
     const message = (error as Error).message;
     const said = errors.trim().split("\n").slice(-3).join("\n");
     const refused = /\b401\b|unauthorized/i.test(`${(error as Error).name} ${message}`);
-    throw new McpError(hide(said ? `${message}\n${said}` : message), refused);
+    const advice = refused && canSignIn(server) && host.oauth ? "\nSign in under Settings, MCP servers." : "";
+    throw new McpError(hide(said ? `${message}\n${said}` : message) + advice, refused);
   }
 }
 

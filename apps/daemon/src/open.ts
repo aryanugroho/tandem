@@ -12,6 +12,11 @@ export type Editor = keyof typeof applications;
 
 export const isEditor = (value: unknown): value is Editor => typeof value === "string" && Object.hasOwn(applications, value);
 
+/** Opens a web page in the user's browser. */
+export async function openPage(url: string, opener = "/usr/bin/open"): Promise<void> {
+  await promisify(execFile)(opener, [url], { timeout: 30_000 });
+}
+
 /** Opens a folder in one of the apps above. Only the user asks for this; it is not an agent's tool. */
 export async function openWith(app: Editor, directory: string, opener = "/usr/bin/open"): Promise<void> {
   await promisify(execFile)(opener, [...applications[app], directory], { timeout: 30_000 });
