@@ -92,8 +92,11 @@ describe("signing in to a server", () => {
     provider.invalidateCredentials!("tokens");
     expect([keep.saved.tokens?.access_token, hidden]).toEqual(["new", ["new"]]);
 
-    keep.clear();
+    keep.saved = { tokens: token("signed in again") };
     provider.saveTokens(token("late"));
+    expect(keep.saved.tokens?.access_token).toBe("signed in again");
+    keep.clear();
+    provider.saveTokens(token("later"));
     expect(keep.saved).toEqual({});
     provider.invalidateCredentials!("all");
     expect(keep.saved).toEqual({});

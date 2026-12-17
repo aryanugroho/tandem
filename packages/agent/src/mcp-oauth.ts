@@ -43,10 +43,11 @@ export function storedAuth(keep: OAuthKeep, saved: OAuthSaved, renewed: (tokens:
     clientInformation: () => now.client,
     tokens: () => now.tokens,
     saveTokens(tokens) {
+      const last = now.tokens?.access_token;
       now = { ...now, tokens };
       renewed(tokens);
-      // Signed out while this connection was open: it stays signed out.
-      if (keep.read().tokens) keep.write(now);
+      // Signed out, or in again, while this connection was open: what is kept is newer.
+      if (keep.read().tokens?.access_token === last) keep.write(now);
     },
     // Signing in is for the user to start, in Settings: the connection fails as refused.
     redirectToAuthorization() {},
