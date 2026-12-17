@@ -8,7 +8,7 @@ import { Composer } from "./Composer.tsx";
 import { Rules } from "./Rules.tsx";
 import { Sidebar } from "./Sidebar.tsx";
 import { ThreadsPanel } from "./Threads.tsx";
-import { compactCount, deriveView, tilde } from "./view.ts";
+import { compactCount, deriveView, tilde, spent } from "./view.ts";
 
 /** How often a conversation that works without this window's stream is read again. */
 export const pollMilliseconds = 1000;
@@ -180,7 +180,7 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
         <header data-tauri-drag-region className="flex h-[48px] shrink-0 items-center gap-space-1 pr-space-3 pl-space-4">
           <h1 className="text-ui-strong">{settings ? "Settings" : sessionId ? (project?.name ?? "Chat") : "New chat"}</h1>
           <p className="truncate text-ui-meta text-ink-2">{!settings && sessionId && project?.folders[0] && tilde(project.folders[0].path)}</p>
-          <p className="ml-auto text-ui-meta text-ink-2">{!settings && view.tokens > 0 && `${compactCount(view.tokens)} tokens`}</p>
+          <p className="ml-auto text-ui-meta text-ink-2">{!settings && view.tokens > 0 && `${spent(view.cost)} · ${compactCount(view.tokens)} tokens`}</p>
           {!settings && !panel && (
             <button type="button" aria-label="Show threads" onClick={() => setPanel(true)} className="flex size-[26px] items-center justify-center">
               <PanelRight size={16} />

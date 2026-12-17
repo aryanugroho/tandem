@@ -1,5 +1,6 @@
 import type { Message, ModelProvider } from "@tandem/core";
 import { redact } from "@tandem/tools";
+import type { Price } from "./models.ts";
 import { jsonSchema, type LanguageModel, type ModelMessage, streamText, tool, type ToolSet } from "ai";
 
 export function toModelMessages(messages: Message[]): ModelMessage[] {
@@ -30,7 +31,7 @@ export function toModelMessages(messages: Message[]): ModelMessage[] {
 }
 
 /** Any AI SDK model behind Tandem's provider contract. Tools run in our loop, never inside the SDK. */
-export function aiSdkProvider(model: LanguageModel, secrets: readonly string[] = []): ModelProvider {
+export function aiSdkProvider(model: LanguageModel, secrets: readonly string[] = [], price?: Price): ModelProvider {
   return {
     async *stream({ system, messages, tools, signal }) {
       const toolSet: ToolSet = Object.fromEntries(
@@ -59,7 +60,9 @@ export function aiSdkProvider(model: LanguageModel, secrets: readonly string[] =
         }
         if (part.type === "finish") {
           const { inputTokens = 0, outputTokens = 0 } = part.totalUsage;
-          yield { type: "usage", inputTokens, outputTokens };
+          const rates = price?.(inputTokens);
+          const cost = rates && (inputTokens * rates[0] + outputTokens * rates[1]) / 1_000_000;
+          yield { type: "usage", inputTokens, outputTokens, ...(cost === undefined ? {} : { cost }) };
         }
       }
     },

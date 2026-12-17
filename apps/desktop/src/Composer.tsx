@@ -1,8 +1,52 @@
-import { ArrowUp, Laptop, Square } from "@wonderblok/icons/react";
+import { ArrowUp, Check, Cpu, GitBranch, Laptop, Moon, Square } from "@wonderblok/icons/react";
 import { useState } from "react";
 import { BrandMark, modelName, vendorName } from "./parts.tsx";
 
 type Props = { model: string; running: boolean; onSend(text: string): void; onStop(): void };
+
+function WhereThreadsRun() {
+  const [open, setOpen] = useState(false);
+  const facts = [
+    [GitBranch, "Worktree in ~/Tandem/.worktrees"],
+    [Moon, "Pauses when the Mac sleeps"],
+  ] as const;
+  return (
+    <span className="relative" onKeyDown={(event) => event.key === "Escape" && setOpen(false)}>
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex items-center gap-space-1 text-ui-meta text-ink-2">
+        <Laptop size={12} aria-hidden="true" />
+        This Mac
+      </button>
+      {open && (
+        <div
+          role="dialog"
+          aria-label="Where threads run"
+          className="absolute bottom-[32px] left-0 flex w-[440px] flex-col gap-space-3 rounded-radius-ml border border-line bg-surface p-space-3 shadow-lg"
+        >
+          <p className="text-ui-meta text-ink-2">Where threads run</p>
+          <div className="flex flex-col gap-space-2 rounded-radius-md bg-accent-bg p-space-3">
+            <p className="flex items-center gap-space-2 text-ui-strong">
+              <Laptop size={14} className="text-accent" aria-hidden="true" />
+              This Mac
+              <Check size={14} className="ml-auto text-accent" aria-hidden="true" />
+            </p>
+            <p className="text-ui-meta text-ink-2">Uses your worktrees, tools and keys.</p>
+            {facts.map(([Icon, fact]) => (
+              <p key={fact} className="flex items-center gap-space-2 text-ui-small text-ink-2">
+                <Icon size={14} aria-hidden="true" />
+                {fact}
+              </p>
+            ))}
+          </div>
+          <p className="flex items-center gap-space-2">
+            <Cpu size={14} className="text-ink-2" aria-hidden="true" />
+            Runtime
+            <span className="ml-auto text-ink-2">Native</span>
+          </p>
+        </div>
+      )}
+    </span>
+  );
+}
 
 export function Composer({ model, running, onSend, onStop }: Props) {
   const [text, setText] = useState("");
@@ -34,10 +78,7 @@ export function Composer({ model, running, onSend, onStop }: Props) {
             {modelName(model)}
             <span className="text-ui-meta text-ink-2">{vendorName(model)}</span>
           </span>
-          <span className="flex items-center gap-space-1 text-ui-meta text-ink-2">
-            <Laptop size={12} aria-hidden="true" />
-            This Mac
-          </span>
+          <WhereThreadsRun />
         </div>
         <button
           type="button"

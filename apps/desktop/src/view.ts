@@ -45,13 +45,15 @@ export type Item =
   | ({ kind: "compaction"; seq: number; at: number } & Omit<Extract<AgentEvent, { type: "compacted" }>, "type">)
   | { kind: "notice"; seq: number; text: string };
 
-export type View = { items: Item[]; threads: Map<string, ThreadView>; tokens: number };
+/** `cost` is null once any part of the conversation ran on a model without a known price. */
+export type View = { items: Item[]; threads: Map<string, ThreadView>; tokens: number; cost: number | null };
 
 /** Everything the chat and the threads panel show, built from the session's event log. */
 export function deriveView(events: StoredEvent[], running: boolean): View {
   const items: Item[] = [];
   const threads = new Map<string, ThreadView>();
   let tokens = 0;
+  let cost: number | null = 0;
   let originAt = 0;
   let plan: Extract<Item, { kind: "plan" }> | undefined;
   const coordinatorSteps: Step[] = [];
@@ -67,7 +69,10 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
   };
 
   for (const { seq, at, threadId, event } of events) {
-    if (event.type === "usage") tokens += event.inputTokens + event.outputTokens;
+    if (event.type === "usage") {
+      tokens += event.inputTokens + event.outputTokens;
+      cost = cost === null || event.cost === undefined ? null : cost + event.cost;
+    }
     if (event.type === "thread-start") {
       const id = threadId!;
       const { title, brief, edits = false, worktree, inPlace } = event;
@@ -152,7 +157,7 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
 
   // A thread with no end in a session that is not working was cut off with the daemon.
   if (!running) for (const thread of threads.values()) if (thread.status === "running") thread.status = "interrupted";
-  return { items, threads, tokens };
+  return { items, threads, tokens, cost };
 }
 
 /** A path under the home folder, the way people read it. */
@@ -176,3 +181,5 @@ export function duration(milliseconds: number): string {
 }
 
 export const compactCount = (count: number) => (count < 1000 ? String(count) : `${Math.round(count / 1000)}k`);
+
+export const spent = (cost: number | null) => (cost === null ? "cost unknown" : cost < 0.01 ? "<$0.01" : `$${cost.toFixed(2)}`);
