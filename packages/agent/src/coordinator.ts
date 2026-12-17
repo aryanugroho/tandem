@@ -48,18 +48,25 @@ function planTasks(input: unknown): PlanTask[] {
 type FileTools = (role: Role, threadId: string | null) => Tool[];
 
 function fileTools(options: TurnOptions, policy: Policy, cwd: string, checkpoint: number): FileTools {
-  // What the user allowed for the rest of this run: a file, or one exact command.
-  const allowed = new Set<string>();
+  // What the user allowed for the rest of this run: a file, or one exact command with its network access.
+  // A command approval lasts only until something changes, since the same command then runs other code.
+  const files = new Set<string>();
+  const commands = new Set<string>();
   return (role, threadId) => {
     async function approve(request: ApprovalRequest) {
-      const key = JSON.stringify([request.tool === "run_command", request.path, request.tool === "run_command" && request.preview]);
+      const command = request.tool === "run_command";
+      const allowed = command ? commands : files;
+      const key = command ? JSON.stringify([request.path, request.preview]) : request.path;
       if (allowed.has(key)) return true;
       const approvalId = randomUUID();
       options.emit(threadId, { type: "approval", approvalId, ...request });
       const answer = await options.approve(approvalId);
       options.emit(threadId, { type: "approval-answer", approvalId, answer });
+      if (answer === "deny") return false;
+      // Any other command may have changed what an earlier one runs.
+      if (command) commands.clear();
       if (answer === "turn") allowed.add(key);
-      return answer !== "deny";
+      return true;
     }
     return [
       ...readTools(role, policy, cwd),
@@ -68,6 +75,7 @@ function fileTools(options: TurnOptions, policy: Policy, cwd: string, checkpoint
         record(change) {
           const seq = options.store.addChange(options.sessionId, checkpoint, change);
           return (written) => {
+            commands.clear();
             if (written) options.emit(threadId, { type: "changed", checkpoint, path: change.path });
             else options.store.removeChange(seq);
           };

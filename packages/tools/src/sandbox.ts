@@ -10,7 +10,15 @@ const homeSecrets = [
 ];
 
 const quoted = (value: string) => JSON.stringify(value);
-const under = (folder: string) => `(subpath ${quoted(canonicalPath(folder))})`;
+// Inside another sandbox some folders cannot even be resolved; the path as given still names them.
+function resolved(folder: string): string {
+  try {
+    return canonicalPath(folder);
+  } catch {
+    return folder;
+  }
+}
+const under = (folder: string) => `(subpath ${quoted(resolved(folder))})`;
 // The sandbox matches case exactly while macOS volumes do not, so every letter matches both.
 const anyCase = (text: string) => text.replace(/[a-z]/g, (letter) => `[${letter}${letter.toUpperCase()}]`);
 const matching = (folder: string, pattern: string) => `(require-all ${under(folder)} (regex #"${pattern}"))`;
@@ -27,7 +35,8 @@ const templates = `/${anyCase("\\.env")}\\.(${anyCase("example")}|${anyCase("sam
 /** Never written by a command: they run code later, or steer agents. */
 const protectedFiles = [
   `/\\.(${["husky", "vscode", "claude", "cursor", "codex", "gemini", "agents"].map(anyCase).join("|")})(/|$)`,
-  `/\\.${anyCase("git")}/(${anyCase("hooks")}|${anyCase("config")})(/|$)`,
+  // At any depth: submodules and worktrees keep hooks and config further down.
+  `/\\.${anyCase("git")}/(.*/)?(${anyCase("hooks")}(/|$)|${anyCase("config")}[^/]*$)`,
   `/(\\.${anyCase("mcp")}\\.${anyCase("json")}|${anyCase("agents")}\\.${anyCase("md")}|${anyCase("claude")}\\.${anyCase("md")}|${anyCase("gemini")}\\.${anyCase("md")})$`,
 ];
 
@@ -57,6 +66,8 @@ export function sandboxProfile(policy: Policy, temporary: string, network: boole
     `(deny file-read* file-write* ${[...secrets, ...(policy.denied ?? []).map(under)].join(" ")})`,
     // The Keychain, other apps and other processes are ways out of the sandbox.
     '(deny mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd"))',
+    // Programs that hand work to something running outside the sandbox.
+    `(deny process-exec ${["/bin/launchctl", "/usr/bin/crontab", "/usr/bin/at", "/usr/bin/batch", "/usr/bin/osascript", "/usr/bin/open"].map((program) => `(literal ${quoted(program)})`).join(" ")})`,
     "(deny appleevent-send)",
     "(deny lsopen)",
     "(deny signal)",

@@ -15,7 +15,7 @@ import {
 
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "tandem-command-test-")));
 const at = (...parts: string[]) => path.join(root, ...parts);
-for (const dir of ["project/memory", "project/.git/hooks", "library", "outside", "data"]) mkdirSync(at(dir), { recursive: true });
+for (const dir of ["project/memory", "project/.git/hooks", "project/.git/modules/s/hooks", "project/.git/worktrees/w", "library", "outside", "data"]) mkdirSync(at(dir), { recursive: true });
 writeFileSync(at("project", ".env"), "TOKEN=in-env-file");
 writeFileSync(at("project", ".env.example"), "TOKEN=template");
 writeFileSync(at("data", "daemon.json"), "launch-token");
@@ -50,7 +50,7 @@ describe("showCommand and commandEnvironment", () => {
   it("passes on no credentials", () => {
     const env = { PATH: "/custom:/bin", HOME: "/h", OPENAI_API_KEY: "1", GH_TOKEN: "2", AWS_PROFILE: "3", SSH_AUTH_SOCK: "4", TANDEM_DATA: "5", DB_PASSWORD: "6" };
     const safe = commandEnvironment(env, "/t");
-    expect(Object.keys(safe).sort()).toEqual(["HOME", "PATH", "TMPDIR"]);
+    expect(Object.keys(safe).sort()).toEqual(["HOME", "PATH", "TANDEM_SANDBOX", "TMPDIR"]);
     expect(safe["PATH"]!.startsWith("/custom:/bin:/opt/homebrew/bin")).toBe(true);
     expect(commandEnvironment({}, "/t")["PATH"]).toContain("/usr/bin");
   });
@@ -61,6 +61,9 @@ describe("sandboxProfile", () => {
     const bare = { folders: [], rules: [], allowedHosts: [] };
     expect(sandboxProfile(bare, root, false)).toContain("(deny network*)");
     expect(sandboxProfile(bare, root, true)).not.toContain("network");
+    // A folder that cannot be resolved keeps the name it was given.
+    writeFileSync(at("file"), "");
+    expect(sandboxProfile({ ...bare, denied: [at("file", "below")] }, root, true)).toContain(at("file", "below"));
   });
 });
 
@@ -77,7 +80,7 @@ describe("run_command", () => {
     await run({ argv: ["echo", "saved"] });
     expect(asked).toHaveLength(before);
     await run({ argv: ["echo", "saved"], network: true });
-    expect(asked.at(-1)!.reason).toBe("it needs the network");
+    expect(asked.at(-1)).toMatchObject({ reason: "it needs the network", preview: "echo saved\n(with network access)" });
   });
   it("runs nothing that was refused, malformed or too long to show", async () => {
     const touch = { argv: ["touch", at("project", "made")] };
@@ -106,15 +109,23 @@ describe("run_command", () => {
   });
 });
 
-// The real profile, which only macOS can apply.
-describe.runIf(process.platform === "darwin")("the macOS sandbox", () => {
+// The real profile, which only macOS can apply, and not from inside itself.
+describe.runIf(process.platform === "darwin" && !process.env["TANDEM_SANDBOX"])("the macOS sandbox", () => {
   const real = (script: string, network = false) =>
     run({ argv: ["/bin/sh", "-c", script], network }, { sandbox: "/usr/bin/sandbox-exec" });
+
+  // Each of these is harmless even if it were allowed: it only asks for a version or reads a test file.
+  it("does not start helpers that act outside it, or follow links to secrets", async () => {
+    await expect(real("launchctl version")).rejects.toThrow("not permitted");
+    await expect(real("osascript -e 1")).rejects.toThrow("not permitted");
+    await expect(real("ln .env copy && cat copy")).rejects.toThrow("not permitted");
+    await expect(real("ln -s .env link && cat link")).rejects.toThrow("not permitted");
+  });
 
   it("writes in the project and its own temporary folder, nowhere else", async () => {
     await real('echo ok > made.txt && echo ok > "$TMPDIR/t"');
     expect(readFileSync(at("project", "made.txt"), "utf8")).toBe("ok\n");
-    for (const target of [at("outside", "x"), at("library", "x"), "memory/x", "AGENTS.md", "agents.MD", ".git/hooks/pre-commit", ".env"]) {
+    for (const target of [at("outside", "x"), at("library", "x"), "memory/x", "AGENTS.md", "agents.MD", ".git/hooks/pre-commit", ".git/modules/s/hooks/h", ".git/modules/s/config", ".git/worktrees/w/config.worktree", ".env"]) {
       await expect(real(`echo bad > ${target}`)).rejects.toThrow("not permitted");
     }
   });
@@ -122,7 +133,8 @@ describe.runIf(process.platform === "darwin")("the macOS sandbox", () => {
     await expect(real("cat .env")).rejects.toThrow("not permitted");
     await expect(real("cat .env.example")).resolves.toContain("template");
     await expect(real(`cat ${at("data", "daemon.json")}`)).rejects.toThrow("not permitted");
-    await expect(real("security find-generic-password -s dev.tandem.app -w")).rejects.toThrow("exit code");
+    // Succeeds without a sandbox.
+    await expect(real("security list-keychains")).rejects.toThrow("exit code");
   });
   it("cannot leave this machine or signal other processes", async () => {
     await expect(real(`kill -0 ${process.pid}`)).rejects.toThrow("not permitted");

@@ -29,7 +29,8 @@ const toolPaths = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/
 export function commandEnvironment(env: NodeJS.ProcessEnv, temporary: string): NodeJS.ProcessEnv {
   const kept = Object.entries(env).filter(([name]) => !secretVariable.test(name));
   const search = [...new Set([...(env["PATH"] ?? "").split(":").filter(Boolean), ...toolPaths])];
-  return { ...Object.fromEntries(kept), PATH: search.join(":"), TMPDIR: temporary };
+  // Programs can tell they are confined: a sandbox cannot be applied inside a sandbox.
+  return { ...Object.fromEntries(kept), PATH: search.join(":"), TMPDIR: temporary, TANDEM_SANDBOX: "1" };
 }
 
 /** The command as the user sees it: every argument's boundaries and hidden characters are visible. */
@@ -114,7 +115,9 @@ export function commandTool(role: Role, policy: Policy, cwd: string, options: Co
       if (shown.length > maxShown) throw new Error("the command is too long to show for approval; put it in a script file");
       if (decision.kind === "ask" || network) {
         const reason = network ? "it needs the network" : (decision as { reason: string }).reason;
-        const request = { tool: "run_command", path: decision.path!, reason, preview: redact(shown) };
+        // The preview is what gets approved, so it says whether the network is included.
+        const preview = `${redact(shown)}${network ? "\n(with network access)" : ""}`;
+        const request = { tool: "run_command", path: decision.path!, reason, preview };
         if (!(await approve(request))) throw new Error("the user did not allow this command");
       }
       const temporary = canonicalPath(mkdtempSync(path.join(tmpdir(), "tandem-command-")));

@@ -22,6 +22,8 @@
 
 - An allowed command runs the project's own code. The sandbox limits what that code can reach, but it can change any other file in the project, without a checkpoint: undo does not cover commands.
 - The sandbox blocks known ways out; it starts from allow, so it is not a proof that there are none. Unix sockets (Docker, for example) are blocked only together with the network.
+- Connections to this machine are allowed, so a local HTTP or SOCKS proxy gives a command the network after all.
+- Escape routes such as scheduling a job or attaching a debugger are not covered by an automated test.
 - ACP agents run as your user, outside this sandbox. Before they ship they need the same confinement.
 - ACP agents bring their own tools. Tandem can only restrict their working directory and answer their permission requests.
 - A path can change between the check and the use. A rename replaces a final link, but a parent folder swapped for a link in that instant is not detected.
