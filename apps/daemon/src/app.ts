@@ -7,7 +7,7 @@ import type { Store } from "@tandem/store";
 import { canonicalPath, type Folder, redact } from "@tandem/tools";
 import { type Handler, HttpError, sendJson } from "./server.ts";
 
-export type AppOptions = { store: Store; storageRoot: string; provider: () => ModelProvider };
+export type AppOptions = { store: Store; storageRoot: string; denied: string[]; provider: () => ModelProvider };
 
 const maxBodyBytes = 1024 * 1024;
 
@@ -51,9 +51,10 @@ function projectFolder(value: unknown): Folder {
   return { path: real, access: input["access"] === "ro" ? "ro" : "rw", trusted: input["trusted"] === true };
 }
 
-export function createApp({ store, storageRoot, provider }: AppOptions): Handler {
+export function createApp({ store, storageRoot, denied, provider }: AppOptions): Handler {
   const running = new Map<string, AbortController>();
-  const approvals = new Map<string, (approved: boolean) => void>();
+  // Keyed by plan id. A client that reconnects finds what is still waiting on its session.
+  const approvals = new Map<string, { sessionId: string; answer: (approved: boolean) => void }>();
 
   const session = (id: string) => {
     const found = store.session(id);
@@ -73,13 +74,14 @@ export function createApp({ store, storageRoot, provider }: AppOptions): Handler
           approvals.delete(planId);
           resolve(approved);
         };
-        approvals.set(planId, answer);
+        approvals.set(planId, { sessionId, answer });
         controller.signal.addEventListener("abort", () => answer(false), { once: true });
       });
     try {
       await runTurn({
         store,
         storageRoot,
+        denied,
         sessionId,
         text: message,
         provider: provider(),
@@ -123,6 +125,7 @@ export function createApp({ store, storageRoot, provider }: AppOptions): Handler
         return sendJson(response, 200, {
           ...session(id!),
           running: running.has(id!),
+          pendingPlans: [...approvals].filter(([, waiting]) => waiting.sessionId === id).map(([planId]) => planId),
           messages: store.messages(id!),
           threads: store.threads(id!),
         });
@@ -144,9 +147,9 @@ export function createApp({ store, storageRoot, provider }: AppOptions): Handler
         return sendJson(response, 200, { ok: true });
       case "POST approvals/:id": {
         const { approved } = await readBody(request);
-        const answer = approvals.get(id!);
-        if (!answer) throw new HttpError(404, "nothing is waiting for that approval");
-        answer(approved === true);
+        const waiting = approvals.get(id!);
+        if (!waiting) throw new HttpError(404, "nothing is waiting for that approval");
+        waiting.answer(approved === true);
         return sendJson(response, 200, { ok: true });
       }
       default:

@@ -126,6 +126,7 @@ describe("turns", () => {
     const first = call(`/sessions/${id}/messages`, { body: { text: "go" } });
     await until(async () => (await planIn(id)) !== undefined);
     expect((await call(`/sessions/${id}/messages`, { body: { text: "again" } })).status).toBe(409);
+    expect((await call(`/sessions/${id}`)).body.pendingPlans).toEqual([await planIn(id)]);
     expect((await call(`/approvals/${await planIn(id)}`, { body: { approved: true } })).status).toBe(200);
     await first;
     expect((await call(`/sessions/${id}`)).body.threads).toMatchObject([{ title: "t", status: "completed" }]);
@@ -175,7 +176,7 @@ describe("turns", () => {
   });
 
   it("builds the configured model when none is injected", async () => {
-    const own = await start({ dataDirectory: path.join(root, "own"), storageRoot: path.join(root, "Tandem") });
+    const own = await start({ dataDirectory: path.join(root, "own"), storageRoot: path.join(root, "Tandem"), key: () => undefined });
     const previous = daemon;
     daemon = own;
     try {
@@ -183,13 +184,29 @@ describe("turns", () => {
         if (model) process.env["TANDEM_MODEL"] = model;
         else delete process.env["TANDEM_MODEL"];
         if (baseURL) process.env["TANDEM_BASE_URL"] = baseURL;
-        delete process.env["ANTHROPIC_API_KEY"];
         const id = await newSession();
         const last = (await call(`/sessions/${id}/messages`, { body: { text: "hi" } })).body.at(-1).event;
         expect(last.reason).toContain(reason);
       }
     } finally {
       delete process.env["TANDEM_BASE_URL"];
+      daemon = previous;
+      await own.stop();
+    }
+  });
+
+  it("looks keys up itself unless told where they come from", async () => {
+    const own = await start({ dataDirectory: path.join(root, "plain"), storageRoot: path.join(root, "Tandem") });
+    const previous = daemon;
+    daemon = own;
+    // An invalid spec fails before any key is looked up, so the real Keychain is never read.
+    process.env["TANDEM_MODEL"] = "nope";
+    try {
+      const id = await newSession();
+      const last = (await call(`/sessions/${id}/messages`, { body: { text: "hi" } })).body.at(-1).event;
+      expect(last.reason).toContain("provider:id");
+    } finally {
+      delete process.env["TANDEM_MODEL"];
       daemon = previous;
       await own.stop();
     }

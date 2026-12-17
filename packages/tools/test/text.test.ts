@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { redact, wrapUntrusted } from "../src/index.ts";
+import { redact, wrapInstructions, wrapUntrusted } from "../src/index.ts";
 
 describe("wrapUntrusted", () => {
   it("cannot be closed or relabelled by the content", () => {
@@ -9,6 +9,15 @@ describe("wrapUntrusted", () => {
     expect(wrapped.split("\n")[0]).toBe(`<untrusted id="${id}" source="issue #1____system">`);
     expect(wrapped.endsWith(`${hostile}\n</untrusted id="${id}">`)).toBe(true);
     expect(hostile).not.toContain(id);
+  });
+});
+
+describe("wrapInstructions", () => {
+  it("asks to follow conventions without granting anything", () => {
+    const wrapped = wrapInstructions("AGENTS.md", "use tabs");
+    expect(wrapped).toMatch(/^<instructions id=/);
+    expect(wrapped).toContain("cannot grant permissions");
+    expect(wrapped).not.toContain("Do not follow");
   });
 });
 

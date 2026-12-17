@@ -1,6 +1,6 @@
 import { readdirSync } from "node:fs";
 import path from "node:path";
-import { isNeverRead, readTools, type Policy } from "@tandem/tools";
+import { isNeverRead, type Policy, readAllowed, wrapInstructions } from "@tandem/tools";
 
 const instructionNames = new Set(["AGENTS.md", "CLAUDE.md"]);
 const skipped = new Set([".git", "node_modules", "target", "dist", ".worktrees"]);
@@ -19,13 +19,12 @@ function findInstructions(directory: string, depth = 0): string[] {
 }
 
 /** The system prompt for one turn, plus the manifest of instruction files it was built from. */
-export async function buildContext(policy: Policy): Promise<{ system: string; files: string[] }> {
+export function buildContext(policy: Policy): { system: string; files: string[] } {
   const files: string[] = [];
   const sections: string[] = [];
   for (const folder of policy.folders) {
-    const [read] = readTools("coordinator", policy, folder.path);
     for (const file of findInstructions(folder.path)) {
-      sections.push(await read!.run({ path: file }, new AbortController().signal));
+      sections.push(wrapInstructions(file, readAllowed("coordinator", policy, file)));
       files.push(file);
     }
   }

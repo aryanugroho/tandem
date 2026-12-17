@@ -4,7 +4,7 @@ import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import type { ModelProvider } from "@tandem/core";
-import { resolveModel } from "@tandem/providers";
+import { type ProviderName, resolveModel } from "@tandem/providers";
 import { ensureStorage, openStore } from "@tandem/store";
 import { createApp } from "./app.ts";
 import { createApiServer } from "./server.ts";
@@ -18,7 +18,11 @@ export function defaultPaths(env: NodeJS.ProcessEnv = process.env) {
   };
 }
 
-export type StartOptions = ReturnType<typeof defaultPaths> & { provider?: () => ModelProvider };
+export type StartOptions = ReturnType<typeof defaultPaths> & {
+  provider?: () => ModelProvider;
+  /** Where API keys come from; the Keychain when not given. */
+  key?: (provider: ProviderName) => string | undefined;
+};
 
 /** Starts on a free loopback port with a fresh token for this launch. */
 export async function start(options: StartOptions) {
@@ -30,10 +34,12 @@ export async function start(options: StartOptions) {
     options.provider ??
     (() => {
       const baseURL = process.env["TANDEM_BASE_URL"];
-      return resolveModel(process.env["TANDEM_MODEL"] ?? defaultModel, baseURL ? { baseURL } : {});
+      const { key } = options;
+      const spec = process.env["TANDEM_MODEL"] ?? defaultModel;
+      return resolveModel(spec, { ...(baseURL ? { baseURL } : {}), ...(key ? { key } : {}) });
     });
   const token = randomBytes(32).toString("hex");
-  const handle = createApp({ store, storageRoot: ensureStorage(storageRoot), provider });
+  const handle = createApp({ store, storageRoot: ensureStorage(storageRoot), denied: [dataDirectory], provider });
   const server = createApiServer({ token, allowedOrigins: ["tauri://localhost"], handle });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");

@@ -259,6 +259,9 @@ importers:
       '@tandem/core':
         specifier: workspace:*
         version: link:../core
+      '@tandem/tools':
+        specifier: workspace:*
+        version: link:../tools
       ai:
         specifier: 7.1.10
         version: 7.1.10(zod@4.6.7)

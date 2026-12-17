@@ -2,7 +2,7 @@ import { closeSync, constants, fstatSync, openSync, readdirSync, readFileSync } 
 import path from "node:path";
 import type { Tool } from "@tandem/core";
 import { isNeverRead } from "./never-read.ts";
-import { decide, type Policy, type Role } from "./policy.ts";
+import { decide, isDenied, type Policy, type Role } from "./policy.ts";
 import { redact } from "./redact.ts";
 import { wrapUntrusted } from "./untrusted.ts";
 
@@ -30,11 +30,11 @@ function readText(file: string): string {
 }
 
 // Links are not followed: what they point at is only reachable by reading it, which is checked.
-function* walk(directory: string): Generator<string> {
+function* walk(directory: string, policy: Policy): Generator<string> {
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
     const full = path.join(directory, entry.name);
-    if (isNeverRead(full)) continue;
-    if (entry.isDirectory() && !skippedDirectories.has(entry.name)) yield* walk(full);
+    if (isNeverRead(full) || isDenied(policy, full)) continue;
+    if (entry.isDirectory() && !skippedDirectories.has(entry.name)) yield* walk(full, policy);
     if (entry.isFile()) yield full;
   }
 }
@@ -45,6 +45,13 @@ const object = (properties: Record<string, string>) => ({
   required: Object.keys(properties),
   additionalProperties: false,
 });
+
+/** The text of a file, if the policy lets this role read it. */
+export function readAllowed(role: Role, policy: Policy, file: string): string {
+  const decision = decide(role, { type: "read", path: file }, policy);
+  if (decision.kind !== "allow") throw new Error(decision.reason);
+  return redact(readText(decision.path!));
+}
 
 /** Read-only file tools. Relative paths start at `cwd`. Every access goes through `decide`. */
 export function readTools(role: Role, policy: Policy, cwd: string): Tool[] {
@@ -85,7 +92,7 @@ export function readTools(role: Role, policy: Policy, cwd: string): Tool[] {
         const directory = allowed(input);
         const needle = stringInput(input, "text").toLowerCase();
         const found: string[] = [];
-        for (const file of walk(directory)) {
+        for (const file of walk(directory, policy)) {
           signal.throwIfAborted();
           let content: string;
           try {

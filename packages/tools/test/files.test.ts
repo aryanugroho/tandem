@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { readTools } from "../src/index.ts";
+import { readAllowed, readTools } from "../src/index.ts";
 
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "tandem-files-")));
 const project = path.join(root, "project");
@@ -41,6 +41,13 @@ describe("read_file", () => {
   });
 });
 
+describe("readAllowed", () => {
+  it("applies the same policy to direct reads", () => {
+    expect(readAllowed("coordinator", policy, path.join(project, "src", "a.ts"))).toContain("const Token");
+    expect(() => readAllowed("coordinator", policy, path.join(project, ".env"))).toThrow("never read");
+  });
+});
+
 describe("list_directory", () => {
   it("hides secrets", async () => {
     const output = await run("list_directory", { path: "." });
@@ -51,6 +58,10 @@ describe("list_directory", () => {
 });
 
 describe("search_files", () => {
+  it("skips Tandem's own data", async () => {
+    const [, , search] = readTools("researcher", { ...policy, denied: [path.join(project, "src")] }, project);
+    expect(await search!.run({ path: ".", text: "const Token" }, new AbortController().signal)).toContain("no matches");
+  });
   it("skips secrets, links, dependencies and big files", async () => {
     const output = await run("search_files", { path: ".", text: "TOKEN" });
     expect(output).toContain("src/a.ts:1: const Token = 1;");

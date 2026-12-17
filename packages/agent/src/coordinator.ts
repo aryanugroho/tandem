@@ -12,6 +12,8 @@ export type TurnOptions = {
   store: Store;
   provider: ModelProvider;
   storageRoot: string;
+  /** Folders no agent may touch, such as the daemon's data directory. */
+  denied?: string[];
   sessionId: string;
   text: string;
   signal: AbortSignal;
@@ -104,7 +106,8 @@ export async function runTurn(options: TurnOptions): Promise<void> {
   const project = session.projectId ? store.project(session.projectId)! : undefined;
   // The storage folder is part of every project and chat.
   const storage: Folder = { path: options.storageRoot, access: "rw", trusted: true };
-  const policy: Policy = { folders: [...(project?.folders ?? []), storage], rules: [], allowedHosts: [] };
+  const folders = [...(project?.folders ?? []), storage];
+  const policy: Policy = { folders, rules: [], allowedHosts: [], denied: options.denied ?? [] };
   const cwd = policy.folders[0]!.path;
 
   const origin = store.addMessage(sessionId, { role: "user", text: options.text });
@@ -114,7 +117,7 @@ export async function runTurn(options: TurnOptions): Promise<void> {
     for (; saved < messages.length; saved++) store.addMessage(sessionId, messages[saved]!);
   };
 
-  const { system, files } = await buildContext(policy);
+  const { system, files } = buildContext(policy);
   emit(null, { type: "context", files });
   const events = runAgent({
     provider: options.provider,

@@ -10,11 +10,18 @@ export const providerNames = ["anthropic", "openai", "google", "openai-compatibl
 export type ProviderName = (typeof providerNames)[number];
 export const keychainService = "dev.tandem.app";
 
+// Always passed to the SDKs: they otherwise read *_BASE_URL from the environment and send the key there.
+export const apiHosts = {
+  anthropic: "https://api.anthropic.com/v1",
+  openai: "https://api.openai.com/v1",
+  google: "https://generativelanguage.googleapis.com/v1beta",
+} as const;
+
 type Run = (file: string, args: string[]) => string;
-const runSecurity: Run = (file, args) => execFileSync(file, args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+export const runFile: Run = (file, args) => execFileSync(file, args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
 
 /** Keys live in the macOS Keychain. An environment variable is accepted for development. */
-export function apiKey(provider: ProviderName, env: NodeJS.ProcessEnv = process.env, run: Run = runSecurity) {
+export function apiKey(provider: ProviderName, env: NodeJS.ProcessEnv = process.env, run: Run = runFile) {
   const fromEnv = env[`${provider.toUpperCase().replace("-", "_")}_API_KEY`];
   if (fromEnv) return fromEnv;
   try {
@@ -27,7 +34,7 @@ export function apiKey(provider: ProviderName, env: NodeJS.ProcessEnv = process.
 /** Builds a provider from "name:model-id". Model ids are configuration, not code. */
 export function resolveModel(
   spec: string,
-  options: { key?: (provider: ProviderName) => string | undefined; baseURL?: string } = {},
+  options: { key?: (provider: ProviderName) => string | undefined; baseURL?: string; fetch?: typeof fetch } = {},
 ): ModelProvider {
   const separator = spec.indexOf(":");
   const name = spec.slice(0, separator) as ProviderName;
@@ -36,16 +43,17 @@ export function resolveModel(
     throw new Error(`model must look like provider:id, with provider one of ${providerNames.join(", ")}`);
   }
   const key = (options.key ?? apiKey)(name);
+  const known = key ? [key] : [];
+  const custom = options.fetch ? { fetch: options.fetch } : {};
   if (name === "openai-compatible") {
     // A local server such as Ollama needs a URL and usually no key.
     if (!options.baseURL) throw new Error("openai-compatible needs a base URL");
-    return aiSdkProvider(
-      createOpenAICompatible({ name, baseURL: options.baseURL, ...(key ? { apiKey: key } : {}) })(model),
-    );
+    const settings = { name, baseURL: options.baseURL, ...custom, ...(key ? { apiKey: key } : {}) };
+    return aiSdkProvider(createOpenAICompatible(settings)(model), known);
   }
   if (!key) throw new Error(`no API key for ${name}. Run: tandem key set ${name}`);
-  const settings = { apiKey: key };
-  if (name === "anthropic") return aiSdkProvider(createAnthropic(settings)(model));
-  if (name === "openai") return aiSdkProvider(createOpenAI(settings)(model));
-  return aiSdkProvider(createGoogle(settings)(model));
+  const settings = { apiKey: key, baseURL: apiHosts[name], ...custom };
+  if (name === "anthropic") return aiSdkProvider(createAnthropic(settings)(model), known);
+  if (name === "openai") return aiSdkProvider(createOpenAI(settings)(model), known);
+  return aiSdkProvider(createGoogle(settings)(model), known);
 }

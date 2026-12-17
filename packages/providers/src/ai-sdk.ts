@@ -1,4 +1,5 @@
 import type { Message, ModelProvider } from "@tandem/core";
+import { redact } from "@tandem/tools";
 import { jsonSchema, type LanguageModel, type ModelMessage, streamText, tool, type ToolSet } from "ai";
 
 export function toModelMessages(messages: Message[]): ModelMessage[] {
@@ -29,7 +30,7 @@ export function toModelMessages(messages: Message[]): ModelMessage[] {
 }
 
 /** Any AI SDK model behind Tandem's provider contract. Tools run in our loop, never inside the SDK. */
-export function aiSdkProvider(model: LanguageModel): ModelProvider {
+export function aiSdkProvider(model: LanguageModel, secrets: readonly string[] = []): ModelProvider {
   return {
     async *stream({ system, messages, tools, signal }) {
       const toolSet: ToolSet = Object.fromEntries(
@@ -47,7 +48,11 @@ export function aiSdkProvider(model: LanguageModel): ModelProvider {
         onError: () => {},
       });
       for await (const part of result.stream) {
-        if (part.type === "error") throw part.error;
+        // An error text can echo the request, key included.
+        if (part.type === "error") {
+          const reason = part.error instanceof Error ? part.error.message : String(part.error);
+          throw new Error(redact(reason, secrets));
+        }
         if (part.type === "text-delta") yield { type: "text", text: part.text };
         if (part.type === "tool-call") {
           yield { type: "tool-call", call: { id: part.toolCallId, name: part.toolName, input: part.input } };

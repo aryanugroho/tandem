@@ -1,4 +1,5 @@
 import type { AgentEvent, Message, ModelProvider, Tool, ToolCall } from "@tandem/core";
+import { redact } from "@tandem/tools";
 
 export type AgentOptions = {
   provider: ModelProvider;
@@ -11,7 +12,7 @@ export type AgentOptions = {
   maxToolOutput?: number;
 };
 
-const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const reasonOf = (error: unknown) => redact(error instanceof Error ? error.message : String(error));
 
 /** The native loop: call the model, run the tools it asks for, repeat until it stops asking. */
 export async function* runAgent(options: AgentOptions): AsyncGenerator<AgentEvent> {

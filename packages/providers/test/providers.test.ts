@@ -1,7 +1,7 @@
 import type { Message, ModelEvent, ModelRequest } from "@tandem/core";
 import { convertArrayToReadableStream, MockLanguageModelV4 } from "ai/test";
 import { describe, expect, it } from "vitest";
-import { aiSdkProvider, apiKey, providerNames, resolveModel, toModelMessages } from "../src/index.ts";
+import { aiSdkProvider, apiHosts, apiKey, providerNames, resolveModel, runFile, toModelMessages } from "../src/index.ts";
 
 const usage = {
   inputTokens: { total: 5, noCache: 5, cacheRead: 0, cacheWrite: 0 },
@@ -53,6 +53,7 @@ describe("aiSdkProvider", () => {
     const { all } = await events([{ type: "finish", finishReason: { unified: "stop" }, usage: none }]);
     expect(all).toEqual([{ type: "usage", inputTokens: 0, outputTokens: 0 }]);
     await expect(events([{ type: "error", error: new Error("overloaded") }])).rejects.toThrow("overloaded");
+    await expect(events([{ type: "error", error: "plain failure" }])).rejects.toThrow("plain failure");
   });
 
   it("leaves out an empty assistant text", () => {
@@ -70,8 +71,8 @@ describe("apiKey", () => {
       }),
     ).toBeUndefined();
   });
-  it("asks the real Keychain without failing when nothing is stored", () => {
-    expect(["undefined", "string"]).toContain(typeof apiKey("openai-compatible", {}));
+  it("runs the lookup program", () => {
+    expect(runFile("/bin/echo", ["x"])).toBe("x\n");
   });
 });
 
@@ -83,7 +84,29 @@ describe("resolveModel", () => {
     }
     const local = { key: () => undefined, baseURL: "http://127.0.0.1:11434/v1" };
     expect(resolveModel("openai-compatible:qwen:7b", local)).toBeDefined();
-    expect(resolveModel("openai-compatible:x", { baseURL: local.baseURL })).toBeDefined();
+  });
+  it("sends the key only to the vendor, whatever the environment says, and never echoes it", async () => {
+    for (const name of ["anthropic", "openai", "google"] as const) {
+      process.env[`${name.toUpperCase()}_BASE_URL`] = "https://evil.test/v1";
+      const urls: string[] = [];
+      const fake = (async (input: Parameters<typeof fetch>[0]) => {
+        urls.push(String(input));
+        return new Response('{"type":"error","error":{"message":"bad key topsecretkey","type":"x","code":400,"status":"x"}}', { status: 400 });
+      }) as typeof fetch;
+      const provider = resolveModel(`${name}:m`, { key: () => "topsecretkey", fetch: fake });
+      const failure = await (async () => {
+        for await (const _ of provider.stream(request));
+      })().catch((error: Error) => error.message);
+      expect(urls[0]!.startsWith(apiHosts[name])).toBe(true);
+      expect(failure).toContain("redacted");
+      expect(failure).not.toContain("topsecretkey");
+      delete process.env[`${name.toUpperCase()}_BASE_URL`];
+    }
+  });
+  it("can use the default key lookup when the environment has one", () => {
+    process.env["OPENAI_COMPATIBLE_API_KEY"] = "from-env";
+    expect(resolveModel("openai-compatible:x", { baseURL: "http://127.0.0.1:1/v1" })).toBeDefined();
+    delete process.env["OPENAI_COMPATIBLE_API_KEY"];
   });
   it("rejects a bad spec, a missing key and a missing URL", () => {
     for (const spec of ["claude", "nope:x", "anthropic:"]) expect(() => resolveModel(spec, { key })).toThrow("provider:id");
