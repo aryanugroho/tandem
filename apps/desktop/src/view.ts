@@ -1,7 +1,7 @@
 import type { ThreadWorktree, AgentEvent, Answer, PlanTask, ToolCall } from "@tandem/core";
 import type { StoredEvent } from "@tandem/store";
 
-export type ThreadState = "running" | "completed" | "failed" | "cancelled" | "interrupted" | "held";
+export type ThreadState = "running" | "completed" | "failed" | "cancelled" | "interrupted" | "held" | "moved";
 export type Step = { call: ToolCall; done: boolean; isError: boolean; durationMs: number; output?: string };
 export type ThreadView = {
   id: string;
@@ -19,6 +19,8 @@ export type ThreadView = {
   worktree?: ThreadWorktree;
   /** The outside agent it runs on, when not the native loop. */
   runtime?: string;
+  /** Who it took over from. */
+  from?: string;
   /** Why a writing thread works in the project folder itself. */
   inPlace?: string;
   /** The commit made of its changes, or why there is none. */
@@ -49,7 +51,9 @@ export type Item =
   | ChangesItem
   | ({ kind: "compaction"; seq: number; at: number } & Omit<Extract<AgentEvent, { type: "compacted" }>, "type">)
   | { kind: "notice"; seq: number; text: string }
-  | { kind: "quota"; seq: number; agent: string };
+  | { kind: "quota"; seq: number; agent: string; threadId: string }
+  /** A thread took over from one that stopped. */
+  | { kind: "handoff"; seq: number; from: string; to: string };
 
 /** `cost` is null once any part of the conversation ran on a model without a known price. */
 export type View = { items: Item[]; threads: Map<string, ThreadView>; tokens: number; cost: number | null };
@@ -81,8 +85,15 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
     }
     if (event.type === "thread-start") {
       const id = threadId!;
-      const { title, brief, edits = false, worktree, inPlace, runtime } = event;
-      const place = { ...(worktree ? { worktree } : {}), ...(inPlace ? { inPlace } : {}), ...(runtime ? { runtime } : {}) };
+      const { title, brief, edits = false, worktree, inPlace, runtime, from, fromThread } = event;
+      const place = { ...(worktree ? { worktree } : {}), ...(inPlace ? { inPlace } : {}), ...(runtime ? { runtime } : {}), ...(from ? { from } : {}) };
+      if (fromThread) {
+        threads.get(fromThread)!.status = "moved";
+        // Its card has nothing left to offer.
+        const card = items.findIndex((item) => item.kind === "quota" && item.threadId === fromThread);
+        if (card >= 0) items.splice(card, 1);
+      }
+      if (from) items.push({ kind: "handoff", seq, from, to: runtime ?? "Tandem's own agent" });
       const fresh = { status: "running" as const, startedAt: at, endedAt: null, report: "", steps: [], needsYou: false };
       threads.set(id, { id, title, brief, edits, originAt, ...place, ...fresh });
       plan?.threads.push(id);
@@ -123,7 +134,7 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
       if (event.type === "text") thread.report += event.text;
       if (event.type === "tool-start") thread.steps.push(started(event.call));
       if (event.type === "tool-end") ended(thread.steps, event);
-      if (event.type === "failed" && event.quota) items.push({ kind: "quota", seq, agent: event.quota });
+      if (event.type === "failed" && event.quota) items.push({ kind: "quota", seq, agent: event.quota, threadId });
       if (event.type === "thread-end") {
         const { status, commit, uncommitted } = event;
         Object.assign(thread, { status, endedAt: at, ...(commit ? { commit } : {}), ...(uncommitted ? { uncommitted } : {}) });

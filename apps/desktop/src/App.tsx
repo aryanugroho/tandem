@@ -99,7 +99,8 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
   const [runtime, setRuntime] = useState("");
   useEffect(() => void client.runtimes().then(setRuntimes, fail), [client]);
 
-  const send = async (text: string, on = runtime) => {
+  // `resume` carries the held threads on instead of sending a message.
+  const send = async (text: string, on = runtime, resume = false) => {
     setError("");
     try {
       let id = shown.current;
@@ -112,15 +113,11 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
       try {
         // A picked model is for one message.
         setPicked("");
-        await client.send(
-          id,
-          text,
-          (event) => {
-            if (shown.current === id) setEvents((known) => merge(known, [event]));
-          },
-          on || undefined,
-          picked || undefined,
-        );
+        const onEvent = (event: StoredEvent) => {
+          if (shown.current === id) setEvents((known) => merge(known, [event]));
+        };
+        if (resume) await client.resume(id, onEvent, on || undefined, picked || undefined);
+        else await client.send(id, text, onEvent, on || undefined, picked || undefined);
       } finally {
         if (shown.current === id) {
           setStreaming(false);
@@ -281,6 +278,11 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
                   const on = agent === undefined ? runtime : runtimes.find((each) => each.name === agent)!.id;
                   setRuntime(on);
                   void send(text, on);
+                }}
+                runtimes={runtimes}
+                onSwitch={(on) => {
+                  setRuntime(on);
+                  void send("", on, true);
                 }}
                 onLimit={() => setSettings({ projectId: null })}
                 onAnswer={(planId, approved) => void client.approve(planId, approved).catch(fail)}

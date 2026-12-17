@@ -1,7 +1,7 @@
 import { type Answer, heldBack } from "@tandem/core";
 import { Copy, FileText, ListTodo, Lock, Plug, ScrollText, SquarePen } from "@wonderblok/icons/react";
 import { useState } from "react";
-import type { Client } from "./api.ts";
+import type { Client, RuntimeChoice } from "./api.ts";
 import { Approval } from "./Approval.tsx";
 import { ChangesCard } from "./Changes.tsx";
 import { HeldCard } from "./HeldCard.tsx";
@@ -26,6 +26,9 @@ type Props = {
   /** Goes on after a run stopped at the spend limit, and changes that limit. */
   /** `agent` names the outside agent the work was held on. */
   onContinue(text: string, agent?: string): void;
+  /** Carries the held threads on, on this outside agent's id or "" for Tandem's own. */
+  onSwitch(runtime: string): void;
+  runtimes: RuntimeChoice[];
   onLimit(): void;
 };
 
@@ -208,6 +211,13 @@ export function Transcript(props: Props) {
           const current = !running && view.items.slice(index).every((later) => later.kind !== "user");
           const goOn = () => props.onContinue("Continue the work that was held back.", item.agent);
           return <QuotaCard key={item.seq} {...props} onContinue={goOn} agent={item.agent} current={current} />;
+        }
+        if (item.kind === "handoff") {
+          return (
+            <p key={item.seq} role="status" className="text-ui-meta text-ink-2">
+              Continued on {item.to}. It got the brief and the notes of {item.from}'s thread, in a new session.
+            </p>
+          );
         }
         if (item.kind === "notice" && item.text === heldBack) {
           // Only the last one can still be acted on.

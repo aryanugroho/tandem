@@ -87,9 +87,10 @@ export function Permissions({ client, onRules, onError }: Props) {
               <span>When a window is almost out</span>
               <span className="text-ui-meta text-ink-2">At 95%, a thread waits between two steps</span>
             </span>
-            <select aria-label="When a window is almost out" className={control} value={settings.atLimit} onChange={(event) => void save({ atLimit: event.target.value as "pause" | "continue" })}>
+            <select aria-label="When a window is almost out" className={control} value={settings.atLimit} onChange={(event) => void save({ atLimit: event.target.value as "pause" | "continue" | "switch" })}>
               <option value="pause">Pause until it resets</option>
               <option value="continue">Keep going</option>
+              <option value="switch">Switch to another agent and tell me</option>
             </select>
           </label>
         </div>

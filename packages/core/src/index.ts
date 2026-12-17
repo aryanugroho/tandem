@@ -48,7 +48,7 @@ export type AgentEvent =
   | { type: "changed"; checkpoint: number; path: string }
   | { type: "undone"; checkpoint: number; restored: string[]; kept: string[] }
   | { type: "redone"; checkpoint: number; restored: string[] }
-  | { type: "thread-start"; title: string; brief: string; edits?: boolean; servers?: string[]; worktree?: ThreadWorktree; inPlace?: string; runtime?: string }
+  | { type: "thread-start"; title: string; brief: string; edits?: boolean; servers?: string[]; worktree?: ThreadWorktree; inPlace?: string; runtime?: string; /** Who stopped, and in which thread, when this one takes over. */ from?: string; fromThread?: string }
   | { type: "worktree-removed"; branchKept: boolean }
   /** For a thread with its own checkout: the commit made of its changes, or why there is none. */
   | { type: "thread-end"; status: "completed" | "failed" | "cancelled" | "held"; commit?: string; uncommitted?: string }
@@ -123,7 +123,7 @@ export type Permissions = {
 };
 export const defaultPermissions: Permissions = { trustedWrites: "allow", outsideWrites: "ask", commands: "ask", network: "ask", manyThreads: "ask" };
 /** At `warnAt` percent of a plan window the user is told; near the end a thread waits, unless told to go on. */
-export type QuotaGuard = { warnAt: 70 | 80 | 90; atLimit: "pause" | "continue" };
+export type QuotaGuard = { warnAt: 70 | 80 | 90; atLimit: "pause" | "continue" | "switch" };
 export const defaultGuard: QuotaGuard = { warnAt: 80, atLimit: "pause" };
 export type PermissionSettings = Permissions & QuotaGuard & { limitSpend: boolean; dailyLimitUsd: number };
 /** Today's spend on priced API calls. `limitUsd` includes what was allowed on top for today. */

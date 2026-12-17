@@ -12,7 +12,7 @@ const choices = {
   network: ["ask", "never"],
   manyThreads: ["ask", "allow"],
   warnAt: [70, 80, 90],
-  atLimit: ["pause", "continue"],
+  atLimit: ["pause", "continue", "switch"],
 } as const;
 const defaults: Saved = { ...defaultPermissions, ...defaultGuard, dailyLimitUsd: 5 };
 const maxDailyLimit = 10_000;

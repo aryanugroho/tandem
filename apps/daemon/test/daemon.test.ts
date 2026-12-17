@@ -568,6 +568,60 @@ describe("outside agents", () => {
       await call(`/approvals/${await planId()}`, { body: { approved: true } });
       const lines = (await turn).body as { event: { type: string; runtime?: string } }[];
       expect(lines.find((line) => line.event.type === "thread-start")!.event.runtime).toBe("Fake");
+      expect((await call(`/sessions/${id}/continue`, { body: {} })).status).toBe(409);
+    } finally {
+      await daemon.stop();
+      daemon = before;
+    }
+  });
+});
+
+describe("held threads", () => {
+  it("move to the agent with the most left when told to, and to a chosen one when asked", async () => {
+    const fake = fileURLToPath(new URL("../../../packages/agent/test/fake-acp.ts", import.meta.url));
+    const runtime = (name: string, command = process.execPath) => ({
+      name,
+      command: [command, fake, "default default"],
+      install: "add it",
+      modes: ["default"],
+      moveWith: { variable: "FAKE_HOME" },
+      signIn: "fake login",
+      securityTool: false,
+      locked: [],
+    });
+    const runtimes = { a: runtime("A"), used: runtime("Used"), fresh: runtime("Fresh"), missing: runtime("Missing", "no-such-agent") };
+    const before = daemon;
+    daemon = await start({ dataDirectory: path.join(root, "data4"), storageRoot: path.join(root, "Tandem4"), userHome: root, provider, runtimes });
+    try {
+      const report = (status: string, utilization: number) => ({
+        update: { sessionUpdate: "usage_update", used: 1, size: 2, _meta: { "_claude/rateLimit": { status, rateLimitType: "five_hour", utilization, resetsAt: 2051222400 } } },
+      });
+      const run = async (steps: unknown, chosen: string) => {
+        const id = await newSession();
+        reply([{ type: "tool-call", call: { id: "1", name: "start_threads", input: { tasks: [{ title: "t", brief: `Do.\n@@${JSON.stringify(steps)}` }] } } }]);
+        const turn = call(`/sessions/${id}/messages`, { body: { text: "go", runtime: chosen } });
+        const planId = async () => (await eventsOf(id)).find((entry) => entry.event.type === "plan")?.event.planId;
+        await until(async () => (await planId()) !== undefined);
+        await call(`/approvals/${await planId()}`, { body: { approved: true } });
+        await turn;
+        return id;
+      };
+      const startsOf = async (id: string) => (await eventsOf(id)).filter((entry) => entry.event.type === "thread-start").map((entry) => (entry.event as { runtime?: string }).runtime);
+      await run([report("allowed", 0.5)], "used");
+      await call("/permissions", { body: { atLimit: "switch" } });
+      const full = [report("allowed_warning", 0.99), { update: { sessionUpdate: "tool_call", toolCallId: "1", title: "Read", status: "completed" } }];
+      // The one that reported nothing comes before the half-used one.
+      expect(await startsOf(await run(full, "a"))).toEqual(["A", "Fresh"]);
+
+      // Everyone else is full now, so it waits.
+      expect(await startsOf(await run(full, "used"))).toEqual(["Used"]);
+
+      await call("/permissions", { body: { atLimit: "pause" } });
+      const id = await run([], "a");
+      expect(await startsOf(id)).toEqual(["A"]);
+      const moved = await call(`/sessions/${id}/continue`, { body: { runtime: "used" } });
+      expect(moved.status).toBe(200);
+      expect(await startsOf(id)).toEqual(["A", "Used"]);
     } finally {
       await daemon.stop();
       daemon = before;

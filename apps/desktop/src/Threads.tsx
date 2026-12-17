@@ -144,7 +144,9 @@ function Detail({ thread, model, onSelect, onOpen, onRemove }: { thread: ThreadV
             {modelName(model)} · {thread.edits ? "Coder" : "Researcher"} · This Mac
           </p>
         )}
-        <p className="text-ui-meta text-ink-2">Started by the coordinator from your {clock(thread.originAt)} message</p>
+        <p className="text-ui-meta text-ink-2">
+          {thread.from ? `Took over from ${thread.from}'s thread after your` : "Started by the coordinator from your"} {clock(thread.originAt)} message
+        </p>
         <div className="rounded-radius-ml bg-bg p-space-3">
           <p className="text-ui-label text-ink-2">Brief</p>
           <p className="whitespace-pre-wrap">{thread.brief}</p>

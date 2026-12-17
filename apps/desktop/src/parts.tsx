@@ -171,6 +171,7 @@ const states = {
   cancelled: { Icon: CircleStop, color: "text-ink-2", label: "Stopped" },
   interrupted: { Icon: CircleStop, color: "text-warn", label: "Interrupted" },
   held: { Icon: CirclePause, color: "text-warn", label: "Held back" },
+  moved: { Icon: CircleStop, color: "text-ink-2", label: "Handed on" },
   waiting: { Icon: CircleDashed, color: "text-ink-2", label: "Not started" },
   needsYou: { Icon: CircleAlert, color: "text-warn", label: "Needs you" },
 };

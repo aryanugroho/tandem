@@ -46,6 +46,20 @@ export function createClient({ port, token }: Connection, fetcher: typeof fetch 
   }
   const json = async <T>(path: string, body?: unknown) => (await (await request(path, body)).json()) as T;
 
+  /** A turn: each line is one of its events, until it ends. */
+  async function stream(path: string, body: unknown, onEvent: (event: StoredEvent) => void): Promise<void> {
+    const reader = (await request(path, body)).body!.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      const lines = (buffer + decoder.decode(value, { stream: true })).split("\n");
+      buffer = lines.pop()!;
+      for (const line of lines) onEvent(JSON.parse(line) as StoredEvent);
+    }
+  }
+
   return {
     model: () => json<{ model: string }>("/model"),
     projects: () => json<Project[]>("/projects"),
@@ -92,18 +106,11 @@ export function createClient({ port, token }: Connection, fetcher: typeof fetch 
     saveKey: (id: string, key: string) => json<ProviderCheck>(`/providers/${id}/key`, { key }),
     removeKey: (id: string) => json<ProviderInfo[]>(`/providers/${id}/remove`, {}),
     /** Sends a message and reports each event of the turn until it ends. */
-    async send(id: string, text: string, onEvent: (event: StoredEvent) => void, runtime?: string, model?: string): Promise<void> {
-      const reader = (await request(`/sessions/${id}/messages`, { text, runtime, model })).body!.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) return;
-        const lines = (buffer + decoder.decode(value, { stream: true })).split("\n");
-        buffer = lines.pop()!;
-        for (const line of lines) onEvent(JSON.parse(line) as StoredEvent);
-      }
-    },
+    send: (id: string, text: string, onEvent: (event: StoredEvent) => void, runtime?: string, model?: string) =>
+      stream(`/sessions/${id}/messages`, { text, runtime, model }, onEvent),
+    /** Carries the held threads on, on an outside agent or Tandem's own, and reports like `send`. */
+    resume: (id: string, onEvent: (event: StoredEvent) => void, runtime?: string, model?: string) =>
+      stream(`/sessions/${id}/continue`, { runtime, model }, onEvent),
   };
 }
 

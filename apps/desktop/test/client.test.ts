@@ -42,6 +42,7 @@ describe("the desktop client against a real daemon", () => {
     const { id } = await client.createSession(null);
     const seen: string[] = [];
     await client.send(id, "hi", (stored) => seen.push(stored.event.type));
+    await expect(client.resume(id, () => {})).rejects.toThrow("nothing is waiting");
     expect(seen).toEqual(["user", "context", "text", "usage", "done"]);
     const replay = await client.events(id);
     expect(replay.map((stored) => stored.event.type)).toEqual(seen);

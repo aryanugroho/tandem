@@ -129,7 +129,7 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
   };
 
   /** Runs one turn to the end. It keeps going if the client leaves; only cancel stops it. */
-  async function turn(sessionId: string, message: string, runtime: PreparedRuntime | undefined, chosenModel: string | undefined, write: (line: string) => void): Promise<void> {
+  async function turn(sessionId: string, message: string, runtime: PreparedRuntime | undefined, chosenModel: string | undefined, write: (line: string) => void, resume = false): Promise<void> {
     const controller = new AbortController();
     running.set(sessionId, controller);
     const emit = (threadId: string | null, event: AgentEvent) =>
@@ -157,6 +157,8 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
         agents: loadAgentSettings(agentsFile),
         permissions: permissions.choices(),
         held: quota.held,
+        switchTo,
+        resume,
         provider: permissions.guard(chosenModel ?? model(), provider(chosenModel)),
         signal: controller.signal,
         approve,
@@ -168,6 +170,20 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
       await servers?.session.close();
       running.delete(sessionId);
     }
+  }
+
+  const outsideAgent = (id: string) => ({ ...runtimes[id]!, profile: path.join(agentHomes, id) });
+
+  /** With "switch on my own" on: the installed agent with the most plan left. Never one billed per use. */
+  function switchTo(agent: string) {
+    const { atLimit, windows } = quota.read();
+    if (atLimit !== "switch") return null;
+    const used = (name: string) =>
+      Math.max(0, ...windows.filter((window) => window.agent === name && Number(window.resetsAt) > Date.now()).map((window) => Number(window.used)));
+    const [best] = Object.entries(runtimes)
+      .filter(([, runtime]) => runtime.name !== agent && findProgram(runtime.command[0]!) !== null && quota.held(runtime.name) === null)
+      .sort(([, a], [, b]) => used(a.name) - used(b.name));
+    return best ? outsideAgent(best[0]) : null;
   }
 
   function projectNamed(id: string): string {
@@ -375,21 +391,22 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
       case "GET sessions/:id/events":
         session(id!);
         return sendJson(response, 200, store.events(id!, Number(url.searchParams.get("after")) || 0));
-      case "POST sessions/:id/messages": {
+      case "POST sessions/:id/messages":
+      case "POST sessions/:id/continue": {
         session(id!);
         const body = await readBody(request);
-        const message = text(body["text"], "text");
+        // "continue" carries the held threads on, on the runtime chosen here.
+        const resume = route.endsWith("continue");
+        const message = resume ? "" : text(body["text"], "text");
         const chosen = body["runtime"];
-        const runtime =
-          typeof chosen === "string" && Object.hasOwn(runtimes, chosen)
-            ? { ...runtimes[chosen]!, profile: path.join(agentHomes, chosen) }
-            : undefined;
+        const runtime = typeof chosen === "string" && Object.hasOwn(runtimes, chosen) ? outsideAgent(chosen) : undefined;
         if (chosen !== undefined && !runtime) throw new HttpError(400, "unknown runtime");
         const chosenModel = body["model"];
         if (chosenModel !== undefined && !isModelSpec(chosenModel)) throw new HttpError(400, "unknown model");
         if (running.has(id!)) throw new HttpError(409, "this conversation is already working");
+        if (resume && !store.threads(id!).some((thread) => thread.status === "held")) throw new HttpError(409, "nothing is waiting here");
         response.writeHead(200, { "content-type": "application/x-ndjson" });
-        await turn(id!, message, runtime, chosenModel, (line) => void (response.destroyed || response.write(line)));
+        await turn(id!, message, runtime, chosenModel, (line) => void (response.destroyed || response.write(line)), resume);
         response.end();
         return;
       }
