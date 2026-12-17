@@ -2188,6 +2188,14 @@ describe("small window", () => {
       await leave();
       closed();
     }
+    await open();
+    await me.keyboard("{Escape}");
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Show sidebar, 1 waiting" }));
+    // A window that grew does not bring the old drawer back when it narrows again.
+    await open();
+    resize(1200);
+    resize(480);
+    closed();
 
     await open();
     await me.click(drawer().getByRole("button", { name: "Search" }));
@@ -2217,6 +2225,9 @@ describe("small window", () => {
     const me = userEvent.setup();
     const changed: CheckpointFile = { path: "/code/tandem/src/restore.ts", added: 1, removed: 0, created: true, undone: false, changedSince: null, hunks: [] };
     const fake = fakeClient({ checkpoint: vi.fn(async () => ({ files: [changed] })) });
+    const waits = { id: "a1", sessionId: "s1", projectId: null, threadId: null, title: "Coordinator wants to write a", reason: "", command: "", at: 0 };
+    fake.client.home.mockImplementation(async () => ({ name: "", needs: [waits], running: [], chats: [], threads: [] }));
+    fake.client.undo.mockRejectedValueOnce(new Error("could not undo"));
     render(<App client={fake.client} pickFolder={noFolder} />);
     await me.type(await screen.findByRole("textbox"), "fix it{Enter}");
     await waitFor(() => expect(fake.client.send).toHaveBeenCalled());
@@ -2243,8 +2254,12 @@ describe("small window", () => {
     expect(chat()).toBeNull();
 
     await me.click(await screen.findByRole("button", { name: "Review diff" }));
-    await screen.findByRole("complementary", { name: "Changes" });
+    const diff = within(await screen.findByRole("complementary", { name: "Changes" }));
     expect(chat()).not.toBeNull();
+    // What goes wrong behind the diff shows above it, and the chat tab says that it waits.
+    await me.click(await diff.findByRole("button", { name: "Undo this file" }));
+    expect((await screen.findByRole("alert")).closest("[inert]")).toBeNull();
+    await views().findByRole("button", { name: "Chat, waiting for you" });
     await me.click(views().getByRole("button", { name: /Chat/ }));
     expect(screen.queryByRole("complementary", { name: "Changes" })).toBeNull();
 

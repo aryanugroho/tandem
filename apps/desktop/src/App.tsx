@@ -69,7 +69,19 @@ export function App({ client, pickFolder, start }: { client: Client; pickFolder:
   const drawer = compact && drawerOpen;
   const [onThreads, setOnThreads] = useState(false);
   const drawerBox = useRef<HTMLDivElement>(null);
-  useEffect(() => drawerBox.current?.querySelector("button")?.focus(), [drawer]);
+  const drawerOpener = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!drawer) return;
+    drawerBox.current!.querySelector("button")!.focus();
+    // Focus goes back where it came from, unless what was chosen has taken it.
+    return () => {
+      if (document.activeElement === document.body) drawerOpener.current?.focus();
+    };
+  }, [drawer]);
+  // A window that grows has its sidebar beside the chat again.
+  useEffect(() => {
+    if (!compact) setDrawerOpen(false);
+  }, [compact]);
   const [home, setHome] = useState<Home>();
   // When this window was last left: Home says what happened since.
   const [leftAt, setLeftAt] = useState(() => Number(localStorage.getItem(leftKey)) || null);
@@ -349,6 +361,9 @@ export function App({ client, pickFolder, start }: { client: Client; pickFolder:
         />
       );
 
+  // What waits in this chat would otherwise hide behind the threads or a diff.
+  const waitingHere = Boolean(home?.needs.some((need) => need.sessionId === sessionId));
+  const covered = compact && (onThreads || Boolean(review));
   const changes = review && (
     <ChangesPanel
       key={review.checkpoint}
@@ -413,6 +428,7 @@ export function App({ client, pickFolder, start }: { client: Client; pickFolder:
               <Search size={16} aria-hidden="true" />
             </button>
             <button
+              ref={drawerOpener}
               type="button"
               aria-label={home?.needs.length ? `Show sidebar, ${home.needs.length} waiting` : "Show sidebar"}
               onClick={() => setDrawerOpen(true)}
@@ -458,6 +474,7 @@ export function App({ client, pickFolder, start }: { client: Client; pickFolder:
               <button
                 key={name}
                 type="button"
+                aria-label={!wanted && waitingHere ? "Chat, waiting for you" : undefined}
                 aria-current={onThreads === wanted && !review ? "page" : undefined}
                 onClick={() => {
                   setOnThreads(wanted);
@@ -468,7 +485,11 @@ export function App({ client, pickFolder, start }: { client: Client; pickFolder:
                 {wanted && threads.some((each) => each.status === "running") && (
                   <LoaderCircle size={12} className="animate-[spin_3.2s_linear_infinite] text-accent" aria-hidden="true" />
                 )}
+                {!wanted && running && (onThreads || review) && (
+                  <LoaderCircle size={12} className="animate-[spin_3.2s_linear_infinite] text-accent" aria-hidden="true" />
+                )}
                 {name}
+                {!wanted && waitingHere && <span className="size-[8px] rounded-radius-full bg-warn" aria-hidden="true" />}
                 {wanted && threads.length > 0 && <span className="text-ui-meta font-normal text-ink-2">{threads.length}</span>}
               </button>
             ))}
@@ -506,7 +527,7 @@ export function App({ client, pickFolder, start }: { client: Client; pickFolder:
           <>
             <div className="relative flex min-h-0 flex-1 flex-col">
               {/* Covered rather than removed, so that the chat keeps its place. */}
-              <div inert={compact && (onThreads || Boolean(review))} className="flex min-h-0 flex-1 flex-col">
+              <div inert={covered} className="flex min-h-0 flex-1 flex-col">
                 <div
                   ref={chat}
                   onScroll={({ currentTarget }) => scrolled(currentTarget)}
@@ -563,7 +584,7 @@ export function App({ client, pickFolder, start }: { client: Client; pickFolder:
                       {unread > 0 && <span className="text-ui-meta font-normal text-ink-2">{unread} new</span>}
                     </button>
                   )}
-                  {alert}
+                  {!covered && alert}
                   {running && (
                     <p role="status" className="flex h-[26px] items-center gap-space-2 rounded-radius-full bg-bg px-space-3 text-ui-small">
                       <LoaderCircle size={12} className="animate-[spin_3.2s_linear_infinite] text-accent" aria-hidden="true" />
@@ -573,7 +594,12 @@ export function App({ client, pickFolder, start }: { client: Client; pickFolder:
                   {composer}
                 </div>
               </div>
-              {compact && (onThreads || review) && <div className="absolute inset-0 flex flex-col bg-surface">{review ? changes : threadsPanel}</div>}
+              {covered && (
+                <div className="absolute inset-0 flex flex-col bg-surface">
+                  {alert && <div className="px-space-4 py-space-2">{alert}</div>}
+                  {review ? changes : threadsPanel}
+                </div>
+              )}
             </div>
           </>
         ) : (
