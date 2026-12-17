@@ -151,7 +151,7 @@ export function Composer({ client, model, coordinator, onModel, onManageProvider
           aria-label={running ? "Stop" : "Send"}
           disabled={!running && text.trim() === ""}
           onClick={running ? onStop : send}
-          className="flex size-[26px] items-center justify-center rounded-radius-full bg-accent text-surface disabled:opacity-40"
+          className="flex size-[26px] items-center justify-center rounded-radius-full bg-primary text-on-primary disabled:opacity-40"
         >
           {running ? <Square size={12} /> : <ArrowUp size={14} />}
         </button>

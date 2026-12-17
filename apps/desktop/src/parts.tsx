@@ -157,9 +157,9 @@ function ToolRow({ step }: { step: Step }) {
 export function TandemMark() {
   return (
     <svg viewBox="0 0 16 16" className="size-[16px] shrink-0" aria-hidden="true">
-      <rect width="16" height="16" rx="3.6" fill="var(--color-accent)" />
-      <circle cx="9.8" cy="6.2" r="3" fill="var(--color-surface)" opacity="0.55" />
-      <circle cx="6.2" cy="9.8" r="3" fill="var(--color-surface)" />
+      <rect width="16" height="16" rx="3.6" fill="var(--color-mark)" />
+      <circle cx="9.8" cy="6.2" r="3" fill="var(--color-on-mark)" opacity="0.55" />
+      <circle cx="6.2" cy="9.8" r="3" fill="var(--color-on-mark)" />
     </svg>
   );
 }

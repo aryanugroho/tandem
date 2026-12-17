@@ -430,6 +430,21 @@ describe("the desktop UI, end to end", () => {
     await page.getByRole("complementary", { name: "Sources" }).waitFor();
     await shot("sources");
     await page.getByRole("button", { name: "Close sources" }).click();
+    // The same chat in the dark theme, then Home.
+    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("navigation", { name: "Settings" }).getByRole("button", { name: "General" }).click();
+    await page.getByRole("button", { name: "Dark" }).click();
+    await shot("general-dark");
+    await page.getByRole("button", { name: /^Back/ }).click();
+    await shot("chat-dark");
+    await page.getByRole("button", { name: "Home" }).click();
+    await page.getByRole("heading", { name: "Home" }).waitFor();
+    await shot("home-dark");
+    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("navigation", { name: "Settings" }).getByRole("button", { name: "General" }).click();
+    await page.getByRole("button", { name: "Light" }).click();
+    await page.getByRole("button", { name: /^Back/ }).click();
+    await page.getByRole("navigation", { name: "Conversations" }).getByRole("button", { name: "Tag the bug" }).click();
     await page.getByRole("button", { name: /^Threads/ }).first().click();
     await page.getByRole("button", { name: "Settings" }).click();
     await page.getByRole("button", { name: "Agents" }).click();

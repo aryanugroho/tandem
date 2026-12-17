@@ -14,6 +14,7 @@ import { Sidebar } from "./Sidebar.tsx";
 import { ThreadsPanel } from "./Threads.tsx";
 import { ArtifactsPanel, FoundCard, type PanelTab, PanelTabs } from "./Artifacts.tsx";
 import { type FileOpener, SourcesPanel } from "./Sources.tsx";
+import { followTheme, lastChatKey, openTo } from "./prefs.ts";
 import { compactCount, deriveView, tilde, spent, type Source } from "./view.ts";
 import { filled, open, openWindows, resetText, usedText } from "./windows.ts";
 
@@ -64,7 +65,7 @@ export function App({ client, pickFolder, start }: { client: Client; pickFolder:
   const [settings, setSettings] = useState<SettingsPage | null>(null);
   const [searching, setSearching] = useState(false);
   const [mini, setMini] = useState(() => localStorage.getItem(miniKey) === "1");
-  const [atHome, setAtHome] = useState(start === "home");
+  const [atHome, setAtHome] = useState(start === "home" && openTo() === "home");
   const compact = useSyncExternalStore(onResize, () => window.innerWidth < compactBelow);
   // In a small window: the sidebar slides over, and threads are a tab beside the chat.
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -287,6 +288,15 @@ export function App({ client, pickFolder, start }: { client: Client; pickFolder:
     show(null);
   };
 
+  useEffect(() => followTheme(), []);
+  // The chat last looked at is where the app opens again, when Settings says so.
+  useEffect(() => void (sessionId && localStorage.setItem(lastChatKey, JSON.stringify([sessionId, projectId]))), [sessionId, projectId]);
+  useEffect(() => {
+    const last = localStorage.getItem(lastChatKey);
+    if (start === "home" && openTo() === "chat" && last) openChat(...(JSON.parse(last) as [string, string | null]));
+    // Only as the window opens.
+  }, []);
+
   useEffect(() => {
     const keys = (event: KeyboardEvent) => {
       if (!event.metaKey || event.altKey || event.ctrlKey) return;
@@ -484,10 +494,10 @@ export function App({ client, pickFolder, start }: { client: Client; pickFolder:
       {!compact && nav}
       {drawer && (
         <div className="fixed inset-0 z-20 flex">
-          <div ref={drawerBox} role="dialog" aria-label="Navigation" onKeyDown={(event) => event.key === "Escape" && setDrawerOpen(false)} className="flex bg-bg shadow-lg">
+          <div ref={drawerBox} role="dialog" aria-label="Navigation" onKeyDown={(event) => event.key === "Escape" && setDrawerOpen(false)} className="flex bg-ground shadow-lg">
             {nav}
           </div>
-          <button type="button" aria-label="Hide sidebar" onClick={() => setDrawerOpen(false)} className="flex-1 bg-ink/20" />
+          <button type="button" aria-label="Hide sidebar" onClick={() => setDrawerOpen(false)} className="flex-1 bg-shadow" />
         </div>
       )}
       <main inert={drawer} className="flex min-w-0 flex-1 flex-col">

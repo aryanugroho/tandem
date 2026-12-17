@@ -118,7 +118,7 @@ export function Sidebar({ projects, sessions, projectId, sessionId, onAddProject
     const icon = `${tile} text-ink-2 hover:bg-surface`;
     const line = <span aria-hidden="true" className="my-space-1 h-px w-[32px] shrink-0 bg-line" />;
     return (
-      <nav aria-label="Conversations" className="flex w-[72px] shrink-0 flex-col items-center gap-space-2 overflow-y-auto border-r border-line bg-bg pb-space-2">
+      <nav aria-label="Conversations" className="flex w-[72px] shrink-0 flex-col items-center gap-space-2 overflow-y-auto border-r border-line bg-ground pb-space-2">
         <div data-tauri-drag-region className="h-[48px] w-full shrink-0" />
         <button type="button" aria-label={homeName} aria-current={atHome ? "page" : undefined} onClick={onHome} className={`${tile} ${atHome ? "bg-accent-bg" : "hover:bg-surface"}`}>
           <TandemMark />
@@ -139,7 +139,7 @@ export function Sidebar({ projects, sessions, projectId, sessionId, onAddProject
             title={project.name}
             aria-current={here(project.id) ? "page" : undefined}
             onClick={() => onNewChat(project.id)}
-            className={`${tile} font-semibold ${project.id === projectId && !atHome ? "bg-accent text-surface" : "border border-line bg-surface"}`}
+            className={`${tile} font-semibold ${project.id === projectId && !atHome ? "bg-primary text-on-primary" : "border border-line bg-surface"}`}
           >
             {project.name.slice(0, 1).toUpperCase()}
             {badge(waitingIn(project.id), "absolute -top-space-1 -right-space-1")}
@@ -165,7 +165,7 @@ export function Sidebar({ projects, sessions, projectId, sessionId, onAddProject
     );
   }
   return (
-    <nav aria-label="Conversations" className="flex w-[240px] shrink-0 flex-col gap-space-1 overflow-y-auto border-r border-line bg-bg px-space-2 pb-space-2">
+    <nav aria-label="Conversations" className="flex w-[240px] shrink-0 flex-col gap-space-1 overflow-y-auto border-r border-line bg-ground px-space-2 pb-space-2">
       {/* Room for the window buttons of the desktop shell. */}
       <div data-tauri-drag-region className="flex h-[48px] shrink-0 items-center justify-end">
         <button type="button" aria-label="Minimize sidebar" title="Minimize sidebar" onClick={() => onMini(true)} className="flex size-[26px] items-center justify-center text-ink-2">

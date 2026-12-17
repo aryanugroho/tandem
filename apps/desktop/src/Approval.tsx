@@ -75,7 +75,7 @@ export function Approval({ item, who, running, onAnswer, project, onSaveRule }: 
         </p>
       )}
       <div className="flex items-center gap-space-2">
-        <button type="button" onClick={() => onAnswer(item.approvalId, "once")} className="h-[26px] rounded-radius-md bg-accent px-space-3 text-ui-strong text-surface">
+        <button type="button" onClick={() => onAnswer(item.approvalId, "once")} className="h-[26px] rounded-radius-md bg-primary px-space-3 text-ui-strong text-on-primary">
           Allow once
         </button>
         {/* Every memory is asked about on its own. */}

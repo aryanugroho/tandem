@@ -42,7 +42,7 @@ function Editor({ start, onSave, onCancel }: { start: string; onSave(text: strin
         className="w-full rounded-radius-md border border-accent bg-surface p-space-2"
       />
       <div className="flex gap-space-2">
-        <button type="button" onClick={save} className="h-[26px] rounded-radius-md bg-accent px-space-3 text-ui-strong text-surface">
+        <button type="button" onClick={save} className="h-[26px] rounded-radius-md bg-primary px-space-3 text-ui-strong text-on-primary">
           Save ⌘↵
         </button>
         <button type="button" onClick={onCancel} className="h-[26px] px-space-3">

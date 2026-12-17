@@ -152,7 +152,7 @@ export function Import({ client, onError }: { client: Client; onError(cause: unk
       )}
       <div className="flex items-center justify-between">
         <p className="text-ui-meta text-ink-2">{byteSize(picked.reduce((sum, each) => sum + each.bytes, 0))}</p>
-        <button type="button" disabled={!ready} onClick={run} className="flex h-[32px] items-center gap-space-2 rounded-radius-md bg-accent px-space-3 font-semibold text-surface disabled:opacity-40">
+        <button type="button" disabled={!ready} onClick={run} className="flex h-[32px] items-center gap-space-2 rounded-radius-md bg-primary px-space-3 font-semibold text-on-primary disabled:opacity-40">
           {busy ? "Importing…" : `Import ${picked.length} ${picked.length === 1 ? "source" : "sources"}`}
           <kbd className="font-sans text-ui-meta font-normal">⌘↵</kbd>
         </button>

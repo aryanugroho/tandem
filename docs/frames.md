@@ -52,12 +52,12 @@ Milestones here are a plan, not the PRD's contract.
 | hBJmRf | Companion in the app | M8 | todo |  |
 | HwLEQN | Companion, paper style options | M8 | todo |  |
 | eqF1CM | Where the companion shows up | M8 | todo |  |
-| GjfYZD | Dark mode, Home, Duo | M8 | todo |  |
+| GjfYZD | Dark mode, Home, Duo | M8 | partial | Dark theme for every screen, chosen in Settings, General. The companion's art and menu colour are not built yet. |
 | YnmqCb | Dark mode, Home, Miko | M8 | todo |  |
 | cQT3TE | Dark mode, Home, Kura | M8 | todo |  |
-| 4zUb1w | Dark mode tokens | M8 | todo |  |
+| 4zUb1w | Dark mode tokens | M8 | partial | Ground, island, primary, ink, status and brand colours. Duo's menu colour only until the companion is built. |
 | UAHfYE | Motion | M8 | todo |  |
-| Lwqmi9 | Settings, General | M8 | todo |  |
+| Lwqmi9 | Settings, General | M8 | partial | Theme and Open to (Home or the last chat). No density, open at login, menu bar quota, notifications, updates, crash reports or export. |
 | VlNpOw | Daemon, Reconnecting | M8 | todo |  |
 | tdakOc | Daemon, Failed to start | M8 | todo | A plain message today |
 | POKRmn | Daemon, Back online | M8 | todo |  |

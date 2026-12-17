@@ -196,7 +196,7 @@ export function Palette({ client, projects, projectId, sessionId, onClose, onCha
   };
 
   return (
-    <div className="fixed inset-0 z-30 flex items-start justify-center bg-ink/20 px-space-3 pt-[110px]" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+    <div className="fixed inset-0 z-30 flex items-start justify-center bg-shadow px-space-3 pt-[110px]" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
       <div role="dialog" aria-modal="true" aria-label="Search" onKeyDown={keys} className="flex max-h-[75vh] w-full max-w-[600px] flex-col overflow-hidden rounded-radius-ml bg-surface shadow-xl">
         <div className="flex items-center gap-space-2 px-space-4 py-space-3">
           <Search size={16} className="shrink-0 text-ink-2" aria-hidden="true" />
@@ -239,7 +239,7 @@ export function Palette({ client, projects, projectId, sessionId, onClose, onCha
               <div className="flex gap-space-4 overflow-x-auto">
                 {projects.map((project) => (
                   <button key={project.id} type="button" onClick={then(() => onProject(project.id))} className="flex w-[72px] shrink-0 flex-col items-center gap-space-1">
-                    <span aria-hidden="true" className={`flex size-[48px] items-center justify-center rounded-radius-md font-semibold ${project.id === projectId ? "bg-accent text-surface" : "border border-line"}`}>
+                    <span aria-hidden="true" className={`flex size-[48px] items-center justify-center rounded-radius-md font-semibold ${project.id === projectId ? "bg-primary text-on-primary" : "border border-line"}`}>
                       {project.name.slice(0, 1).toUpperCase()}
                     </span>
                     <span className="w-full truncate text-ui-meta">{project.name}</span>

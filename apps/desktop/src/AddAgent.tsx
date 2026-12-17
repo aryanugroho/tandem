@@ -24,7 +24,7 @@ export function AddAgent({ client, onClose, onAdded, onError }: Props) {
     client.testAgent(agent()).then(setTested, (cause) => (setTested(null), onError(cause)));
   };
   return (
-    <div className="fixed inset-0 z-20 flex items-center justify-center bg-ink/30">
+    <div className="fixed inset-0 z-20 flex items-center justify-center bg-shadow">
       <form role="dialog" aria-modal="true" aria-label="Add an ACP agent" onSubmit={add} className="flex max-h-[90vh] w-[480px] flex-col gap-space-3 overflow-y-auto rounded-radius-ml bg-surface p-space-5 shadow-xl">
         <div className="flex items-start gap-space-3">
           <div className="flex-1">
@@ -70,7 +70,7 @@ export function AddAgent({ client, onClose, onAdded, onError }: Props) {
             <RefreshCw size={14} aria-hidden="true" />
             Test
           </button>
-          <button type="submit" className="h-[30px] rounded-radius-md bg-accent px-space-3 text-ui-strong text-surface">
+          <button type="submit" className="h-[30px] rounded-radius-md bg-primary px-space-3 text-ui-strong text-on-primary">
             Add agent
           </button>
         </div>

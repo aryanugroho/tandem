@@ -1129,6 +1129,64 @@ describe("what an answer drew on", () => {
   });
 });
 
+describe("appearance and startup", () => {
+  const mac = (dark: boolean) => {
+    const changed: (() => void)[] = [];
+    const query = { matches: dark, addEventListener: (_: string, heard: () => void) => changed.push(heard), removeEventListener: vi.fn() };
+    vi.spyOn(window, "matchMedia").mockReturnValue(query as unknown as MediaQueryList);
+    return {
+      turn: (next: boolean) =>
+        act(() => {
+          query.matches = next;
+          changed.forEach((heard) => heard());
+        }),
+    };
+  };
+  const theme = () => document.documentElement.dataset["theme"];
+  const general = async (me: ReturnType<typeof userEvent.setup>) => {
+    await me.click(screen.getByRole("button", { name: "Settings" }));
+    await me.click(screen.getByRole("button", { name: "General" }));
+  };
+
+  it("follows the Mac until a theme is chosen", async () => {
+    const me = userEvent.setup();
+    const system = mac(true);
+    const view = render(<App client={fakeClient().client} pickFolder={noFolder} />);
+    expect(theme()).toBe("dark");
+    system.turn(false);
+    expect(theme()).toBe("light");
+    await general(me);
+    await me.click(screen.getByRole("button", { name: "Dark" }));
+    expect(theme()).toBe("dark");
+    expect(screen.getByRole("button", { name: "Dark" }).getAttribute("aria-pressed")).toBe("true");
+    system.turn(false);
+    expect(theme()).toBe("dark");
+    await me.click(screen.getByRole("button", { name: "System" }));
+    expect(theme()).toBe("light");
+    view.unmount();
+    vi.restoreAllMocks();
+  });
+
+  it("opens at Home, or at the last chat when asked to", async () => {
+    const me = userEvent.setup();
+    const fake = fakeClient();
+    const first = render(<App start="home" client={fake.client} pickFolder={noFolder} />);
+    await general(me);
+    await me.selectOptions(screen.getByRole("combobox", { name: "Open to" }), "chat");
+    first.unmount();
+    // Nothing to go back to yet.
+    const second = render(<App start="home" client={fake.client} pickFolder={noFolder} />);
+    await me.type(message(), "hi{Enter}");
+    await fake.finish();
+    second.unmount();
+    fake.client.events.mockResolvedValue([user("hi")]);
+    render(<App start="home" client={fake.client} pickFolder={noFolder} />);
+    expect(await screen.findByText("hi")).toBeTruthy();
+    expect(fake.client.events).toHaveBeenLastCalledWith("s1");
+    localStorage.clear();
+  });
+});
+
 describe("header and composer", () => {
   it("shows what the chat cost, and says so when a price is unknown", async () => {
     const me = userEvent.setup();

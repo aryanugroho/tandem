@@ -33,7 +33,7 @@ export function HeldCard({ client, current, onContinue, onLimit, onError }: Prop
         <p className="text-ui-meta text-ink-2">The limit starts again tomorrow. Send a message then to go on.</p>
       ) : (
         <div className="flex flex-wrap items-center gap-space-2">
-          <button type="button" onClick={() => void allow()} className="h-[28px] rounded-radius-md bg-accent px-space-3 text-surface">
+          <button type="button" onClick={() => void allow()} className="h-[28px] rounded-radius-md bg-primary px-space-3 text-on-primary">
             Allow $1 more today
           </button>
           <button type="button" onClick={onLimit} className="h-[28px] rounded-radius-md border border-line bg-surface px-space-3">

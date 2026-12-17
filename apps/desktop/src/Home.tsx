@@ -19,7 +19,7 @@ type Props = {
 
 export const greeting = (hour: number) => (hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening");
 
-const card = "rounded-radius-ml border border-line";
+const card = "rounded-radius-ml border border-line bg-island";
 const button = "h-[28px] shrink-0 rounded-radius-md px-space-3 text-ui-strong";
 
 export function HomeScreen({ home, projects, leftAt, quota, onNewChat, onOpen, onAllow }: Props) {
@@ -45,7 +45,7 @@ export function HomeScreen({ home, projects, leftAt, quota, onNewChat, onOpen, o
               <h2 className="text-ui-heading">{home.name ? `Hi ${home.name}, ${good}` : good.replace("good", "Good")}</h2>
               {since.length > 0 && <p className="text-ui-meta text-ink-2">{since.join(" · ")}</p>}
             </div>
-            <button type="button" onClick={onNewChat} className={`${button} flex h-[32px] items-center gap-space-2 bg-accent text-surface`}>
+            <button type="button" onClick={onNewChat} className={`${button} flex h-[32px] items-center gap-space-2 bg-primary text-on-primary`}>
               <SquarePen size={14} aria-hidden="true" />
               New chat
               <kbd className="font-sans text-ui-meta font-normal" aria-hidden="true">⌘N</kbd>

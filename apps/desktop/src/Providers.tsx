@@ -68,7 +68,7 @@ function KeySheet({ client, provider, onDone, onClose }: SheetProps) {
     });
   const problem = failed || (result && result.status !== "ok" ? `${provider.name} said ${result.message ?? result.status}` : "");
   return (
-    <div className="fixed inset-0 z-20 flex items-center justify-center bg-ink/30" onKeyDown={(event) => event.key === "Escape" && onClose()}>
+    <div className="fixed inset-0 z-20 flex items-center justify-center bg-shadow" onKeyDown={(event) => event.key === "Escape" && onClose()}>
       <form
         role="dialog"
         aria-modal="true"
@@ -124,7 +124,7 @@ function KeySheet({ client, provider, onDone, onClose }: SheetProps) {
           <button type="button" onClick={onClose} className="ml-auto h-[28px] px-space-3 text-ui-small">
             Cancel
           </button>
-          <button type="submit" disabled={busy || key.trim() === ""} className="h-[28px] rounded-radius-md bg-accent px-space-3 text-ui-small text-surface disabled:opacity-40">
+          <button type="submit" disabled={busy || key.trim() === ""} className="h-[28px] rounded-radius-md bg-primary px-space-3 text-ui-small text-on-primary disabled:opacity-40">
             Save and test
           </button>
         </div>

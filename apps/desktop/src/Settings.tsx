@@ -1,7 +1,8 @@
 import type { Project } from "@tandem/store";
-import { Bot, ChevronLeft, Folder, HardDrive, KeyRound, Lock, Plug } from "@wonderblok/icons/react";
+import { Bot, ChevronLeft, Folder, HardDrive, KeyRound, Lock, Plug, Settings } from "@wonderblok/icons/react";
 import { type ReactNode, useEffect, useState } from "react";
 import { Agents } from "./Agents.tsx";
+import { General } from "./General.tsx";
 import { Import } from "./Import.tsx";
 import type { Client } from "./api.ts";
 import { McpServers } from "./Mcp.tsx";
@@ -13,7 +14,7 @@ import { Rules } from "./Rules.tsx";
 import { Storage } from "./Storage.tsx";
 
 /** Which settings page is open: one of the app's (saved rules unless `app` says otherwise), or one project. */
-export type SettingsPage = { projectId: string | null; app?: "storage" | "import" | "mcp" | "agents" | "providers" | "rules"; tab?: "memory" };
+export type SettingsPage = { projectId: string | null; app?: "general" | "storage" | "import" | "mcp" | "agents" | "providers" | "rules"; tab?: "memory" };
 
 function Item({ current, onClick, children }: { current: boolean; onClick(): void; children: ReactNode }) {
   return (
@@ -32,13 +33,17 @@ type NavProps = { projects: Project[]; page: SettingsPage; backTo: string | unde
 
 export function SettingsNav({ projects, page, backTo, onPage, onBack }: NavProps) {
   return (
-    <nav aria-label="Settings" className="flex w-[240px] shrink-0 flex-col gap-space-1 overflow-y-auto border-r border-line bg-bg px-space-2 pb-space-2">
+    <nav aria-label="Settings" className="flex w-[240px] shrink-0 flex-col gap-space-1 overflow-y-auto border-r border-line bg-ground px-space-2 pb-space-2">
       <div data-tauri-drag-region className="h-[48px] shrink-0" />
       <Item current={false} onClick={onBack}>
         <ChevronLeft size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
         {backTo ? `Back to ${backTo}` : "Back"}
       </Item>
       <p className="mt-space-4 px-space-2 text-ui-label text-ink-2">App</p>
+      <Item current={page.app === "general"} onClick={() => onPage({ projectId: null, app: "general" })}>
+        <Settings size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
+        General
+      </Item>
       <Item current={page.app === "storage" || page.app === "import"} onClick={() => onPage({ projectId: null, app: "storage" })}>
         <HardDrive size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
         Storage
@@ -120,6 +125,9 @@ export function SettingsScreen({ client, projects, page, pickFolder, onChanged, 
   if (!project && !page.app) {
     const rules = () => onPage({ projectId: null, app: "rules" });
     return appPage("Permissions and quota", "What agents can do without asking, and what happens when spend runs high.", <Permissions client={client} onRules={rules} onError={onError} />);
+  }
+  if (!project && page.app === "general") {
+    return appPage("General", "How Tandem looks and starts.", <General />);
   }
   if (!project && page.app === "storage") {
     const toImport = () => onPage({ projectId: null, app: "import" });
