@@ -1,4 +1,5 @@
-import { ChevronLeft, GitBranch, X } from "@wonderblok/icons/react";
+import { Check, ChevronLeft, CircleAlert, GitBranch, X } from "@wonderblok/icons/react";
+import { useState } from "react";
 import { BrandMark, modelName, StateIcon, StepRow, stateLabel } from "./parts.tsx";
 import { clock, duration, type ThreadView, tilde } from "./view.ts";
 
@@ -75,6 +76,53 @@ function Checkout({ thread, onOpen, onRemove }: { thread: ThreadView } & Pick<Pr
   );
 }
 
+/** Who runs the thread, and what Tandem can and cannot hold it to. */
+function OutsideAgent({ thread, name }: { thread: ThreadView; name: string }) {
+  const [open, setOpen] = useState(false);
+  const held = [
+    thread.worktree ? `Writes only in its worktree, ${thread.worktree.branch}, and Tandem's profile of it` : "Cannot change your project",
+    "Cannot read your never-read files, such as .env, *.pem and keys/",
+    "When it asks, you decide, and there is no “always allow”",
+  ];
+  const not = [
+    "It may act without asking, and what it changes is not checkpointed",
+    "Tandem does not check inside its tools: it can use the network and its own sign-in",
+    "Cost and quota: unknown",
+  ];
+  return (
+    <div className="flex flex-col gap-space-2">
+      <p className="flex flex-wrap items-center gap-space-2 text-ui-meta text-ink-2">
+        {name} · {thread.edits ? "Coder" : "Researcher"} · This Mac · cost unknown
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="rounded-radius-full bg-warn-bg px-space-2 font-semibold text-warn">
+          ACP · own tools
+        </button>
+      </p>
+      {open && (
+        <div role="dialog" aria-label={`${name} brings its own tools`} className="flex flex-col gap-space-2 rounded-radius-ml border border-line p-space-3">
+          <p className="text-ui-strong">{name} brings its own tools</p>
+          <ul className="flex flex-col gap-space-1 text-ui-small">
+            {held.map((line) => (
+              <li key={line} className="flex gap-space-2">
+                <Check size={14} className="mt-[2px] shrink-0 text-accent" aria-label="Enforced" />
+                {line}
+              </li>
+            ))}
+            {not.map((line) => (
+              <li key={line} className="flex gap-space-2">
+                <CircleAlert size={14} className="mt-[2px] shrink-0 text-warn" aria-label="Not enforced" />
+                {line}
+              </li>
+            ))}
+          </ul>
+          <button type="button" onClick={() => setOpen(false)} className="h-[26px] self-end rounded-radius-md border border-line px-space-3">
+            Got it
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Detail({ thread, model, onSelect, onOpen, onRemove }: { thread: ThreadView } & Pick<Props, "model" | "onSelect" | "onOpen" | "onRemove">) {
   return (
     <>
@@ -88,10 +136,14 @@ function Detail({ thread, model, onSelect, onOpen, onRemove }: { thread: ThreadV
         </span>
       </header>
       <div className="selectable flex flex-col gap-space-3 overflow-y-auto px-space-4 pb-space-4">
-        <p className="flex items-center gap-space-1 text-ui-meta text-ink-2">
-          <BrandMark model={model} />
-          {modelName(model)} · {thread.edits ? "Coder" : "Researcher"} · This Mac
-        </p>
+        {thread.runtime ? (
+          <OutsideAgent thread={thread} name={thread.runtime} />
+        ) : (
+          <p className="flex items-center gap-space-1 text-ui-meta text-ink-2">
+            <BrandMark model={model} />
+            {modelName(model)} · {thread.edits ? "Coder" : "Researcher"} · This Mac
+          </p>
+        )}
         <p className="text-ui-meta text-ink-2">Started by the coordinator from your {clock(thread.originAt)} message</p>
         <div className="rounded-radius-ml bg-bg p-space-3">
           <p className="text-ui-label text-ink-2">Brief</p>

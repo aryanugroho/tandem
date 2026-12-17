@@ -1,7 +1,7 @@
 import type { Project, SessionSummary, StoredEvent } from "@tandem/store";
 import { ArrowDown, LoaderCircle, PanelRight } from "@wonderblok/icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Client } from "./api.ts";
+import type { Client, RuntimeChoice } from "./api.ts";
 import { ChangesPanel } from "./Changes.tsx";
 import { Transcript } from "./Chat.tsx";
 import { Composer } from "./Composer.tsx";
@@ -81,6 +81,10 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
     return () => clearInterval(timer);
   }, [sessionId, running, streaming, catchUp, fail]);
 
+  const [runtimes, setRuntimes] = useState<RuntimeChoice[]>([]);
+  const [runtime, setRuntime] = useState("");
+  useEffect(() => void client.runtimes().then(setRuntimes, fail), [client]);
+
   const send = async (text: string) => {
     setError("");
     try {
@@ -92,9 +96,14 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
       setRunning(true);
       setStreaming(true);
       try {
-        await client.send(id, text, (event) => {
-          if (shown.current === id) setEvents((known) => merge(known, [event]));
-        });
+        await client.send(
+          id,
+          text,
+          (event) => {
+            if (shown.current === id) setEvents((known) => merge(known, [event]));
+          },
+          runtime || undefined,
+        );
       } finally {
         if (shown.current === id) {
           setStreaming(false);
@@ -144,6 +153,9 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
   const unread = readUpTo === null ? 0 : view.items.filter((item) => item.seq > readUpTo).length;
   const composer = (
     <Composer
+      runtimes={runtimes}
+      runtime={runtime}
+      onRuntime={setRuntime}
       model={model}
       running={running}
       onSend={(text) => void send(text)}

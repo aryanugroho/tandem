@@ -69,6 +69,7 @@ describe("the desktop client against a real daemon", () => {
   });
   it("lists, saves and revokes rules", async () => {
     expect(await client.rules()).toEqual([]);
+    expect((await client.runtimes()).map((entry) => entry.id)).toContain("claude");
     await expect(client.saveRule("nope", "x")).rejects.toThrow("unknown session");
     await expect(client.revokeRule(9)).rejects.toThrow("no such rule");
   });

@@ -17,6 +17,8 @@ export type ThreadView = {
   edits: boolean;
   /** Its own checkout, until the user removes it. */
   worktree?: ThreadWorktree;
+  /** The outside agent it runs on, when not the native loop. */
+  runtime?: string;
   /** Why a writing thread works in the project folder itself. */
   inPlace?: string;
   /** The commit made of its changes, or why there is none. */
@@ -78,8 +80,8 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
     }
     if (event.type === "thread-start") {
       const id = threadId!;
-      const { title, brief, edits = false, worktree, inPlace } = event;
-      const place = { ...(worktree ? { worktree } : {}), ...(inPlace ? { inPlace } : {}) };
+      const { title, brief, edits = false, worktree, inPlace, runtime } = event;
+      const place = { ...(worktree ? { worktree } : {}), ...(inPlace ? { inPlace } : {}), ...(runtime ? { runtime } : {}) };
       const fresh = { status: "running" as const, startedAt: at, endedAt: null, report: "", steps: [], needsYou: false };
       threads.set(id, { id, title, brief, edits, originAt, ...place, ...fresh });
       plan?.threads.push(id);

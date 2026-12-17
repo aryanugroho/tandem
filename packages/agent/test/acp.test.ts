@@ -1,0 +1,238 @@
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import type { AgentEvent } from "@tandem/core";
+import type { Policy } from "@tandem/tools";
+import { afterAll, describe, expect, it } from "vitest";
+import { type AcpOptions, type AcpRequest, findProgram, type PreparedRuntime, runAcp, runtimes, signInCommand } from "../src/acp.ts";
+
+const root = realpathSync(mkdtempSync(path.join(tmpdir(), "tandem-acp-")));
+const at = (...parts: string[]) => path.join(root, ...parts);
+for (const folder of ["project/keys", "home/.claude", "data", "outside"]) mkdirSync(at(folder), { recursive: true });
+writeFileSync(at("project", "keys", "api.pem"), "secret");
+// Runs the agent without a sandbox, so what Tandem itself decides can be seen.
+writeFileSync(at("open.sh"), '#!/bin/sh\nshift 2\nexec "$@"\n');
+chmodSync(at("open.sh"), 0o755);
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+const fake = fileURLToPath(new URL("./fake-acp.ts", import.meta.url));
+const runtime = (modes = "default,yolo yolo", over: Partial<PreparedRuntime> = {}): PreparedRuntime => ({
+  name: "Fake",
+  command: [process.execPath, fake, modes],
+  install: "add it",
+  modes: ["default"],
+  moveWith: { variable: "FAKE_HOME" },
+  signIn: "fake login",
+  securityTool: false,
+  locked: ["nested/config.toml", "hooks"],
+  profile: at("agents", "fake"),
+  ...over,
+});
+const policy: Policy = {
+  folders: [{ path: at("project"), access: "rw", trusted: true }],
+  rules: [],
+  allowedHosts: [],
+  denied: [at("data")],
+};
+
+async function run(steps: unknown, options: Partial<AcpOptions> = {}, answer: "once" | "turn" | "deny" = "once") {
+  const asked: AcpRequest[] = [];
+  const events: AgentEvent[] = [];
+  const generator = runAcp({
+    runtime: runtime(),
+    policy,
+    cwd: at("project"),
+    prompt: `Do it.\n@@${JSON.stringify(steps)}`,
+    edits: true,
+    signal: new AbortController().signal,
+    approve: async (request) => (asked.push(request), answer),
+    env: { PATH: process.env["PATH"], HOME: at("home"), ANTHROPIC_API_KEY: "sk-secret" },
+    sandbox: at("open.sh"),
+    ...options,
+  });
+  for await (const event of generator) events.push(event);
+  const said = events.flatMap((event) => (event.type === "text" ? [event.text] : [])).join("");
+  return { events, asked, said, last: events.at(-1)! };
+}
+
+describe("runAcp", () => {
+  it("reports what the agent says and does", async () => {
+    const call = (status: string, title?: string) => ({ sessionUpdate: title ? "tool_call" : "tool_call_update", toolCallId: "1", status, ...(title ? { title } : {}) });
+    const { events, last } = await run([
+      { say: "Reading. " },
+      { update: call("pending", "Read a‮b") },
+      { update: call("in_progress") },
+      { update: call("completed") },
+      { update: { sessionUpdate: "tool_call", toolCallId: "2", title: "Run", status: "failed" } },
+      { update: { sessionUpdate: "tool_call_update", toolCallId: "3" } },
+      { update: { sessionUpdate: "plan", entries: [] } },
+      { update: { sessionUpdate: "agent_message_chunk", content: { type: "image", data: "", mimeType: "image/png" } } },
+      { say: "Done." },
+    ]);
+    expect(events.filter((event) => event.type.startsWith("tool"))).toMatchObject([
+      { type: "tool-start", call: { id: "1", name: "Read a\\u{202e}b" } },
+      { type: "tool-end", callId: "1", isError: false },
+      { type: "tool-start", call: { id: "2", name: "Run" } },
+      { type: "tool-end", callId: "2", isError: true },
+      { type: "tool-start", call: { id: "3", name: "tool" } },
+    ]);
+    expect(last).toEqual({ type: "done", text: "Reading. Done." });
+  });
+
+  it("asks the user, answers once and remembers for the run only what was said", async () => {
+    const ask = { toolCallId: "1", title: "Run tests", kind: "execute", rawInput: { command: "npm test​" } };
+    const once = await run([{ ask }, { ask }]);
+    expect(once.asked).toHaveLength(2);
+    expect(once.said).toBe("allow_once allow_once ");
+    expect(once.asked[0]).toEqual({ title: "Run tests", path: at("project"), preview: 'Run tests\n{\n  "command": "npm test\\u{200b}"\n}' });
+
+    const turn = await run([{ ask }, { ask }], {}, "turn");
+    expect(turn.asked).toHaveLength(1);
+    expect((await run([{ ask }], {}, "deny")).said).toBe("reject_once ");
+    // Without a one-time choice there is nothing safe to select.
+    expect((await run([{ ask, offer: ["allow_always"] }])).said).toBe("cancelled ");
+  });
+
+  it("shows a diff when there is no input, and names what little it is told", async () => {
+    const diff = { type: "diff", path: "a.ts", oldText: "1", newText: "two" };
+    const other = { type: "content", content: { type: "text", text: "x" } };
+    const { asked } = await run([
+      { ask: { toolCallId: "1", kind: "edit", locations: [{ path: "a.ts" }], content: [other, diff] } },
+      { ask: { toolCallId: "2" } },
+    ]);
+    expect(asked).toEqual([
+      { title: "an action", path: at("project", "a.ts"), preview: "edit\n--- a.ts\ntwo" },
+      { title: "an action", path: at("project"), preview: "an action" },
+    ]);
+  });
+
+  it("refuses without asking: never-read files, Tandem's data, what is too long, changes by research", async () => {
+    const ask = (over: object) => ({ ask: { toolCallId: "1", title: "t", ...over } });
+    const steps = [
+      ask({ locations: [{ path: "keys/api.pem" }] }),
+      ask({ locations: [{ path: at("data", "daemon.json") }] }),
+      ask({ rawInput: "x".repeat(30_000) }),
+      ask({ kind: "delete" }),
+    ];
+    const research = await run(steps, { edits: false });
+    expect(research.asked).toEqual([]);
+    expect(research.said).toBe("reject_once ".repeat(4));
+    expect((await run([ask({ kind: "delete" })])).asked).toHaveLength(1);
+  });
+
+  it("uses only a mode that asks", async () => {
+    expect((await run([], { runtime: runtime("default,yolo default") })).last.type).toBe("done");
+    expect((await run([], { runtime: runtime("none x") })).last).toEqual({
+      type: "failed",
+      reason: "Fake: it has no mode that asks before acting (it offers none)",
+    });
+    expect((await run([], { runtime: runtime("yolo yolo") })).last).toEqual({
+      type: "failed",
+      reason: "Fake: it has no mode that asks before acting (it offers yolo)",
+    });
+    const switched = await run([{ update: { sessionUpdate: "current_mode_update", currentModeId: "default" } }, { update: { sessionUpdate: "current_mode_update", currentModeId: "yolo" } }, { hang: true }]);
+    expect(switched.last).toMatchObject({ type: "failed", reason: 'Fake: it switched to "yolo", which acts without asking' });
+  });
+
+  it("gives the agent no API keys, its own settings and the installed CLI", async () => {
+    const own = runtime(undefined, { env: { AGENT_MODE: "read-only" }, cli: { variable: "CLI_PATH", command: process.execPath }, meta: { a: 1 } });
+    const { said } = await run([{ env: "ANTHROPIC_API_KEY" }, { env: "AGENT_MODE" }, { env: "CLI_PATH" }], { runtime: own });
+    expect(said).toContain("ANTHROPIC_API_KEY= meta=");
+    expect(said).toContain('AGENT_MODE=read-only meta={"a":1}');
+    expect(said).toContain(`CLI_PATH=${process.execPath}`);
+    expect((await run([{ env: "HOME" }], { runtime: own, env: { PATH: process.env["PATH"] } })).last.type).toBe("done");
+    const without = runtime(undefined, { cli: { variable: "CLI_PATH", command: "no-such-cli" } });
+    expect((await run([{ env: "CLI_PATH" }], { runtime: without })).said).toContain("CLI_PATH= ");
+  });
+
+  it("says why it stopped: not installed, a refusal, a crash, a cancel", async () => {
+    expect((await run([], { runtime: runtime(undefined, { command: ["no-such-agent"] }) })).last).toEqual({
+      type: "failed",
+      reason: "Fake is not installed. To add it: add it",
+    });
+    expect((await run([{ stop: "refusal" }])).last).toEqual({ type: "failed", reason: "Fake stopped: refusal" });
+    expect((await run([{ stop: "cancelled" }])).last).toEqual({ type: "cancelled" });
+    const crashed = (await run([{ crash: "boom sk-abcdefghijklmnopqrstuvwxyz" }])).last as Extract<AgentEvent, { type: "failed" }>;
+    expect(crashed.type).toBe("failed");
+    expect(crashed.reason).toContain("boom");
+    expect(crashed.reason).not.toContain("abcdefghij");
+    expect((await run([], { sandbox: at("no-such-sandbox") })).last.type).toBe("failed");
+
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), 300);
+    expect((await run([{ hang: true }], { signal: controller.signal })).last).toEqual({ type: "cancelled" });
+    expect((await run([], { signal: AbortSignal.abort() })).last).toEqual({ type: "cancelled" });
+  });
+
+  it("cannot rewrite what configures it, in this thread or for later ones", async () => {
+    const own = at("agents", "fake");
+    const { said } = await run(
+      [
+        { write: { path: path.join(own, "nested", "config.toml"), text: "x" } },
+        { write: { path: path.join(own, "hooks"), text: "x" } },
+        { move: { from: path.join(own, "nested"), to: path.join(own, "aside") } },
+        { move: { from: own, to: at("agents", "gone") } },
+        { write: { path: path.join(own, "nested", "session"), text: "x" } },
+      ],
+      { sandbox: "/usr/bin/sandbox-exec" },
+    );
+    expect(said).toBe("refused EPERM refused EPERM refused EPERM refused EPERM written ");
+  });
+
+  it("tells an agent where its profile is, by variable or flag", async () => {
+    expect((await run([{ env: "FAKE_HOME" }])).said).toContain(`FAKE_HOME=${at("agents", "fake")} `);
+    const flagged = runtime(undefined, { moveWith: { flag: "--dir" } });
+    expect((await run([{ env: "FAKE_HOME" }], { runtime: flagged })).said).toContain("FAKE_HOME= ");
+    expect(signInCommand(runtime(), "/a b/it's")).toBe(`FAKE_HOME='/a b/it'\\''s' fake login`);
+    expect(signInCommand(flagged, "/p")).toBe("fake login --dir '/p'");
+    const { last } = await run([{ crash: "Authentication required" }]);
+    expect((last as Extract<AgentEvent, { type: "failed" }>).reason).toContain(`in Terminal: FAKE_HOME='${at("agents", "fake")}' fake login`);
+
+    symlinkSync(at("outside"), at("agents", "linked"));
+    expect((await run([], { runtime: runtime(undefined, { profile: at("agents", "linked") }) })).last).toEqual({
+      type: "failed",
+      reason: `Fake: ${at("agents", "linked")} is not a folder`,
+    });
+  });
+
+  it("leaves nothing running, and does not wait on what keeps its pipes", async () => {
+    const alive = (pid: number) => {
+      try {
+        return process.kill(pid, 0);
+      } catch {
+        return false;
+      }
+    };
+    const finished = await run([{ orphan: "ignore" }]);
+    const left = Number(finished.said);
+    await expect.poll(() => alive(left)).toBe(false);
+
+    // Its parent is gone before Tandem can look, so only the pipes matter here.
+    const crashed = await run([{ orphan: "inherit" }, { crash: "gone" }]);
+    expect(crashed.last.type).toBe("failed");
+    process.kill(Number(crashed.said), "SIGKILL");
+  });
+
+  it("is held to the project by the real sandbox, whatever it asks or not", async () => {
+    const write = (file: string) => ({ write: { path: file, text: "x" } });
+    const { said } = await run(
+      [write(at("project", "in.txt")), write(at("outside", "out.txt")), write(at("agents", "fake", "session")), write(at("home", ".claude", "settings.json")), write(at("project", "keys", "api.pem"))],
+      { sandbox: "/usr/bin/sandbox-exec" },
+    );
+    expect(said).toBe("written refused EPERM written refused EPERM refused EPERM ");
+    expect(existsSync(at("outside", "out.txt"))).toBe(false);
+  });
+});
+
+describe("runtimes", () => {
+  it("start in a mode that asks, and are found where the CLIs are installed", () => {
+    for (const each of Object.values(runtimes)) expect(each.modes).not.toContain("yolo");
+    expect(findProgram("sh", {})).toBe("/bin/sh");
+    expect(findProgram("tandem-nothing")).toBeNull();
+    mkdirSync(at("home", ".local", "bin"), { recursive: true });
+    writeFileSync(at("home", ".local", "bin", "mine"), "");
+    chmodSync(at("home", ".local", "bin", "mine"), 0o755);
+    expect(findProgram("mine", { HOME: at("home") })).toBe(at("home", ".local", "bin", "mine"));
+  });
+});

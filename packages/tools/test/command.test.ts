@@ -9,6 +9,7 @@ import {
   commandTool,
   type Policy,
   type Role,
+  agentProfile,
   sandboxProfile,
   showCommand,
 } from "../src/index.ts";
@@ -65,6 +66,23 @@ describe("sandboxProfile", () => {
     // A folder that cannot be resolved keeps the name it was given.
     writeFileSync(at("file"), "");
     expect(sandboxProfile({ ...bare, denied: [at("file", "below")] }, root, true)).toContain(at("file", "below"));
+  });
+});
+
+describe("agentProfile", () => {
+  it("closes the user's own agent profiles and secrets, and opens only the one Tandem made", () => {
+    const bare = { folders: [], rules: [], allowedHosts: [] };
+    const profile = path.join(root, "agents", "codex");
+    const closed = agentProfile(bare, root, { profile, securityTool: false, locked: [] });
+    const [denied, own] = closed.split("\n").slice(-3);
+    for (const name of [".claude", ".claude.json", ".codex", ".gemini", ".ssh", "Library/Keychains", "Library/Application Support/Tandem Agents"]) {
+      expect(denied).toContain(`/${name}"`);
+    }
+    expect(own).toBe(`(allow file-read* file-write* (subpath "${path.join(realpathSync(root), "agents", "codex")}"))`);
+    expect(closed).toContain("com.apple.SecurityServer");
+    const signed = agentProfile(bare, root, { profile, securityTool: true, locked: [] });
+    expect(signed).not.toContain("com.apple.SecurityServer");
+    expect(signed).not.toContain('Library/Keychains"');
   });
 });
 

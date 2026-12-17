@@ -25,6 +25,9 @@ export type StartOptions = ReturnType<typeof defaultPaths> & {
   /** Web origins allowed besides the desktop app. The token is still required. */
   origins?: string[];
   open?: AppOptions["open"];
+  runtimes?: AppOptions["runtimes"];
+  /** Beside the data folder, not inside it: agents may not touch that one. */
+  agentHomes?: string;
 };
 
 /** Starts on a free loopback port with a fresh token for this launch. */
@@ -43,7 +46,10 @@ export async function start(options: StartOptions) {
     });
   const token = randomBytes(32).toString("hex");
   const open = options.open ? { open: options.open } : {};
-  const handle = createApp({ store, storageRoot: ensureStorage(storageRoot), denied: [dataDirectory], provider, model, ...open });
+  const agents = options.runtimes ? { runtimes: options.runtimes } : {};
+  const agentHomes = options.agentHomes ?? `${dataDirectory} Agents`;
+  const denied = [dataDirectory, agentHomes];
+  const handle = createApp({ store, storageRoot: ensureStorage(storageRoot), denied, agentHomes, provider, model, ...open, ...agents });
   const server = createApiServer({ token, allowedOrigins: ["tauri://localhost", ...(options.origins ?? [])], handle });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");

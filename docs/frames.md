@@ -14,7 +14,7 @@ Milestones here are a plan, not the PRD's contract.
 | vyPCkF | Changes, review diff | M2 | partial | Open in, per-file diff in the panel only for one checkpoint at a time |
 | bbBCYr | Undo, a file changed since | M2 | partial | Who changed it and which lines, the banner in the panel |
 | BUpqp6 | Undo done, redo | M2 | built |  |
-| pS5j4z | Where threads run | M2 | partial | MCP line and other runtimes arrive with M4. Cloud sandbox is out of the MVP |
+| pS5j4z | Where threads run | M2 | partial | Runtime chooser and outside agents built. MCP line arrives with M4. Cloud sandbox is out of the MVP |
 | 7EUauw | Message hover actions | M2 | partial | Reactions, edit, forward, the more menu |
 | 1q0hy6 | Scrolled up, jump to latest | M2 | partial | Day and time separators |
 | DMPnAm | Attachments become mentions | M2 | todo |  |

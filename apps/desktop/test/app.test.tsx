@@ -68,8 +68,12 @@ function fakeClient(overrides: Partial<Client> = {}) {
     addMemory: vi.fn(async (): Promise<Memory> => ({}) as Memory),
     editMemory: vi.fn(async (): Promise<unknown> => ({})),
     removeMemory: vi.fn(async (): Promise<unknown> => ({})),
+    runtimes: vi.fn(async () => [
+      { id: "codex", name: "Codex CLI", installed: true, install: "npm install -g codex-acp", signIn: "CODEX_HOME='/p' codex login" },
+      { id: "gemini", name: "Gemini CLI", installed: false, install: "npm install -g gemini", signIn: "gemini" },
+    ]),
     send: vi.fn(
-      (_id: string, _text: string, onEvent: (event: StoredEvent) => void) =>
+      (_id: string, _text: string, onEvent: (event: StoredEvent) => void, _runtime?: string) =>
         new Promise<void>((resolve) => {
           state.running = true;
           emit = onEvent;
@@ -679,6 +683,46 @@ describe("header and composer", () => {
     await me.click(chip);
     await me.click(chip);
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+describe("outside agents", () => {
+  it("are chosen for a message, and their threads say what Tandem holds them to", async () => {
+    const me = userEvent.setup();
+    const fake = fakeClient();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.click(screen.getByRole("button", { name: "This Mac" }));
+    const where = within(screen.getByRole("dialog", { name: "Where threads run" }));
+    expect((await where.findByRole("option", { name: "Gemini CLI (not installed)" })) as HTMLOptionElement).toHaveProperty("disabled", true);
+    expect(where.getByText("To add one: npm install -g gemini")).toBeTruthy();
+    await me.selectOptions(where.getByRole("combobox", { name: "Runtime" }), "codex");
+    expect(where.getByText(/Threads use Codex CLI's own tools/)).toBeTruthy();
+    expect(where.getByText("CODEX_HOME='/p' codex login")).toBeTruthy();
+    await me.keyboard("{Escape}");
+    expect(screen.getByRole("button", { name: "This Mac · Codex CLI" })).toBeTruthy();
+
+    await me.type(message(), "go{Enter}");
+    expect(fake.client.send.mock.calls[0]![3]).toBe("codex");
+    const worktree = { path: "/w", branch: "tandem/fix", commit: "abc1234" };
+    fake.emit(
+      user("go"),
+      stored({ type: "thread-start", title: "Fix", brief: "b", edits: true, runtime: "Codex CLI", worktree }, "t1"),
+      stored({ type: "thread-start", title: "Read", brief: "b", runtime: "Codex CLI" }, "t2"),
+      stored({ type: "approval", approvalId: "a1", tool: "agent", path: "/w", reason: "Codex CLI asks before it acts", preview: "npm test" }, "t1"),
+    );
+    expect(screen.getByText("I want to use my own tools on /w. Allow it?")).toBeTruthy();
+    const panel = within(screen.getByRole("complementary", { name: "Threads" }));
+    await me.click(panel.getByRole("button", { name: /Fix/ }));
+    await me.click(panel.getByRole("button", { name: "ACP · own tools" }));
+    const card = within(panel.getByRole("dialog", { name: "Codex CLI brings its own tools" }));
+    expect(card.getByText("Writes only in its worktree, tandem/fix, and Tandem's profile of it")).toBeTruthy();
+    await me.click(card.getByRole("button", { name: "Got it" }));
+    expect(panel.queryByRole("dialog")).toBeNull();
+    await me.click(panel.getByRole("button", { name: "All threads" }));
+    await me.click(panel.getByRole("button", { name: /Read/ }));
+    await me.click(panel.getByRole("button", { name: "ACP · own tools" }));
+    expect(panel.getByText("Cannot change your project")).toBeTruthy();
+    expect(panel.getByText(/Researcher · This Mac · cost unknown/)).toBeTruthy();
   });
 });
 

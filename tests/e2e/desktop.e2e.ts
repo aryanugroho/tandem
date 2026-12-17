@@ -45,6 +45,11 @@ function reply(request: ModelRequest): ModelEvent[] {
     if (after.role === "tool") return [call("run2", "run_command", { argv: ["/bin/cat", "restore.ts", "missing.ts"] }), usage];
     return [call("plant", "write_file", { path: "planted.txt", content: "new" }), usage];
   }
+  if (request.messages.findLast((message) => message.role === "user")!.text === "Ask the outside agent") {
+    if (request.messages.at(-1)!.role === "tool") return [{ type: "text", text: "The outside agent is done." }, usage];
+    const brief = `Run it.\n@@${JSON.stringify([{ ask: { toolCallId: "1", title: "Run tests", kind: "execute", rawInput: { command: "npm test" } } }, { say: "Tests passed." }])}`;
+    return [call("outside", "start_threads", { tasks: [{ title: "Run the check", brief }] }), usage];
+  }
   if (request.messages.findLast((message) => message.role === "user")!.text === "Guard it in a thread") {
     if (request.messages.at(-1)!.role === "tool") return [{ type: "text", text: "The thread is done." }, usage];
     return [call("guard", "start_threads", { tasks: [{ title: "Guard restore", brief: "Add the guard.", edits: true }] }), usage];
@@ -76,6 +81,18 @@ beforeAll(async () => {
     dataDirectory: path.join(root, "data"),
     storageRoot: path.join(root, "Tandem"),
     origins: [address],
+    runtimes: {
+      fake: {
+        name: "Fake Agent",
+        command: [process.execPath, path.resolve("packages/agent/test/fake-acp.ts"), "default default"],
+        install: "add it",
+        modes: ["default"],
+        moveWith: { variable: "FAKE_HOME" },
+        signIn: "fake login",
+        securityTool: false,
+        locked: [],
+      },
+    },
     provider: () => ({
       async *stream(request) {
         yield* reply(request);
@@ -200,6 +217,25 @@ describe("the desktop UI, end to end", () => {
     await page.getByRole("button", { name: "This Mac" }).click();
     await page.getByRole("dialog", { name: "Where threads run" }).waitFor();
     await shot("where");
+    await page.getByRole("combobox", { name: "Runtime" }).selectOption("fake");
+    await page.keyboard.press("Escape");
+
+    // The same request on an outside agent: its own tools, confined, asking first.
+    await page.getByRole("textbox", { name: "Message" }).fill("Ask the outside agent");
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "Start thread" }).click();
+    await page.getByText("I want to use my own tools on").waitFor();
+    await shot("agent-asks");
+    await page.getByRole("button", { name: "Allow once" }).click();
+    await page.getByText("The outside agent is done.").waitFor();
+    await panel.getByRole("button", { name: "All threads" }).click();
+    await panel.getByRole("button", { name: /Run the check/ }).click();
+    await panel.getByRole("button", { name: "ACP · own tools" }).click();
+    await panel.getByRole("dialog", { name: "Fake Agent brings its own tools" }).waitFor();
+    await shot("agent-thread");
+    await panel.getByRole("button", { name: "Got it" }).click();
+    await page.getByRole("button", { name: /This Mac · Fake Agent/ }).click();
+    await page.getByRole("combobox", { name: "Runtime" }).selectOption("");
     await page.keyboard.press("Escape");
 
     await page.getByRole("textbox", { name: "Message" }).fill("Remember the rule");

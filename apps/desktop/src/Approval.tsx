@@ -20,7 +20,8 @@ export function Approval({ item, who, running, onAnswer, project, onSaveRule }: 
   const [saved, setSaved] = useState(false);
   const command = item.tool === "run_command";
   const memory = item.tool === "remember";
-  const action = command ? "run a command in" : memory ? "save this to memory in" : item.tool === "write_file" ? "write" : "edit";
+  const agent = item.tool === "agent";
+  const action = command ? "run a command in" : memory ? "save this to memory in" : agent ? "use my own tools on" : item.tool === "write_file" ? "write" : "edit";
   if (item.answer || !running) {
     return (
       <p className="flex flex-wrap items-center gap-space-2 pl-[22px] text-ui-meta text-ink-2">
@@ -50,7 +51,7 @@ export function Approval({ item, who, running, onAnswer, project, onSaveRule }: 
       <p>
         I want to {action} {tilde(item.path)}. Allow it?
       </p>
-      <pre className={`selectable overflow-auto rounded-radius-md border border-line bg-surface p-space-3 font-mono text-ui-small whitespace-pre-wrap ${item.tool === "remember" ? "" : "max-h-[160px]"}`}>
+      <pre className={`selectable overflow-auto rounded-radius-md border border-line bg-surface p-space-3 font-mono text-ui-small whitespace-pre-wrap ${memory || agent ? "" : "max-h-[160px]"}`}>
         {item.preview}
       </pre>
       <p className="flex items-center gap-space-1 text-ui-meta text-ink-2">

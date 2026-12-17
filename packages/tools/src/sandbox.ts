@@ -7,7 +7,10 @@ import { executableFiles, executableFolders, instructionFiles } from "./protecte
 /** Where credentials live in a home folder. Commands cannot read or change them. */
 const homeSecrets = [
   ".ssh", ".aws", ".gnupg", ".azure", ".kube", ".netrc", ".npmrc", ".git-credentials", ".docker/config.json",
-  ".config/gcloud", ".config/gh", ".codex", ".gemini", ".claude/.credentials.json", "Library/Keychains",
+  ".config/gcloud", ".config/gh", ".codex", ".gemini", ".claude/.credentials.json", ".claude/ide", "Library/Keychains",
+  ".pypirc", ".cargo/credentials", ".cargo/credentials.toml", ".vault-token", ".terraform.d", ".okta", ".config/op",
+  ".config/configstore", ".supabase", ".local/share/com.vercel.cli", "Library/Application Support/com.vercel.cli",
+  "Library/Application Support/Tandem Agents",
 ];
 
 const quoted = (value: string) => JSON.stringify(value);
@@ -75,21 +78,15 @@ const fullNetwork = [
   `(allow mach-lookup ${["trustd.agent", "TrustEvaluationAgent", "networkd", "SystemConfiguration.DNSConfiguration", "SystemConfiguration.configd"].map((name) => `(global-name "com.apple.${name}")`).join(" ")})`,
 ];
 
-/**
- * A macOS Seatbelt profile for one command. It can read the system, write in the writable project
- * folders and its own temporary folder, and reach only this machine unless `network` was approved.
- * Later rules win.
- */
-export function sandboxProfile(policy: Policy, temporary: string, network: boolean): string {
+/** Who may write what inside the project: the rules commands and agent processes share. */
+function folderRules(policy: Policy, extra: string[]): string[] {
   const folders = policy.folders.map((folder) => folder.path);
   const writable = policy.folders.filter((folder) => folder.access === "rw").map((folder) => folder.path);
   const readOnly = policy.folders.filter((folder) => folder.access === "ro").map((folder) => folder.path);
-  const secrets = homeSecrets.map((name) => under(path.join(homedir(), name)));
   const closed = (policy.closed ?? []).map(resolved);
   const open = (list: string[]) => list.filter((folder) => closed.some((outer) => isInside(outer, resolved(folder))));
-  const rules = [
-    ...base,
-    `(allow file-write* ${[...writable, temporary].map(under).join(" ")})`,
+  return [
+    `(allow file-write* ${[...writable.map(under), ...extra].join(" ")})`,
     '(allow file-write* (literal "/dev/null") (literal "/dev/zero") (literal "/dev/dtracehelper"))',
     ...closed.map((folder) => `(deny file-read* file-write* ${under(folder)})`),
     ...open(folders).map((folder) => `(allow file-read* ${under(folder)})`),
@@ -100,9 +97,77 @@ export function sandboxProfile(policy: Policy, temporary: string, network: boole
       ...secretFiles.map((pattern) => `(deny file-read* file-write* ${matching(folder, pattern)})`),
       `(allow file-read* ${matching(folder, templates)})`,
     ]),
+  ];
+}
+
+/**
+ * A macOS Seatbelt profile for one command. It can read the system, write in the writable project
+ * folders and its own temporary folder, and reach only this machine unless `network` was approved.
+ * Later rules win.
+ */
+export function sandboxProfile(policy: Policy, temporary: string, network: boolean): string {
+  const secrets = homeSecrets.map((name) => under(path.join(homedir(), name)));
+  const rules = [
+    ...base,
+    ...folderRules(policy, [under(temporary)]),
     // Tandem's own data holds the launch token; with it a command could approve itself.
     `(deny file-read* file-write* ${[...secrets, ...(policy.denied ?? []).map(under)].join(" ")})`,
     ...(network ? fullNetwork : localNetwork),
+  ];
+  return rules.join("\n");
+}
+
+/** What an agent's own process needs outside the project. */
+export type AgentAccess = {
+  /** A folder of Tandem's own for its sign-in, sessions and settings. Nothing there steers the user's own CLI. */
+  profile: string;
+  /** Whether it reads its sign-in from the Keychain, which can give it other items too. */
+  securityTool: boolean;
+  /** Settings, hooks and instructions in the profile: what one thread wrote there would steer later ones. */
+  locked: string[];
+};
+
+// Without these no Keychain item can be looked up, whichever program asks.
+const noKeychain = [
+  '(deny mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd.xpc"))',
+  '(deny process-exec (literal "/usr/bin/security"))',
+];
+
+/**
+ * The profile an agent with its own tools runs under, together with everything it starts. It needs the
+ * network and its own sign-in, so unlike a command's it is open except for writes, secrets and ways out
+ * of the sandbox. This is the only limit on what such an agent does without asking.
+ */
+export function agentProfile(policy: Policy, temporary: string, access: AgentAccess, home = homedir()): string {
+  const own = resolved(access.profile);
+  const locked = access.locked.map((name) => path.join(own, name));
+  // The folders around them, which could otherwise be moved aside and replaced.
+  const around = new Set([own]);
+  for (const entry of locked) {
+    for (let folder = path.dirname(entry); folder.startsWith(`${own}${path.sep}`); folder = path.dirname(folder)) around.add(folder);
+  }
+  const secrets = [...homeSecrets, ".claude", ".claude.json"]
+    .filter((name) => name !== "Library/Keychains" || !access.securityTool)
+    .map((name) => under(path.join(home, name)));
+  const rules = [
+    "(version 1)",
+    "(allow default)",
+    // Ways to have something outside the sandbox act for it.
+    "(deny appleevent-send)",
+    "(deny lsopen)",
+    "(deny job-creation)",
+    "(deny signal (target others))",
+    "(deny network-outbound (remote unix-socket))",
+    '(allow network-outbound (literal "/private/var/run/mDNSResponder"))',
+    ...(access.securityTool ? [] : noKeychain),
+    "(deny file-write*)",
+    ...folderRules(policy, [under(temporary)]),
+    '(allow file-write* (regex #"^/dev/(tty|fd/)"))',
+    `(deny file-read* file-write* ${[...secrets, ...(policy.denied ?? []).map(under)].join(" ")})`,
+    // Its own profile, which sits among the folders just denied.
+    `(allow file-read* file-write* ${under(own)})`,
+    ...locked.map((entry) => `(deny file-write* (subpath ${quoted(entry)}))`),
+    ...[...around].map((folder) => `(deny file-write-unlink (literal ${quoted(folder)}))`),
   ];
   return rules.join("\n");
 }

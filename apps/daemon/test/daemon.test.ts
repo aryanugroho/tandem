@@ -3,6 +3,7 @@ import { request } from "node:http";
 import { execFileSync } from "node:child_process";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import type { ModelEvent, ModelProvider } from "@tandem/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApiServer } from "../src/server.ts";
@@ -506,3 +507,42 @@ describe("project settings", () => {
   });
 });
 
+
+describe("outside agents", () => {
+  it("are listed, and run a turn's threads only when chosen by a known name", async () => {
+    const list = (await call("/runtimes")).body as { id: string; installed: boolean }[];
+    expect(list.map((entry) => entry.id)).toEqual(["claude", "codex", "gemini", "agy"]);
+
+    const fake = fileURLToPath(new URL("../../../packages/agent/test/fake-acp.ts", import.meta.url));
+    const runtime = {
+      name: "Fake",
+      command: [process.execPath, fake, "default default"],
+      install: "add it",
+      modes: ["default"],
+      moveWith: { variable: "FAKE_HOME" },
+      signIn: "fake login",
+      securityTool: false,
+      locked: [],
+    };
+    const before = daemon;
+    daemon = await start({ dataDirectory: path.join(root, "data2"), storageRoot: path.join(root, "Tandem2"), provider, runtimes: { fake: runtime } });
+    try {
+      const signIn = `FAKE_HOME='${path.join(root, "data2 Agents", "fake")}' fake login`;
+      expect((await call("/runtimes")).body).toEqual([{ id: "fake", name: "Fake", installed: true, install: "add it", signIn }]);
+      const id = await newSession();
+      for (const bad of ["claude", "toString", 3]) {
+        expect((await call(`/sessions/${id}/messages`, { body: { text: "go", runtime: bad } })).status).toBe(400);
+      }
+      reply([{ type: "tool-call", call: { id: "1", name: "start_threads", input: { tasks: [{ title: "t", brief: "b" }] } } }]);
+      const turn = call(`/sessions/${id}/messages`, { body: { text: "go", runtime: "fake" } });
+      const planId = async () => (await eventsOf(id)).find((entry) => entry.event.type === "plan")?.event.planId;
+      await until(async () => (await planId()) !== undefined);
+      await call(`/approvals/${await planId()}`, { body: { approved: true } });
+      const lines = (await turn).body as { event: { type: string; runtime?: string } }[];
+      expect(lines.find((line) => line.event.type === "thread-start")!.event.runtime).toBe("Fake");
+    } finally {
+      await daemon.stop();
+      daemon = before;
+    }
+  });
+});
