@@ -153,7 +153,7 @@ export function createImports(store: Store, storageRoot: string, roots: Roots) {
               const before = known.get(item.path);
               // One conversation can sit in two of a tool's folders. Short ones that only read alike are each kept.
               const twin = sources.get(hash);
-              if ((before?.hash === hash && before.mode === mode) || (twin && twin !== item.path && twin.endsWith(path.relative(item.root, item.path)))) {
+              if ((before?.hash === hash && before.mode === mode) || (twin && twin !== item.path && twin.endsWith(path.sep + path.relative(item.root, item.path)))) {
                 result.unchanged++;
                 continue;
               }
