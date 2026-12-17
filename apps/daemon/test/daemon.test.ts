@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
+import { execFileSync } from "node:child_process";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import type { ModelEvent, ModelProvider } from "@tandem/core";
@@ -25,8 +26,13 @@ const reply = (...turns: ModelEvent[][]) => {
 };
 
 let daemon: Awaited<ReturnType<typeof start>>;
+const opened: string[][] = [];
 beforeAll(async () => {
-  daemon = await start({ dataDirectory: path.join(root, "data"), storageRoot: path.join(root, "Tandem"), provider });
+  const open = async (app: string, directory: string) => {
+    if (app === "vscode") throw new Error("not installed");
+    opened.push([app, directory]);
+  };
+  daemon = await start({ dataDirectory: path.join(root, "data"), storageRoot: path.join(root, "Tandem"), provider, open });
 });
 afterAll(async () => {
   await daemon.stop();
@@ -269,6 +275,42 @@ describe("turns", () => {
     expect((await call(`/rules/${rule!.id}/revoke`, { method: "POST" })).status).toBe(404);
     expect((await call(`/rules/${other!.id}/revoke`, { method: "POST" })).status).toBe(200);
     expect(await rules()).toEqual([]);
+  });
+  it("opens and removes a thread's worktree by the thread's id", async () => {
+    const repo = path.join(root, "repo");
+    mkdirSync(repo);
+    const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: repo });
+    git("init", "-q", "-b", "main");
+    writeFileSync(path.join(repo, "a.txt"), "one");
+    git("add", "a.txt");
+    git("commit", "-qm", "one");
+    const created = (await call("/projects", { body: { name: "repo", folders: [{ path: repo, trusted: true }] } })).body;
+    const id = await newSession(created.id);
+    const plan = { type: "tool-call" as const, call: { id: "p", name: "start_threads", input: { tasks: [{ title: "Fix", brief: "b", edits: true }] } } };
+    const write = { type: "tool-call" as const, call: { id: "w", name: "write_file", input: { path: "a.txt", content: "two" } } };
+    reply([plan], [write]);
+    const turn = call(`/sessions/${id}/messages`, { body: { text: "fix" } });
+    let pending: string[] = [];
+    await until(async () => (pending = (await call(`/sessions/${id}`)).body.pending).length === 1);
+    await call(`/approvals/${pending[0]}`, { body: { approved: true } });
+    await turn;
+    const thread = (await call(`/sessions/${id}`)).body.threads[0].id as string;
+
+    expect((await call(`/threads/${thread}/open`, { body: { app: "rm" } })).status).toBe(400);
+    expect((await call("/threads/nope/open", { body: { app: "cursor" } })).status).toBe(404);
+    expect((await call(`/threads/${thread}/open`, { body: { app: "cursor" } })).status).toBe(200);
+    expect(opened).toEqual([["cursor", expect.stringContaining(".worktrees")]]);
+    const failing = await call(`/threads/${thread}/open`, { body: { app: "vscode" } });
+    expect([failing.status, failing.body.error]).toEqual([409, "could not open it: not installed"]);
+
+    // The thread's edit is not committed, so nothing is thrown away.
+    const refused = await call(`/threads/${thread}/remove`, { method: "POST" });
+    expect([refused.status, refused.body.error]).toEqual([409, expect.stringContaining("modified")]);
+    writeFileSync(path.join(opened[0]![1]!, "a.txt"), "one");
+    expect((await call(`/threads/${thread}/remove`, { method: "POST" })).body).toEqual({ branchKept: false });
+    expect(existsSync(opened[0]![1]!)).toBe(false);
+    expect((await eventsOf(id)).at(-1)!.event.type).toBe("worktree-removed");
+    expect((await call(`/threads/${thread}/remove`, { method: "POST" })).status).toBe(404);
   });
   it("finishes the turn when the client leaves", async () => {
     let release!: () => void;

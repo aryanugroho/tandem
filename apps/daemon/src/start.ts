@@ -6,7 +6,7 @@ import path from "node:path";
 import type { ModelProvider } from "@tandem/core";
 import { type ProviderName, resolveModel } from "@tandem/providers";
 import { ensureStorage, openStore } from "@tandem/store";
-import { createApp } from "./app.ts";
+import { type AppOptions, createApp } from "./app.ts";
 import { createApiServer } from "./server.ts";
 
 export const defaultModel = "anthropic:claude-sonnet-5-5";
@@ -24,6 +24,7 @@ export type StartOptions = ReturnType<typeof defaultPaths> & {
   key?: (provider: ProviderName) => string | undefined;
   /** Web origins allowed besides the desktop app. The token is still required. */
   origins?: string[];
+  open?: AppOptions["open"];
 };
 
 /** Starts on a free loopback port with a fresh token for this launch. */
@@ -41,7 +42,8 @@ export async function start(options: StartOptions) {
       return resolveModel(model(), { ...(baseURL ? { baseURL } : {}), ...(key ? { key } : {}) });
     });
   const token = randomBytes(32).toString("hex");
-  const handle = createApp({ store, storageRoot: ensureStorage(storageRoot), denied: [dataDirectory], provider, model });
+  const open = options.open ? { open: options.open } : {};
+  const handle = createApp({ store, storageRoot: ensureStorage(storageRoot), denied: [dataDirectory], provider, model, ...open });
   const server = createApiServer({ token, allowedOrigins: ["tauri://localhost", ...(options.origins ?? [])], handle });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");

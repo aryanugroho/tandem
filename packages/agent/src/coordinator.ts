@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
+import { mkdirSync } from "node:fs";
 import path from "node:path";
 import type { AgentEvent, Answer, ModelProvider, PlanTask, Tool } from "@tandem/core";
-import type { Store } from "@tandem/store";
+import type { Project, Store } from "@tandem/store";
 import {
+  addWorktree,
   type ApprovalRequest,
   commandTool,
   type Folder,
@@ -48,33 +50,39 @@ function planTasks(input: unknown): PlanTask[] {
 }
 
 /** The tools of one agent. `checkpoint` is the user message that all its file changes belong to. */
-type FileTools = (role: Role, threadId: string | null) => Tool[];
+type FileTools = (role: Role, threadId: string | null, own?: Policy) => Tool[];
 
 function fileTools(options: TurnOptions, policy: Policy, cwd: string, checkpoint: number, projectId: string | null): FileTools {
   const { store } = options;
-  const writable = () => policy.folders.filter((folder) => folder.access === "rw").map((folder) => folder.path);
+  const writable = (scope: Policy) => scope.folders.filter((folder) => folder.access === "rw").map((folder) => folder.path);
   // What the user allowed for the rest of this run: a file, or one exact command with its network access.
   // A command approval lasts only until something changes, since the same command then runs other code.
   const files = new Set<string>();
   const commands = new Set<string>();
-  return (role, threadId) => {
-    async function approve(request: ApprovalRequest) {
+  return (role, threadId, own) => {
+    const scope = own ?? policy;
+    const root = own ? own.folders[0]!.path : cwd;
+    async function approve(asked: ApprovalRequest) {
+      // Allowing a command in a worktree says nothing about the same command in the user's own checkout.
+      const { argv, ...request } = asked;
+      const ruled = !scope.worktree && argv !== undefined && projectId !== null;
       const command = request.tool === "run_command";
       const allowed = command ? commands : files;
       const key = command ? JSON.stringify([request.path, request.preview]) : request.path;
       if (allowed.has(key)) return true;
       const approvalId = randomUUID();
-      const { argv } = request;
-      const ruled = argv && projectId && store.rules().some((rule) => rule.projectId === projectId && JSON.stringify(rule.argv) === JSON.stringify(argv));
-      const reason = ruled ? "files changed since you allowed it for good" : request.reason;
-      options.emit(threadId, { type: "approval", approvalId, ...request, reason });
+      const known = ruled && store.rules().some((rule) => rule.projectId === projectId && JSON.stringify(rule.argv) === JSON.stringify(argv));
+      const reason = known ? "files changed since you allowed it for good" : request.reason;
+      options.emit(threadId, { type: "approval", approvalId, ...request, reason, ...(ruled ? { argv } : {}) });
       const answer = await options.approve(approvalId);
       let revision: number | undefined;
       if (command && answer !== "deny") {
         // Run without a rule, so it may change what a rule covers. Its own rule is what was just approved.
-        store.touch(writable());
-        if (argv && projectId) store.renewRule(projectId, argv);
-        if (projectId) revision = store.revision(projectId);
+        store.touch(writable(scope), projectId);
+        if (ruled) {
+          store.renewRule(projectId, argv);
+          revision = store.revision(projectId);
+        }
       }
       options.emit(threadId, { type: "approval-answer", approvalId, answer, ...(revision === undefined ? {} : { revision }) });
       if (answer === "deny") return false;
@@ -84,11 +92,11 @@ function fileTools(options: TurnOptions, policy: Policy, cwd: string, checkpoint
       return true;
     }
     return [
-      ...readTools(role, policy, cwd),
-      ...writeTools(role, policy, cwd, {
+      ...readTools(role, scope, root),
+      ...writeTools(role, scope, root, {
         approve,
         record(change) {
-          store.touch([change.path]);
+          store.touch([change.path], projectId);
           const seq = options.store.addChange(options.sessionId, checkpoint, change);
           return (written) => {
             commands.clear();
@@ -97,27 +105,65 @@ function fileTools(options: TurnOptions, policy: Policy, cwd: string, checkpoint
           };
         },
       }),
-      commandTool(role, policy, cwd, { approve, used: (argv) => projectId && store.ruleUsed(projectId, argv) }),
+      commandTool(role, scope, root, { approve, used: (argv) => projectId && store.ruleUsed(projectId, argv) }),
     ];
   };
 }
 
-function threadTool(options: TurnOptions, policy: Policy, tools: FileTools, origin: number): Tool {
+const slugOf = (title: string, id: string) =>
+  `${title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40).replace(/^-|-$/g, "") || "thread"}-${id.slice(0, 6)}`;
+
+/** A writing thread's own checkout of the project's repository, and what it may reach from there. */
+async function isolate(policy: Policy, project: Project, storageRoot: string, title: string, threadId: string) {
+  const [main, ...others] = project.folders;
+  if (main?.access !== "rw") return { reason: "the project folder is read-only" };
+  const parent = path.join(storageRoot, ".worktrees", `${project.name}-${project.id.slice(0, 6)}`);
+  const worktree = await addWorktree(main.path, parent, slugOf(title, threadId));
+  if ("reason" in worktree) return worktree;
+  const own: Policy = {
+    ...policy,
+    folders: [
+      { path: worktree.path, access: "rw", trusted: main.trusted },
+      { ...main, access: "ro" },
+      ...others,
+      { path: storageRoot, access: "rw", trusted: true },
+    ],
+    // Saved rules are about the user's checkout, not this one.
+    rules: [],
+    worktree,
+  };
+  return { worktree, policy: own };
+}
+
+function threadTool(options: TurnOptions, policy: Policy, tools: FileTools, origin: number, project: Project | undefined): Tool {
   const { store, provider, sessionId } = options;
 
   async function runThread(task: PlanTask, signal: AbortSignal): Promise<string> {
     const thread = store.createThread({ sessionId, originMessage: origin, ...task });
     let status: "completed" | "failed" | "cancelled" = "failed";
     let result = "";
-    options.emit(thread.id, { type: "thread-start", ...task });
+    // Writing threads get their own checkout in a git project; otherwise they edit in place.
+    const place = task.edits && project ? await isolate(policy, project, options.storageRoot, task.title, thread.id) : null;
+    const isolated = place && "policy" in place ? place : null;
+    if (isolated) store.setWorktree(thread.id, isolated.worktree);
+    const shown = isolated
+      ? { worktree: { path: isolated.worktree.path, branch: isolated.worktree.branch, commit: isolated.worktree.commit } }
+      : place && "reason" in place
+        ? { inPlace: place.reason }
+        : {};
+    options.emit(thread.id, { type: "thread-start", ...task, ...shown });
     const events = runAgent({
       provider,
       system: task.edits
-        ? "You are a thread that may change files. Do the brief, change no more than it asks, and report what you changed."
+        ? "You are a thread that may change files. Do the brief, change no more than it asks, and report what you changed." +
+          (isolated
+            ? ` You work in your own git worktree on branch ${isolated.worktree.branch}, made from the last commit. ` +
+              "When the change is done, commit it with git so the user can merge it, and report the branch."
+            : "")
         : "You are a read-only research thread. Do the brief and report what you found, with file references.",
       messages: [{ role: "user", text: task.brief }],
       // Threads get no thread tool, so they cannot delegate further.
-      tools: task.edits ? tools("executor", thread.id) : readTools("researcher", policy, policy.folders[0]!.path),
+      tools: task.edits ? tools("executor", thread.id, isolated?.policy) : readTools("researcher", policy, policy.folders[0]!.path),
       signal,
     });
     for await (const event of events) {
@@ -187,7 +233,15 @@ export async function runTurn(options: TurnOptions): Promise<void> {
   // shortcut: this covers all of projects/, artifacts too; narrow it when artifacts are written there.
   const guarded = ["memory", "projects"].map((name) => path.join(options.storageRoot, name));
   const projectId = project?.id ?? null;
+  // Every thread's checkout is under here. An agent sees its own, and this project's read-only.
+  const worktrees = path.join(options.storageRoot, ".worktrees");
+  if (project) {
+    const own = path.join(worktrees, `${project.name}-${project.id.slice(0, 6)}`);
+    mkdirSync(own, { recursive: true });
+    folders.push({ path: own, access: "ro", trusted: true });
+  }
   const policy: Policy = {
+    closed: [worktrees],
     folders,
     // Read at each use: a write during this turn makes a saved rule ask again.
     get rules() {
@@ -221,7 +275,7 @@ export async function runTurn(options: TurnOptions): Promise<void> {
     provider: options.provider,
     system,
     messages,
-    tools: [...tools("coordinator", null), threadTool(options, policy, tools, origin)],
+    tools: [...tools("coordinator", null), threadTool(options, policy, tools, origin, project)],
     signal: options.signal,
   });
   for await (const event of events) {

@@ -18,10 +18,20 @@ export type Policy = {
   denied?: string[];
   /** Folders where every write asks, such as saved memory. */
   guarded?: string[];
+  /** Folders nobody reaches except through a project folder listed inside them: threads' worktrees. */
+  closed?: string[];
+  /** Set for a thread that works in a git worktree, so its commands can commit there. */
+  worktree?: { common: string; admin: string; branch: string };
 };
 
 export function isDenied(policy: Policy, target: string): boolean {
   return (policy.denied ?? []).some((folder) => isInside(canonicalPath(folder), target));
+}
+
+function isClosed(policy: Policy, target: string, folder: Folder | undefined): boolean {
+  return (policy.closed ?? [])
+    .map((closed) => canonicalPath(closed))
+    .some((closed) => isInside(closed, target) && !(folder && isInside(closed, folder.path)));
 }
 
 export type Action =
@@ -74,7 +84,8 @@ function decideCommand(argv: string[], cwd: string, policy: Policy): Decision {
   if (!program) return { kind: "deny", reason: "empty command" };
   const directory = canonicalPath(cwd);
   if (isDenied(policy, directory)) return { kind: "deny", reason: "Tandem's own data is off limits" };
-  if (!folderFor(policy.folders, directory)) {
+  const folder = folderFor(policy.folders, directory);
+  if (!folder || isClosed(policy, directory, folder)) {
     return { kind: "deny", reason: "working directory is outside the project folders" };
   }
   const ask = (reason: string): Decision => ({ kind: "ask", reason, path: directory });
@@ -107,6 +118,7 @@ export function decide(role: Role, action: Action, policy: Policy): Decision {
   }
   if (isDenied(policy, target)) return { kind: "deny", reason: "Tandem's own data is off limits" };
   const folder = folderFor(policy.folders, target);
+  if (isClosed(policy, target, folder)) return { kind: "deny", reason: "another thread's worktree is off limits" };
   if (action.type === "read") {
     return folder ? { kind: "allow", path: target } : { kind: "deny", reason: "outside the project folders" };
   }

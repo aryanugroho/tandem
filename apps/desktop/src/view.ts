@@ -1,4 +1,4 @@
-import type { AgentEvent, Answer, PlanTask, ToolCall } from "@tandem/core";
+import type { ThreadWorktree, AgentEvent, Answer, PlanTask, ToolCall } from "@tandem/core";
 import type { StoredEvent } from "@tandem/store";
 
 export type ThreadState = "running" | "completed" | "failed" | "cancelled" | "interrupted";
@@ -15,6 +15,12 @@ export type ThreadView = {
   report: string;
   steps: Step[];
   edits: boolean;
+  /** Its own checkout, until the user removes it. */
+  worktree?: ThreadWorktree;
+  /** Why a writing thread works in the project folder itself. */
+  inPlace?: string;
+  /** Set once the checkout is gone. */
+  removed?: { branch: string; branchKept: boolean };
   /** Waiting for the user to answer an approval. */
   needsYou: boolean;
 };
@@ -64,10 +70,17 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
     if (event.type === "usage") tokens += event.inputTokens + event.outputTokens;
     if (event.type === "thread-start") {
       const id = threadId!;
-      const { title, brief, edits = false } = event;
+      const { title, brief, edits = false, worktree, inPlace } = event;
+      const place = { ...(worktree ? { worktree } : {}), ...(inPlace ? { inPlace } : {}) };
       const fresh = { status: "running" as const, startedAt: at, endedAt: null, report: "", steps: [], needsYou: false };
-      threads.set(id, { id, title, brief, edits, originAt, ...fresh });
+      threads.set(id, { id, title, brief, edits, originAt, ...place, ...fresh });
       plan?.threads.push(id);
+      continue;
+    }
+    if (event.type === "worktree-removed") {
+      const thread = threads.get(threadId!)!;
+      thread.removed = { branch: thread.worktree!.branch, branchKept: event.branchKept };
+      delete thread.worktree;
       continue;
     }
     if (event.type === "changed" || event.type === "undone" || event.type === "redone") {

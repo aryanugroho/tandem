@@ -10,7 +10,7 @@ Milestones here are a plan, not the PRD's contract.
 | m8ytFR | Thread detail | M1 | partial | Message a thread, Open in editor, cost |
 | uatn0d | Decision card from a thread | M2 | partial | Only its style, for plan approval; thread decisions not built |
 | X5En1Z | Thread needs you | M2 | partial | Ask why, ⌘↵, the pill above the composer, "Needs you" group in the panel |
-| NWbdTr | Open a thread worktree in your editor | M2 | todo |  |
+| NWbdTr | Open a thread worktree in your editor | M2 | partial | Diff size and Review diff on the card, pausing the thread while you edit, keyboard shortcuts, worktree settings, parallel writers |
 | vyPCkF | Changes, review diff | M2 | partial | Open in, per-file diff in the panel only for one checkpoint at a time |
 | bbBCYr | Undo, a file changed since | M2 | partial | Who changed it and which lines, the banner in the panel |
 | BUpqp6 | Undo done, redo | M2 | built |  |

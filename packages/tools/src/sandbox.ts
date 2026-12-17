@@ -1,6 +1,6 @@
 import { homedir } from "node:os";
 import path from "node:path";
-import { canonicalPath } from "./paths.ts";
+import { canonicalPath, isInside } from "./paths.ts";
 import type { Policy } from "./policy.ts";
 import { executableFiles, executableFolders, instructionFiles } from "./protected.ts";
 
@@ -74,6 +74,17 @@ const fullNetwork = [
   `(allow mach-lookup ${["trustd.agent", "TrustEvaluationAgent", "networkd", "SystemConfiguration.DNSConfiguration", "SystemConfiguration.configd"].map((name) => `(global-name "com.apple.${name}")`).join(" ")})`,
 ];
 
+// What a commit in a worktree writes, and no more: not the user's own branches, hooks or config.
+function commits({ common, admin, branch }: NonNullable<Policy["worktree"]>): string[] {
+  const refs = ["refs", "logs/refs"].map((kind) => path.join(resolved(common), kind, "heads", branch));
+  const files = refs.flatMap((ref) => [ref, `${ref}.lock`]).map((file) => `(literal ${quoted(file)})`);
+  const redirects = ["config", "config.worktree", "commondir", "gitdir"].map((name) => `(literal ${quoted(path.join(resolved(admin), name))})`);
+  return [
+    `(allow file-write* ${under(path.join(common, "objects"))} ${under(admin)} ${files.join(" ")})`,
+    `(deny file-write* ${redirects.join(" ")} ${under(path.join(admin, "hooks"))} ${under(path.join(common, "objects", "info"))})`,
+  ];
+}
+
 /**
  * A macOS Seatbelt profile for one command. It can read the system, write in the writable project
  * folders and its own temporary folder, and reach only this machine unless `network` was approved.
@@ -84,16 +95,22 @@ export function sandboxProfile(policy: Policy, temporary: string, network: boole
   const writable = policy.folders.filter((folder) => folder.access === "rw").map((folder) => folder.path);
   const readOnly = policy.folders.filter((folder) => folder.access === "ro").map((folder) => folder.path);
   const secrets = homeSecrets.map((name) => under(path.join(homedir(), name)));
+  const closed = (policy.closed ?? []).map(resolved);
+  const open = (list: string[]) => list.filter((folder) => closed.some((outer) => isInside(outer, resolved(folder))));
   const rules = [
     ...base,
     `(allow file-write* ${[...writable, temporary].map(under).join(" ")})`,
     '(allow file-write* (literal "/dev/null") (literal "/dev/zero") (literal "/dev/dtracehelper"))',
+    ...closed.map((folder) => `(deny file-read* file-write* ${under(folder)})`),
+    ...open(folders).map((folder) => `(allow file-read* ${under(folder)})`),
+    ...open(writable).map((folder) => `(allow file-write* ${under(folder)})`),
     ...[...readOnly, ...(policy.guarded ?? [])].map((folder) => `(deny file-write* ${under(folder)})`),
     ...writable.flatMap((folder) => protectedFiles.map((pattern) => `(deny file-write* ${matching(folder, pattern)})`)),
     ...folders.flatMap((folder) => [
       ...secretFiles.map((pattern) => `(deny file-read* file-write* ${matching(folder, pattern)})`),
       `(allow file-read* ${matching(folder, templates)})`,
     ]),
+    ...(policy.worktree ? commits(policy.worktree) : []),
     // Tandem's own data holds the launch token; with it a command could approve itself.
     `(deny file-read* file-write* ${[...secrets, ...(policy.denied ?? []).map(under)].join(" ")})`,
     ...(network ? fullNetwork : localNetwork),
