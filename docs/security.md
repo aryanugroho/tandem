@@ -18,7 +18,7 @@
 - **API keys** are kept in the macOS Keychain (`dev.tandem.app`). A key saved in the app is written through the `security` tool's standard input, so it is never in the process list, and the app only ever gets it back shortened. It is sent to its provider's own host, without following redirects. The conversation goes to the provider of the model you pick, so changing provider shows the new one the history.
 - **MCP secrets** are never written to a config by Tandem: the config keeps `${NAME}` and the value is read at launch from the Keychain item `dev.tandem.app` / `mcp:NAME`. A server from your own settings can also take it from an environment variable whose name does not look secret, or from the config's `:-default`.
 - **Tandem's own data directory** (database and launch token) is denied to every agent file tool.
-- **Provider keys** go only to the vendor's fixed API host; base URL environment variables are ignored. Errors are redacted.
+- **Provider keys** go only to the vendor's fixed API host; base URL environment variables are ignored for the cloud providers (`TANDEM_BASE_URL` moves only the local server, which takes no saved key from the app). Errors are redacted.
 - **Daemon API** listens on loopback, checks `Host` and `Origin`, and needs a token created at each launch. Only the desktop app's origin may read answers from a web page.
 - **Desktop shell** starts the daemon and passes the UI its port and token. The webview may only connect to loopback, move its window and ask for a folder. The daemon stops when the app does.
 - **Adding a folder** in the app or CLI marks it trusted: you picked it.

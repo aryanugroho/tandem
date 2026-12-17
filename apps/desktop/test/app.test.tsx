@@ -1234,6 +1234,8 @@ describe("providers and models", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     await me.type(message(), "go{Enter}");
     expect(fake.client.send).toHaveBeenLastCalledWith("s1", "go", expect.any(Function), undefined, "anthropic:claude-opus-5-5");
+    // The pick was for that message only.
+    expect(await screen.findByRole("button", { name: /claude-test/ })).toBeTruthy();
   });
   it("closes the chooser and goes to the providers page", async () => {
     const { me } = await setup({ checkProvider: vi.fn(() => new Promise<ProviderCheck>(() => {})) });
@@ -1286,5 +1288,8 @@ describe("providers and models", () => {
     await me.selectOptions(screen.getByRole("combobox", { name: "Model" }), "anthropic:claude-opus-5-5");
     expect(fake.client.saveAgents).toHaveBeenLastCalledWith({ model: "anthropic:claude-opus-5-5" });
     await waitFor(() => expect((screen.getByRole("combobox", { name: "Model" }) as HTMLSelectElement).value).toBe("anthropic:claude-opus-5-5"));
+    fake.client.model.mockResolvedValue({ model: "anthropic:claude-opus-5-5" });
+    await me.click(screen.getByRole("button", { name: /^Back/ }));
+    expect(await screen.findByRole("button", { name: /claude-opus-5-5/ })).toBeTruthy();
   });
 });

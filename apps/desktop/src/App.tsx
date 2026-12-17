@@ -24,7 +24,7 @@ export type PickFolder = () => Promise<string | null>;
 
 export function App({ client, pickFolder }: { client: Client; pickFolder: PickFolder }) {
   const [model, setModel] = useState("");
-  // A model picked in the composer for this message and the ones after it. Empty follows the coordinator's.
+  // A model picked in the composer for the next message. Empty follows the coordinator's.
   const [picked, setPicked] = useState("");
   const [projects, setProjects] = useState<Project[]>([]);
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
@@ -83,6 +83,10 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
     return () => clearInterval(timer);
   }, [sessionId, running, streaming, catchUp, fail]);
 
+  // The coordinator's model can be changed in Settings.
+  useEffect(() => {
+    if (!settings) client.model().then((found) => setModel(found.model), fail);
+  }, [client, settings]);
   const [runtimes, setRuntimes] = useState<RuntimeChoice[]>([]);
   const [runtime, setRuntime] = useState("");
   useEffect(() => void client.runtimes().then(setRuntimes, fail), [client]);
@@ -98,6 +102,8 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
       setRunning(true);
       setStreaming(true);
       try {
+        // A picked model is for one message.
+        setPicked("");
         await client.send(
           id,
           text,

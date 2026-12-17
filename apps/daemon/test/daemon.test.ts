@@ -770,6 +770,7 @@ describe("providers", () => {
     expect((await call("/providers/nope/check")).status).toBe(404);
     const refused = await call("/providers/openai/key", { body: { key: 'bad key " here' } });
     expect(refused).toEqual({ status: 400, body: { error: "that does not look like an API key" } });
+    expect((await call("/providers/openai-compatible/key", { body: { key } })).body).toEqual({ error: "the local server takes no key" });
   });
   it("uses the saved model, and the one sent with a message", async () => {
     expect((await call("/agents", { body: { model: "nope" } })).status).toBe(400);

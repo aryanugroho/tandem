@@ -36,7 +36,7 @@ export const envKey = (provider: ProviderName) => `${provider.toUpperCase().repl
 export function isModelSpec(value: unknown): value is string {
   if (typeof value !== "string") return false;
   const separator = value.indexOf(":");
-  return providerNames.includes(value.slice(0, separator) as ProviderName) && /^[\w.:/-]{1,200}$/.test(value.slice(separator + 1));
+  return providerNames.includes(value.slice(0, separator) as ProviderName) && /^(?!.*\.\.)[\w.:/-]{1,200}$/.test(value.slice(separator + 1));
 }
 
 /** Keys live in the macOS Keychain. An environment variable is accepted for development. */
@@ -63,7 +63,9 @@ export function resolveModel(
   }
   const key = (options.key ?? apiKey)(name);
   const known = key ? [key] : [];
-  const custom = options.fetch ? { fetch: options.fetch } : {};
+  // Following a redirect would carry the key header to another host.
+  const send: typeof fetch = (input, init) => (options.fetch ?? fetch)(input, { ...init, redirect: "error" });
+  const custom = { fetch: send };
   if (name === "openai-compatible") {
     // A local server such as Ollama needs a URL and usually no key.
     if (!options.baseURL) throw new Error("openai-compatible needs a base URL");

@@ -1,3 +1,5 @@
+import { once } from "node:events";
+import { createServer } from "node:http";
 import type { Message, ModelEvent, ModelRequest } from "@tandem/core";
 import { convertArrayToReadableStream, MockLanguageModelV4 } from "ai/test";
 import { describe, expect, it } from "vitest";
@@ -95,6 +97,31 @@ describe("resolveModel", () => {
     }
     const local = { key: () => undefined, baseURL: "http://127.0.0.1:11434/v1" };
     expect(resolveModel("openai-compatible:qwen:7b", local)).toBeDefined();
+  });
+  it("never follows a redirect with a key", async () => {
+    const asked: unknown[] = [];
+    const fake = (async (_url: unknown, init: RequestInit) => {
+      asked.push(init.redirect);
+      return new Response("{}", { status: 401 });
+    }) as typeof fetch;
+    for (const name of ["anthropic", "openai", "google"] as const) {
+      const provider = resolveModel(`${name}:m`, { key: () => "secretkey123", fetch: fake });
+      await (async () => {
+        for await (const _ of provider.stream({ ...request, tools: [] })) void _;
+      })().catch(() => {});
+    }
+    expect(asked).toEqual(["error", "error", "error"]);
+    // Without a stand-in it uses the real fetch: here a local server that refuses.
+    const server = createServer((_request, response) => response.writeHead(401).end("{}")).listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const baseURL = `http://127.0.0.1:${(server.address() as { port: number }).port}/v1`;
+    const local = resolveModel("openai-compatible:m", { baseURL, key: () => undefined });
+    await expect(
+      (async () => {
+        for await (const event of local.stream({ ...request, tools: [] })) void event;
+      })(),
+    ).rejects.toThrow();
+    server.close();
   });
   it("sends the key only to the vendor, whatever the environment says, and never echoes it", async () => {
     for (const name of ["anthropic", "openai", "google"] as const) {

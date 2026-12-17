@@ -240,6 +240,8 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
         return sendJson(response, 200, await providers.check(providerNamed(id!)));
       case "POST providers/:id/key": {
         const name = providerNamed(id!);
+        // A local server's address can be changed by an environment variable, so no saved key is sent there.
+        if (name === "openai-compatible") throw new HttpError(400, "the local server takes no key");
         const key = text((await readBody(request))["key"], "key");
         try {
           providers.save(name, key.trim());

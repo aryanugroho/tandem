@@ -33,7 +33,7 @@ describe("keys", () => {
 describe("isModelSpec", () => {
   it("takes a known provider and a plain id", () => {
     for (const good of ["anthropic:claude-sonnet-5-5", "openai-compatible:hf.co/a/b:Q4"]) expect(isModelSpec(good)).toBe(true);
-    for (const bad of ["claude", "nope:x", "openai:", "openai:a b", 3, undefined]) expect(isModelSpec(bad)).toBe(false);
+    for (const bad of ["claude", "nope:x", "openai:", "openai:a b", "google:../../x", 3, undefined]) expect(isModelSpec(bad)).toBe(false);
   });
 });
 
