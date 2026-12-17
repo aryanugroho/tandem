@@ -162,6 +162,7 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
                 model={model}
                 running={running}
                 onAnswer={(planId, approved) => void client.approve(planId, approved).catch(fail)}
+                onDecide={(approvalId, answer) => void client.approve(approvalId, answer).catch(fail)}
                 onOpenThread={(id) => {
                   setPanel(true);
                   setThreadId(id);
@@ -185,7 +186,7 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
               <div className="flex flex-col gap-space-1">
                 <h2 className="text-ui-heading">What are we working on?</h2>
                 <p className="text-ink-2">
-                  {project ? `In ${project.name} I read its instructions and can start read-only threads.` : "A plain chat, without a project."}
+                  {project ? `In ${project.name} I read its instructions first, and every change can be undone.` : "A plain chat, without a project."}
                 </p>
               </div>
               <label className="flex items-center gap-space-2 text-ui-meta text-ink-2">

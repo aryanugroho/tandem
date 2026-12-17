@@ -1,3 +1,4 @@
+import type { Answer } from "@tandem/core";
 import type { Project, Session, SessionSummary, StoredEvent } from "@tandem/store";
 
 export type Connection = { port: number; token: string };
@@ -26,7 +27,9 @@ export function createClient({ port, token }: Connection, fetcher: typeof fetch 
     events: (id: string, after = 0) => json<StoredEvent[]>(`/sessions/${id}/events?after=${after}`),
     createSession: (projectId: string | null) => json<Session>("/sessions", { projectId }),
     cancel: (id: string) => json(`/sessions/${id}/cancel`, {}),
-    approve: (planId: string, approved: boolean) => json(`/approvals/${planId}`, { approved }),
+    /** Plans take yes or no; actions also take "turn". */
+    approve: (id: string, approved: boolean | Answer) =>
+      json(`/approvals/${id}`, { approved: approved === "once" ? true : approved === "deny" ? false : approved }),
     /** Sends a message and reports each event of the turn until it ends. */
     async send(id: string, text: string, onEvent: (event: StoredEvent) => void): Promise<void> {
       const reader = (await request(`/sessions/${id}/messages`, { text })).body!.getReader();

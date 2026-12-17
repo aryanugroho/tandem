@@ -246,6 +246,55 @@ describe("the app", () => {
     expect(screen.queryByText("late")).toBeNull();
   });
 
+  it("asks before a risky change and shows what was answered", async () => {
+    const fake = fakeClient();
+    const me = userEvent.setup();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.type(message(), "tidy up{Enter}");
+    await waitFor(() => expect(fake.client.send).toHaveBeenCalled());
+    const said = user("tidy up");
+    fake.emit(said, stored({ type: "plan", planId: "pl", tasks: [{ title: "Fix restore", brief: "b", edits: true }] }));
+    expect(screen.getByText("edits files")).toBeTruthy();
+    expect(screen.getByText("Changes can be undone.")).toBeTruthy();
+
+    const approval = (approvalId: string, tool: string, thread: string | null) =>
+      stored({ type: "approval", approvalId, tool, path: `/Users/me/${approvalId}.md`, reason: "it tells agents how to behave", preview: "obey" }, thread);
+    fake.emit(
+      stored({ type: "plan-answer", planId: "pl", approved: true }),
+      stored({ type: "thread-start", title: "Fix restore", brief: "b", edits: true }, "t1"),
+      approval("a1", "edit_file", "t1"),
+    );
+    const card = within(screen.getByRole("region", { name: "Fix restore needs you" }));
+    expect(card.getByText(/I want to edit ~\/a1.md/)).toBeTruthy();
+    const panel = within(screen.getByRole("complementary", { name: "Threads" }));
+    expect(panel.getByText("needs you")).toBeTruthy();
+    await me.click(card.getByRole("button", { name: "Allow once" }));
+    await me.click(card.getByRole("button", { name: "Allow for this plan" }));
+    await me.click(card.getByRole("button", { name: "Deny" }));
+    expect(vi.mocked(fake.client.approve).mock.calls).toEqual([["a1", "once"], ["a1", "turn"], ["a1", "deny"]]);
+
+    fake.emit(stored({ type: "approval-answer", approvalId: "a1", answer: "once" }, "t1"));
+    expect(screen.getByText("Allowed: edit ~/a1.md")).toBeTruthy();
+    expect(panel.queryByText("needs you")).toBeNull();
+    await me.click(panel.getByText("Fix restore"));
+    expect(screen.getByText(/· Coder ·/)).toBeTruthy();
+
+    // The coordinator asks too, and a cancel leaves the question unanswered.
+    fake.emit(approval("a2", "write_file", null));
+    expect(screen.getByRole("region", { name: "Coordinator needs you" }).textContent).toContain("I want to write ~/a2.md");
+    fake.emit(approval("a3", "write_file", null), stored({ type: "approval-answer", approvalId: "a3", answer: "deny" }));
+    expect(screen.getByText("Denied: write ~/a3.md")).toBeTruthy();
+    const call = { id: "w1", name: "write_file", input: { path: "a2.md" } };
+    fake.emit(stored({ type: "tool-start", call }));
+    expect(screen.getByText("Write")).toBeTruthy();
+    fake.emit(stored({ type: "tool-end", callId: "w1", name: "write_file", isError: false, durationMs: 3 }));
+    expect(screen.getByText("Wrote")).toBeTruthy();
+    fake.emit(stored({ type: "undone", checkpoint: 1, restored: ["/Users/me/a1.md"] }));
+    expect(screen.getByText("Undone: ~/a1.md")).toBeTruthy();
+    await fake.finish();
+    await waitFor(() => expect(screen.getByText("Not answered: write ~/a2.md")).toBeTruthy());
+  });
+
   it("adds a project from a picked folder", async () => {
     const fake = fakeClient({ projects: vi.fn(async () => [project, { ...project, id: "p2", name: "new-app" }]) });
     const picked: (string | null)[] = [null, "/code/new-app/", "/code/new-app"];

@@ -49,6 +49,12 @@ describe("the desktop client against a real daemon", () => {
     await expect(client.session("nope")).rejects.toThrow("unknown session");
     await expect(client.approve("nope", true)).rejects.toThrow("nothing is waiting");
   });
+  it("sends each kind of answer in the daemon's words", async () => {
+    const bodies: unknown[] = [];
+    const spy = createClient({ port: 1, token: "t" }, async (_url, init) => (bodies.push(JSON.parse(String(init!.body))), new Response("{}")));
+    for (const answer of [true, false, "once", "turn", "deny"] as const) await spy.approve("x", answer);
+    expect(bodies).toEqual([true, false, true, "turn", false].map((approved) => ({ approved })));
+  });
   it("adds a project from a folder", async () => {
     const added = await client.addProject("app", path.join(root, "app"));
     expect(added.folders).toEqual([{ path: path.join(root, "app"), access: "rw", trusted: true }]);

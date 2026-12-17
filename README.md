@@ -2,7 +2,7 @@
 
 A local-first, open-source agentic development environment built around one persistent coordinator per project. macOS only for now.
 
-**Status:** early development. It can read your project and research it with threads; it cannot change files yet. See [docs/frames.md](docs/frames.md).
+**Status:** early development. It can read and change files in your project, with a checkpoint before every change; it cannot run commands yet. See [docs/frames.md](docs/frames.md).
 
 ## Develop
 
@@ -42,6 +42,8 @@ With the app open, or `node apps/daemon/src/bin.ts` running:
 node apps/cli/src/bin.ts project add demo ~/code/demo
 node apps/cli/src/bin.ts chat demo "what does this project do?"
 ```
+
+When a message changed files, the CLI prints `tandem undo <checkpoint>` to put them back.
 
 Set `TANDEM_MODEL` (default `anthropic:claude-sonnet-5-5`) to use `openai:`, `google:` or `openai-compatible:` models; the last one also needs `TANDEM_BASE_URL`.
 

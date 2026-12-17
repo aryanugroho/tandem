@@ -1,4 +1,4 @@
-import type { PlanTask, ToolCall } from "@tandem/core";
+import type { AgentEvent, Answer, PlanTask, ToolCall } from "@tandem/core";
 import type { StoredEvent } from "@tandem/store";
 
 export type ThreadState = "running" | "completed" | "failed" | "cancelled" | "interrupted";
@@ -14,6 +14,16 @@ export type ThreadView = {
   originAt: number;
   report: string;
   steps: Step[];
+  edits: boolean;
+  /** Waiting for the user to answer an approval. */
+  needsYou: boolean;
+};
+export type ApprovalItem = Omit<Extract<AgentEvent, { type: "approval" }>, "type"> & {
+  kind: "approval";
+  seq: number;
+  at: number;
+  threadId: string | null;
+  answer: Answer | null;
 };
 export type Item =
   | { kind: "user"; seq: number; at: number; text: string }
@@ -22,7 +32,8 @@ export type Item =
   | { kind: "step"; seq: number; at: number; step: Step }
   | { kind: "plan"; seq: number; planId: string; tasks: PlanTask[]; approved: boolean | null; threads: string[] }
   | { kind: "finished"; seq: number; at: number; threadId: string }
-  | { kind: "notice"; seq: number; text: string };
+  | ApprovalItem
+  | { kind: "notice"; seq: number; text: string; tone: "danger" | "muted" };
 
 export type View = { items: Item[]; threads: Map<string, ThreadView>; tokens: number };
 
@@ -34,6 +45,7 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
   let originAt = 0;
   let plan: Extract<Item, { kind: "plan" }> | undefined;
   const coordinatorSteps: Step[] = [];
+  const approvals = new Map<string, ApprovalItem>();
   const started = (call: ToolCall): Step => ({ call, done: false, isError: false, durationMs: 0 });
   const ended = (steps: Step[], end: { callId: string; isError: boolean; durationMs: number }) => {
     // The plan's own call shows as the plan, so it has no step to end.
@@ -45,9 +57,24 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
     if (event.type === "usage") tokens += event.inputTokens + event.outputTokens;
     if (event.type === "thread-start") {
       const id = threadId!;
-      const { title, brief } = event;
-      threads.set(id, { id, title, brief, originAt, status: "running", startedAt: at, endedAt: null, report: "", steps: [] });
+      const { title, brief, edits = false } = event;
+      const fresh = { status: "running" as const, startedAt: at, endedAt: null, report: "", steps: [], needsYou: false };
+      threads.set(id, { id, title, brief, edits, originAt, ...fresh });
       plan?.threads.push(id);
+      continue;
+    }
+    // Approvals show in the conversation whoever asks.
+    if (event.type === "approval") {
+      const { type, ...request } = event;
+      const item: ApprovalItem = { ...request, kind: "approval", seq, at, threadId, answer: null };
+      approvals.set(item.approvalId, item);
+      items.push(item);
+      if (threadId) threads.get(threadId)!.needsYou = true;
+      continue;
+    }
+    if (event.type === "approval-answer") {
+      approvals.get(event.approvalId)!.answer = event.answer;
+      if (threadId) threads.get(threadId)!.needsYou = false;
       continue;
     }
     if (threadId) {
@@ -82,8 +109,11 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
       items.push(plan);
     }
     if (event.type === "plan-answer") plan!.approved = event.approved;
-    if (event.type === "failed") items.push({ kind: "notice", seq, text: event.reason });
-    if (event.type === "cancelled") items.push({ kind: "notice", seq, text: "Stopped." });
+    if (event.type === "failed") items.push({ kind: "notice", seq, tone: "danger", text: event.reason });
+    if (event.type === "cancelled") items.push({ kind: "notice", seq, tone: "danger", text: "Stopped." });
+    if (event.type === "undone") {
+      items.push({ kind: "notice", seq, tone: "muted", text: `Undone: ${event.restored.map(tilde).join(", ")}` });
+    }
   }
 
   // A thread with no end in a session that is not working was cut off with the daemon.

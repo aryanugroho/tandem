@@ -40,7 +40,7 @@ export type AgentEvent =
   /** A file was changed. The checkpoint id undoes everything one user message changed. */
   | { type: "changed"; checkpoint: number; path: string }
   | { type: "undone"; checkpoint: number; restored: string[] }
-  | { type: "thread-start"; title: string; brief: string }
+  | { type: "thread-start"; title: string; brief: string; edits?: boolean }
   | { type: "thread-end"; status: "completed" | "failed" | "cancelled" }
   | { type: "text"; text: string }
   | { type: "tool-start"; call: ToolCall }

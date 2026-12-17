@@ -1,4 +1,6 @@
+import type { Answer } from "@tandem/core";
 import { FileText, ListTodo } from "@wonderblok/icons/react";
+import { Approval } from "./Approval.tsx";
 import { BrandMark, StateIcon, StepRow, TandemMark } from "./parts.tsx";
 import { clock, type Item, tilde, type ThreadView, type View } from "./view.ts";
 
@@ -7,10 +9,13 @@ type Props = {
   model: string;
   running: boolean;
   onAnswer(planId: string, approved: boolean): void;
+  onDecide(approvalId: string, answer: Answer): void;
   onOpenThread(id: string): void;
 };
 
-function Plan({ item, view, running, onAnswer, onOpenThread }: Omit<Props, "model"> & { item: Extract<Item, { kind: "plan" }> }) {
+type PlanProps = Pick<Props, "view" | "running" | "onAnswer" | "onOpenThread"> & { item: Extract<Item, { kind: "plan" }> };
+
+function Plan({ item, view, running, onAnswer, onOpenThread }: PlanProps) {
   const threads = item.threads.map((id) => view.threads.get(id)!);
   const done = threads.filter((thread) => thread.status === "completed").length;
   const waiting = item.approved === null && running;
@@ -28,8 +33,9 @@ function Plan({ item, view, running, onAnswer, onOpenThread }: Omit<Props, "mode
           const thread: ThreadView | undefined = threads[index];
           return (
             <li key={index} className="flex min-h-[26px] items-center gap-space-2">
-              <StateIcon state={thread?.status ?? "waiting"} />
+              <StateIcon state={thread?.needsYou ? "needsYou" : (thread?.status ?? "waiting")} />
               <span className={thread?.status === "completed" ? "text-ink-2 line-through" : ""}>{task.title}</span>
+              {task.edits && <span className="text-ui-meta text-warn">edits files</span>}
               {thread && (
                 <button type="button" onClick={() => onOpenThread(thread.id)} className="ml-auto h-[24px] rounded-radius-full border border-line bg-surface px-space-2 text-ui-small">
                   Open thread
@@ -48,7 +54,9 @@ function Plan({ item, view, running, onAnswer, onOpenThread }: Omit<Props, "mode
           <button type="button" onClick={() => onAnswer(item.planId, false)} className="h-[26px] rounded-radius-md px-space-2">
             Not now
           </button>
-          <p className="ml-auto text-ui-meta text-ink-2">Threads can only read.</p>
+          <p className="ml-auto text-ui-meta text-ink-2">
+            {item.tasks.some((task) => task.edits) ? "Changes can be undone." : "Threads can only read."}
+          </p>
         </div>
       )}
     </section>
@@ -83,6 +91,10 @@ export function Transcript(props: Props) {
           );
         }
         if (item.kind === "step") return <StepRow key={item.seq} step={item.step} />;
+        if (item.kind === "approval") {
+          const who = item.threadId ? view.threads.get(item.threadId)!.title : "Coordinator";
+          return <Approval key={item.seq} item={item} who={who} running={running} onAnswer={props.onDecide} />;
+        }
         if (item.kind === "plan") return <Plan key={item.seq} item={item} {...props} />;
         if (item.kind === "finished") {
           const thread = view.threads.get(item.threadId)!;
@@ -95,7 +107,7 @@ export function Transcript(props: Props) {
         }
         if (item.kind === "notice") {
           return (
-            <p key={item.seq} role="status" className="text-ui-meta text-danger">
+            <p key={item.seq} role="status" className={`text-ui-meta ${item.tone === "danger" ? "text-danger" : "text-ink-2"}`}>
               {item.text}
             </p>
           );
