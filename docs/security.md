@@ -23,6 +23,7 @@
 
 - An allowed command runs the project's own code. The sandbox limits what that code can reach, but it can change any other file in the project, without a checkpoint: undo does not cover commands.
 - **A saved rule** allows one exact command in one project, and is made only from a command you were shown and allowed. It never covers network access, deleting commands, wrappers, or git beyond reading, adding and committing. After an agent, an undo or a command without a rule changes anything under the project, it asks once more. Changes made outside Tandem (your editor, `git pull`) do not make it ask, and ACP agents do not use these rules.
+- **A writing thread in a git project works in its own worktree** under `~/Tandem/.worktrees`, started from the last commit. It can read the project folder but not change it, and its commands can write git's objects and its own branch, not your branches, hooks or config. Other threads' and other projects' worktrees are closed to it. Saved rules do not apply there. A worktree is removed only when you ask, and never with uncommitted work.
 - A sandbox is not a proof that there is no way out. Commands may read any file that is not listed above.
 - Connections to this machine are allowed, so a local HTTP or SOCKS proxy gives a command the network after all.
 - A program a command starts in its own session outlives the command. It stays inside the sandbox, but it can keep changing project files after you have looked at them.

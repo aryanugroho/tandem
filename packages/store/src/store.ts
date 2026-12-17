@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import type { AgentEvent, Message } from "@tandem/core";
-import { canonicalPath, type Change, type Folder } from "@tandem/tools";
+import { type Worktree, canonicalPath, type Change, type Folder } from "@tandem/tools";
 
 export type Project = { id: string; name: string; folders: Folder[] };
 export type Session = { id: string; projectId: string | null };
@@ -56,6 +56,7 @@ const migrations = [
    CREATE TABLE rules (id INTEGER PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
      argv TEXT NOT NULL, origin TEXT NOT NULL, created_at INTEGER NOT NULL, uses INTEGER NOT NULL DEFAULT 0, used_at INTEGER,
      revision INTEGER NOT NULL, UNIQUE (project_id, argv));`,
+  `ALTER TABLE threads ADD COLUMN worktree TEXT;`,
 ];
 
 /** "Allow this exact command" in one project. Stale once files changed after it was last approved. */
@@ -132,10 +133,15 @@ export function openStore(file: string) {
       run("UPDATE rules SET uses = uses + 1, used_at = ? WHERE project_id = ? AND argv = ?", Date.now(), projectId, JSON.stringify(argv));
     },
     removeRule: (id: number): boolean => run("DELETE FROM rules WHERE id = ?", id).changes > 0,
-    /** Files at these paths may have changed: every project that holds or sits in one of them moves on. */
-    touch(paths: string[]): void {
+    /**
+     * Files at these paths may have changed: every project that holds or sits in one of them moves on, and so
+     * does `projectId`, whose threads also work outside its folders.
+     */
+    touch(paths: string[], projectId: string | null = null): void {
       for (const project of projects()) {
-        const hit = project.folders.some((folder) => paths.some((target) => inside(folder.path, target) || inside(target, folder.path)));
+        const hit =
+          project.id === projectId ||
+          project.folders.some((folder) => paths.some((target) => inside(folder.path, target) || inside(target, folder.path)));
         if (hit) run("UPDATE projects SET revision = revision + 1 WHERE id = ?", project.id);
       }
     },
@@ -227,6 +233,17 @@ export function openStore(file: string) {
     },
     finishThread(id: string, status: ThreadStatus, result: string): void {
       run("UPDATE threads SET status = ?, result = ? WHERE id = ?", status, result, id);
+    },
+    setWorktree(threadId: string, worktree: Worktree | null): void {
+      run("UPDATE threads SET worktree = ? WHERE id = ?", worktree && JSON.stringify(worktree), threadId);
+    },
+    /** A thread's checkout and whose conversation it belongs to. */
+    worktree(threadId: string): { sessionId: string; worktree: Worktree | null } | undefined {
+      const [row] = all<{ sessionId: string; worktree: string | null }>(
+        "SELECT session_id AS sessionId, worktree FROM threads WHERE id = ?",
+        threadId,
+      );
+      return row && { sessionId: row.sessionId, worktree: row.worktree === null ? null : (JSON.parse(row.worktree) as Worktree) };
     },
     threads: (sessionId: string): Thread[] =>
       all<Thread>(

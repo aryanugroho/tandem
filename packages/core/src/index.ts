@@ -29,6 +29,9 @@ export type PlanTask = { title: string; brief: string; edits?: boolean };
 /** `turn` also allows later changes to the same file until the run ends. */
 export type Answer = "once" | "turn" | "deny";
 
+/** The checkout a thread made its changes in. */
+export type ThreadWorktree = { path: string; branch: string; commit: string };
+
 export type AgentEvent =
   | { type: "user"; text: string }
   | { type: "context"; files: string[] }
@@ -44,7 +47,8 @@ export type AgentEvent =
   | { type: "changed"; checkpoint: number; path: string }
   | { type: "undone"; checkpoint: number; restored: string[]; kept: string[] }
   | { type: "redone"; checkpoint: number; restored: string[] }
-  | { type: "thread-start"; title: string; brief: string; edits?: boolean }
+  | { type: "thread-start"; title: string; brief: string; edits?: boolean; worktree?: ThreadWorktree; inPlace?: string }
+  | { type: "worktree-removed"; branchKept: boolean }
   | { type: "thread-end"; status: "completed" | "failed" | "cancelled" }
   | { type: "text"; text: string }
   | { type: "tool-start"; call: ToolCall }

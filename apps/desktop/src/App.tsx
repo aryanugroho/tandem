@@ -269,6 +269,8 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
           now={Date.now()}
           onSelect={setThreadId}
           onClose={() => setPanel(false)}
+          onOpen={(id, app) => void client.openWorktree(id, app).catch(fail)}
+          onRemove={(id) => void client.removeWorktree(id).then(reread, fail)}
         />
       )}
     </div>

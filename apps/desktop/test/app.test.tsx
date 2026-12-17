@@ -47,6 +47,8 @@ function fakeClient(overrides: Partial<Client> = {}) {
     checkpoint: vi.fn(async (): Promise<{ files: CheckpointFile[] }> => ({ files: [] })),
     undo: vi.fn(async (): Promise<unknown> => ({})),
     redo: vi.fn(async (): Promise<unknown> => ({})),
+    openWorktree: vi.fn(async (): Promise<unknown> => ({})),
+    removeWorktree: vi.fn(async (): Promise<unknown> => ({})),
     rules: vi.fn(async (): Promise<Rule[]> => []),
     saveRule: vi.fn(async (): Promise<Rule> => ({}) as Rule),
     revokeRule: vi.fn(async (): Promise<unknown> => ({})),
@@ -548,5 +550,52 @@ describe("saved rules", () => {
     // Leaving the page is just picking something else.
     await me.click(screen.getByRole("button", { name: "New chat" }));
     expect(screen.queryByText("Saved rules")).toBeNull();
+  });
+});
+
+describe("thread worktrees", () => {
+  it("shows where a writing thread worked, opens it and removes it", async () => {
+    const me = userEvent.setup();
+    const copy = vi.fn(async () => {});
+    vi.spyOn(navigator.clipboard, "writeText").mockImplementation(copy);
+    const fake = fakeClient();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.type(message(), "fix it{Enter}");
+    const start = (id: string, extra: object) => stored({ type: "thread-start", title: id, brief: "b", edits: true, ...extra }, id);
+    const worktree = { path: "/Users/me/Tandem/.worktrees/a/fix", branch: "tandem/fix", commit: "abc1234" };
+    fake.emit(user("fix it"), start("Fix", { worktree }), start("Notes", { inPlace: "not a git repository" }));
+    const panel = within(screen.getByRole("complementary", { name: "Threads" }));
+    const open = async (name: string) => me.click(panel.getByRole("button", { name: new RegExp(name) }));
+
+    await open("Notes");
+    expect(panel.getByText("Edits files in the project folder itself: not a git repository.")).toBeTruthy();
+    await me.click(panel.getByRole("button", { name: "All threads" }));
+    await open("Fix");
+    const card = within(panel.getByRole("region", { name: "Worktree" }));
+    expect(card.getByText(/From your last commit abc1234/)).toBeTruthy();
+    // Not while the thread may still be writing there.
+    expect(card.queryByRole("button", { name: "Remove worktree" })).toBeNull();
+    await me.selectOptions(card.getByRole("combobox", { name: "Open in" }), "cursor");
+    expect(fake.client.openWorktree).toHaveBeenCalledWith("Fix", "cursor");
+    await me.selectOptions(card.getByRole("combobox", { name: "Open in" }), "copy");
+    expect(copy).toHaveBeenCalledWith(worktree.path);
+
+    fake.emit(stored({ type: "thread-end", status: "completed" }, "Fix"));
+    await me.click(card.getByRole("button", { name: "Remove worktree" }));
+    expect(fake.client.removeWorktree).toHaveBeenCalledWith("Fix");
+    fake.emit(stored({ type: "worktree-removed", branchKept: true }, "Fix"));
+    expect(panel.getByText(/Worktree removed. The branch tandem\/fix is kept/)).toBeTruthy();
+  });
+
+  it("says nothing more about a branch that went with its worktree", async () => {
+    const me = userEvent.setup();
+    const fake = fakeClient();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.type(message(), "fix it{Enter}");
+    const worktree = { path: "/w", branch: "tandem/fix", commit: "abc1234" };
+    fake.emit(user("fix it"), stored({ type: "thread-start", title: "Fix", brief: "b", edits: true, worktree }, "t"));
+    fake.emit(stored({ type: "worktree-removed", branchKept: false }, "t"));
+    await me.click(within(screen.getByRole("complementary", { name: "Threads" })).getByRole("button", { name: /Fix/ }));
+    expect(screen.getByText("Worktree removed.", { exact: false }).textContent).toBe("Worktree removed. ");
   });
 });

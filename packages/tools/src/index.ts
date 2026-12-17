@@ -7,3 +7,4 @@ export * from "./files.ts";
 export * from "./write.ts";
 export * from "./sandbox.ts";
 export * from "./command.ts";
+export * from "./worktree.ts";

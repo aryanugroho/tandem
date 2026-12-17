@@ -1,6 +1,6 @@
-import { ChevronLeft, X } from "@wonderblok/icons/react";
+import { ChevronLeft, GitBranch, X } from "@wonderblok/icons/react";
 import { BrandMark, modelName, StateIcon, StepRow, stateLabel } from "./parts.tsx";
-import { clock, duration, type ThreadView } from "./view.ts";
+import { clock, duration, type ThreadView, tilde } from "./view.ts";
 
 type Props = {
   threads: ThreadView[];
@@ -9,6 +9,8 @@ type Props = {
   now: number;
   onSelect(id: string | null): void;
   onClose(): void;
+  onOpen(threadId: string, app: string): void;
+  onRemove(threadId: string): void;
 };
 
 const activity = (thread: ThreadView, now: number) => {
@@ -20,7 +22,58 @@ const activity = (thread: ThreadView, now: number) => {
   return current ? `${current.call.name.replaceAll("_", " ")} · ${duration(now - thread.startedAt)}` : `working · ${duration(now - thread.startedAt)}`;
 };
 
-function Detail({ thread, model, onSelect }: { thread: ThreadView } & Pick<Props, "model" | "onSelect">) {
+const editors = [["cursor", "Cursor"], ["vscode", "VS Code"], ["terminal", "Terminal"], ["finder", "Finder"]];
+
+function Checkout({ thread, onOpen, onRemove }: { thread: ThreadView } & Pick<Props, "onOpen" | "onRemove">) {
+  const { worktree, inPlace, removed } = thread;
+  if (removed) {
+    return (
+      <p className="text-ui-meta text-ink-2">
+        Worktree removed. {removed.branchKept ? `The branch ${removed.branch} is kept: it is not merged yet.` : ""}
+      </p>
+    );
+  }
+  if (inPlace) return <p className="text-ui-meta text-ink-2">Edits files in the project folder itself: {inPlace}.</p>;
+  if (!worktree) return null;
+  return (
+    <section aria-label="Worktree" className="flex flex-col gap-space-2 rounded-radius-ml border border-line p-space-3">
+      <p className="flex items-center gap-space-2">
+        <GitBranch size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
+        <code className="truncate font-mono text-ui-code">{worktree.branch}</code>
+      </p>
+      <p className="font-mono text-ui-meta break-all text-ink-2">{tilde(worktree.path)}</p>
+      <p className="text-ui-meta text-ink-2">From your last commit {worktree.commit}. Uncommitted changes are not included.</p>
+      <div className="flex items-center gap-space-2">
+        <select
+          aria-label="Open in"
+          value=""
+          onChange={(event) => {
+            if (event.target.value === "copy") void navigator.clipboard.writeText(worktree.path);
+            else onOpen(thread.id, event.target.value);
+          }}
+          className="h-[26px] rounded-radius-md bg-accent px-space-2 text-ui-strong text-surface"
+        >
+          <option value="" disabled>
+            Open in
+          </option>
+          {editors.map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+          <option value="copy">Copy path</option>
+        </select>
+        {thread.status !== "running" && (
+          <button type="button" onClick={() => onRemove(thread.id)} className="h-[26px] rounded-radius-md border border-line bg-surface px-space-3">
+            Remove worktree
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function Detail({ thread, model, onSelect, onOpen, onRemove }: { thread: ThreadView } & Pick<Props, "model" | "onSelect" | "onOpen" | "onRemove">) {
   return (
     <>
       <header className="flex h-[48px] shrink-0 items-center gap-space-2 px-space-3">
@@ -42,6 +95,7 @@ function Detail({ thread, model, onSelect }: { thread: ThreadView } & Pick<Props
           <p className="text-ui-label text-ink-2">Brief</p>
           <p className="whitespace-pre-wrap">{thread.brief}</p>
         </div>
+        <Checkout thread={thread} onOpen={onOpen} onRemove={onRemove} />
         <ul className="flex flex-col gap-space-1">
           {thread.steps.map((step) => (
             <li key={step.call.id}>
@@ -55,14 +109,14 @@ function Detail({ thread, model, onSelect }: { thread: ThreadView } & Pick<Props
   );
 }
 
-export function ThreadsPanel({ threads, selected, model, now, onSelect, onClose }: Props) {
+export function ThreadsPanel({ threads, selected, model, now, onSelect, onClose, onOpen, onRemove }: Props) {
   const thread = threads.find((candidate) => candidate.id === selected);
   // Grouped by the message that started them, newest group first.
   const groups = [...Map.groupBy(threads, (entry) => entry.originAt)].reverse();
   return (
     <aside aria-label="Threads" className="flex w-[400px] shrink-0 flex-col border-l border-line">
       {thread ? (
-        <Detail thread={thread} model={model} onSelect={onSelect} />
+        <Detail thread={thread} model={model} onSelect={onSelect} onOpen={onOpen} onRemove={onRemove} />
       ) : (
         <>
           <header className="flex h-[48px] shrink-0 items-center justify-between px-space-3">

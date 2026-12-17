@@ -1,0 +1,18 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+
+const applications = {
+  cursor: ["-a", "Cursor"],
+  vscode: ["-a", "Visual Studio Code"],
+  terminal: ["-a", "Terminal"],
+  finder: [],
+};
+
+export type Editor = keyof typeof applications;
+
+export const isEditor = (value: unknown): value is Editor => typeof value === "string" && Object.hasOwn(applications, value);
+
+/** Opens a folder in one of the apps above. Only the user asks for this; it is not an agent's tool. */
+export async function openWith(app: Editor, directory: string, opener = "/usr/bin/open"): Promise<void> {
+  await promisify(execFile)(opener, [...applications[app], directory], { timeout: 30_000 });
+}

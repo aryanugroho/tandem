@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -243,3 +244,59 @@ describe("runTurn", () => {
     await expect(runTurn({ ...options, sessionId: "nope" })).rejects.toThrow("unknown session");
   });
 });
+
+describe("writing threads in a git project", () => {
+  const repository = (name: string) => {
+    const repo = path.join(root, name);
+    mkdirSync(repo);
+    const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: repo });
+    git("init", "-q", "-b", "main");
+    writeFileSync(path.join(repo, "a.txt"), "one");
+    git("add", "a.txt");
+    git("commit", "-qm", "one");
+    return repo;
+  };
+  const edits = callTool("start_threads", { tasks: [{ title: "Fix: the Bug!", brief: "b", edits: true }] });
+
+  it("work in their own checkout, where saved rules do not apply", async () => {
+    const repo = repository("isolated");
+    const fake = fakeProvider([
+      edits,
+      callTool("write_file", { path: "a.txt", content: "two" }),
+      callTool("run_command", { argv: ["/usr/bin/true"] }),
+      say("changed"),
+      say("summary"),
+    ]);
+    const { store, session, events, options } = setup(fake.provider);
+    const app = store.createProject("isolated", [{ path: repo, access: "rw", trusted: true }]);
+    const own = store.createSession(app.id);
+    store.saveRule(app.id, ["/usr/bin/true"], "the coordinator", 0);
+    await runTurn({ ...options, sessionId: own.id });
+
+    const started = events.find((entry) => entry.event.type === "thread-start")!.event as Extract<AgentEvent, { type: "thread-start" }>;
+    expect(started.worktree!.branch).toMatch(/^tandem\/fix-the-bug-[0-9a-f]{6}$/);
+    expect(readFileSync(path.join(started.worktree!.path, "a.txt"), "utf8")).toBe("two");
+    expect(readFileSync(path.join(repo, "a.txt"), "utf8")).toBe("one");
+    expect(fake.requests[1]!.system).toContain(started.worktree!.branch);
+    const asked = events.find((entry) => entry.event.type === "approval")!.event as Extract<AgentEvent, { type: "approval" }>;
+    expect([asked.reason, asked.argv]).toEqual(["running commands needs approval", undefined]);
+    // The thread changed something, so the rule for the user's own checkout asks again too.
+    expect(store.rules()[0]).toMatchObject({ uses: 0, stale: true });
+    expect(store.worktree(store.threads(own.id)[0]!.id)!.worktree!.path).toBe(started.worktree!.path);
+    expect(store.threads(session.id)).toEqual([]);
+  });
+
+  it("edit in place when the folder cannot be checked out, and say why", async () => {
+    for (const [access, reason] of [["rw", "not a git repository"], ["ro", "the project folder is read-only"]] as const) {
+      const untitled = callTool("start_threads", { tasks: [{ title: "???", brief: "b", edits: true }] });
+      const fake = fakeProvider([untitled, say("nothing to do"), say("summary")]);
+      const { store, events, options } = setup(fake.provider);
+      const folder = path.join(root, `plain-${access}`);
+      mkdirSync(folder);
+      const app = store.createProject(`plain-${access}`, [{ path: folder, access, trusted: true }]);
+      await runTurn({ ...options, sessionId: store.createSession(app.id).id });
+      expect(events.find((entry) => entry.event.type === "thread-start")!.event).toMatchObject({ inPlace: reason });
+    }
+  });
+});
+

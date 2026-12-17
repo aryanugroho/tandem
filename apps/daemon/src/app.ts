@@ -11,9 +11,11 @@ import {
   perFile,
   redact,
   redoChanges,
+  removeWorktree,
   undoChanges,
   whyNoRule,
 } from "@tandem/tools";
+import { isEditor, openWith } from "./open.ts";
 import { type Handler, HttpError, sendJson } from "./server.ts";
 
 export type AppOptions = {
@@ -23,6 +25,8 @@ export type AppOptions = {
   provider: () => ModelProvider;
   /** "vendor:model", shown by clients. */
   model: () => string;
+  /** Opens a worktree in the user's editor. Only tests replace it. */
+  open?: typeof openWith;
 };
 
 const maxBodyBytes = 1024 * 1024;
@@ -67,7 +71,7 @@ function projectFolder(value: unknown): Folder {
   return { path: real, access: input["access"] === "ro" ? "ro" : "rw", trusted: input["trusted"] === true };
 }
 
-export function createApp({ store, storageRoot, denied, provider, model }: AppOptions): Handler {
+export function createApp({ store, storageRoot, denied, provider, model, open = openWith }: AppOptions): Handler {
   const running = new Map<string, AbortController>();
   // Keyed by plan or approval id. A client that reconnects finds what is still waiting on its session.
   const approvals = new Map<string, { sessionId: string; answer: (answer: Answer) => void }>();
@@ -82,6 +86,12 @@ export function createApp({ store, storageRoot, denied, provider, model }: AppOp
     const changes = store.checkpoint(checkpoint);
     if (!changes.length) throw new HttpError(404, "no such checkpoint");
     return { changes, sessionId: changes[0]!.sessionId };
+  };
+  // Clients name a thread, never a path.
+  const checkoutOf = (threadId: string) => {
+    const found = store.worktree(threadId);
+    if (!found?.worktree) throw new HttpError(404, "this thread has no worktree");
+    return { sessionId: found.sessionId, worktree: found.worktree };
   };
   const idle = (sessionId: string) => {
     if (running.has(sessionId)) throw new HttpError(409, "this conversation is still working");
@@ -174,6 +184,30 @@ export function createApp({ store, storageRoot, denied, provider, model }: AppOp
         session(id!);
         running.get(id!)?.abort();
         return sendJson(response, 200, { ok: true });
+      case "POST threads/:id/open": {
+        const { app } = await readBody(request);
+        if (!isEditor(app)) throw new HttpError(400, '"app" must be cursor, vscode, terminal or finder');
+        try {
+          await open(app, checkoutOf(id!).worktree.path);
+        } catch (error) {
+          if (error instanceof HttpError) throw error;
+          throw new HttpError(409, `could not open it: ${(error as Error).message}`);
+        }
+        return sendJson(response, 200, { ok: true });
+      }
+      case "POST threads/:id/remove": {
+        const { sessionId, worktree } = checkoutOf(id!);
+        idle(sessionId);
+        let branchKept: boolean;
+        try {
+          ({ branchKept } = await removeWorktree(worktree));
+        } catch (error) {
+          throw new HttpError(409, (error as Error).message);
+        }
+        store.setWorktree(id!, null);
+        store.addEvent(sessionId, id!, { type: "worktree-removed", branchKept });
+        return sendJson(response, 200, { branchKept });
+      }
       case "GET rules":
         return sendJson(response, 200, store.rules());
       // A rule is made only from a command the user was shown and allowed, never from free text.

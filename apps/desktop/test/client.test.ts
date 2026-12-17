@@ -72,6 +72,10 @@ describe("the desktop client against a real daemon", () => {
     await expect(client.saveRule("nope", "x")).rejects.toThrow("unknown session");
     await expect(client.revokeRule(9)).rejects.toThrow("no such rule");
   });
+  it("asks for a worktree to be opened or removed", async () => {
+    await expect(client.openWorktree("nope", "cursor")).rejects.toThrow("no worktree");
+    await expect(client.removeWorktree("nope")).rejects.toThrow("no worktree");
+  });
   it("adds a project from a folder", async () => {
     const added = await client.addProject("app", path.join(root, "app"));
     expect(added.folders).toEqual([{ path: path.join(root, "app"), access: "rw", trusted: true }]);

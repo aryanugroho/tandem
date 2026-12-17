@@ -1,4 +1,4 @@
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -12,6 +12,10 @@ const root = realpathSync(mkdtempSync(path.join(tmpdir(), "tandem-desktop-")));
 const project = path.join(root, "restore-app");
 mkdirSync(project);
 writeFileSync(path.join(project, "restore.ts"), "export const restore = () => checkout();");
+const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: project });
+git("init", "-q", "-b", "main");
+git("add", "restore.ts");
+git("commit", "-qm", "restore");
 const address = "http://localhost:1420";
 const shots = process.env["TANDEM_SHOTS"];
 
@@ -36,6 +40,14 @@ function reply(request: ModelRequest): ModelEvent[] {
     if (after.role === "tool" && after.name === "run_command") return [{ type: "text", text: "Stopped there." }, usage];
     if (after.role === "tool") return [call("run2", "run_command", { argv: ["/bin/cat", "restore.ts", "missing.ts"] }), usage];
     return [call("plant", "write_file", { path: "planted.txt", content: "new" }), usage];
+  }
+  if (request.messages.findLast((message) => message.role === "user")!.text === "Guard it in a thread") {
+    if (request.messages.at(-1)!.role === "tool") return [{ type: "text", text: "The thread is done." }, usage];
+    return [call("guard", "start_threads", { tasks: [{ title: "Guard restore", brief: "Add the guard.", edits: true }] }), usage];
+  }
+  if (request.messages[0]!.role === "user" && request.messages[0]!.text === "Add the guard.") {
+    if (results > 0) return [{ type: "text", text: "Added a guard on the branch." }, usage];
+    return [call("guarded", "write_file", { path: "guard.ts", content: "export const guard = () => {};" }), usage];
   }
   if (request.system.startsWith("You are the coordinator")) {
     if (results > 0) return [{ type: "text", text: "Both threads are back: restore() overwrites without asking." }, usage];
@@ -169,6 +181,17 @@ describe("the desktop UI, end to end", () => {
     expect(await page.getByRole("region", { name: "Command /bin/cat restore.ts missing.ts" }).last().getByText("running").count()).toBe(1);
     await card.getByRole("button", { name: "Deny" }).click();
     await page.getByText("Stopped there.").waitFor();
+
+    // A writing thread works in its own worktree, and the project folder stays as it was.
+    await page.getByRole("textbox", { name: "Message" }).fill("Guard it in a thread");
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "Start thread" }).click();
+    await page.getByText("The thread is done.").waitFor();
+    await page.getByRole("button", { name: "Open thread" }).last().click();
+    await panel.getByRole("region", { name: "Worktree" }).getByText(/tandem\/guard-restore-/).waitFor();
+    await shot("worktree");
+    expect(existsSync(path.join(project, "guard.ts"))).toBe(false);
+    expect(problems).toEqual([]);
 
     await page.getByRole("button", { name: "Settings" }).click();
     await page.getByText("1 time ·").waitFor();

@@ -66,7 +66,7 @@ function Plan({ item, view, running, onAnswer, onOpenThread }: PlanProps) {
       {editing > 0 && (
         <p className="flex items-center gap-space-1 text-ui-meta text-ink-2">
           <Lock size={12} aria-hidden="true" />
-          Steps that edit files run one at a time. File edits can be undone, commands cannot.
+          Steps that edit files run one at a time, each in its own git worktree where there is a repository. File edits can be undone, commands cannot.
         </p>
       )}
       {waiting && (

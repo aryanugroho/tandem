@@ -30,6 +30,8 @@ export function createClient({ port, token }: Connection, fetcher: typeof fetch 
     /** Plans take yes or no; actions also take "turn". */
     approve: (id: string, approved: boolean | Answer) =>
       json(`/approvals/${id}`, { approved: approved === "once" ? true : approved === "deny" ? false : approved }),
+    openWorktree: (threadId: string, app: string) => json(`/threads/${threadId}/open`, { app }),
+    removeWorktree: (threadId: string) => json(`/threads/${threadId}/remove`, {}),
     rules: () => json<Rule[]>("/rules"),
     saveRule: (sessionId: string, approvalId: string) => json<Rule>("/rules", { sessionId, approvalId }),
     revokeRule: (id: number) => json(`/rules/${id}/revoke`, {}),
