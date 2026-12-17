@@ -48,7 +48,8 @@ export type Item =
   | ApprovalItem
   | ChangesItem
   | ({ kind: "compaction"; seq: number; at: number } & Omit<Extract<AgentEvent, { type: "compacted" }>, "type">)
-  | { kind: "notice"; seq: number; text: string };
+  | { kind: "notice"; seq: number; text: string }
+  | { kind: "quota"; seq: number; agent: string };
 
 /** `cost` is null once any part of the conversation ran on a model without a known price. */
 export type View = { items: Item[]; threads: Map<string, ThreadView>; tokens: number; cost: number | null };
@@ -122,6 +123,7 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
       if (event.type === "text") thread.report += event.text;
       if (event.type === "tool-start") thread.steps.push(started(event.call));
       if (event.type === "tool-end") ended(thread.steps, event);
+      if (event.type === "failed" && event.quota) items.push({ kind: "quota", seq, agent: event.quota });
       if (event.type === "thread-end") {
         const { status, commit, uncommitted } = event;
         Object.assign(thread, { status, endedAt: at, ...(commit ? { commit } : {}), ...(uncommitted ? { uncommitted } : {}) });

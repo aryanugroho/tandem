@@ -1,11 +1,12 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { defaultPermissions, heldBack, type ModelProvider } from "@tandem/core";
+import { defaultGuard, defaultPermissions, heldBack, type ModelProvider } from "@tandem/core";
 import { openStore } from "@tandem/store";
 import { decide } from "@tandem/tools";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { createPermissions } from "../src/permissions.ts";
+import { createQuota } from "../src/quota.ts";
 
 const root = mkdtempSync(path.join(tmpdir(), "tandem-permissions-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -20,12 +21,12 @@ function setup(hasKey = true) {
   const stream = vi.fn(() => [] as never);
   const provider: ModelProvider = { stream };
   const call = (model: string) => service.guard(model, provider).stream({ system: "", messages: [], tools: [], signal: new AbortController().signal });
-  return { service, file, spend, stream, call };
+  return { service, file, spend, stream, call, store, session };
 }
 
 describe("permissions", () => {
   it("starts strict, with the limit on only once there is a key", () => {
-    expect(setup().service.settings()).toEqual({ ...defaultPermissions, limitSpend: true, dailyLimitUsd: 5 });
+    expect(setup().service.settings()).toEqual({ ...defaultPermissions, ...defaultGuard, limitSpend: true, dailyLimitUsd: 5 });
     expect(setup(false).service.settings().limitSpend).toBe(false);
   });
 
@@ -73,6 +74,8 @@ describe("permissions", () => {
     const running = service.choices();
     service.save({ trustedWrites: "ask" });
     expect(running.trustedWrites).toBe("ask");
+    // A copy keeps the choices: a missing one would fall back to allowing.
+    expect({ ...running }).toEqual({ ...defaultPermissions, trustedWrites: "ask" });
   });
 
   it("forgets yesterday's allowance", () => {
@@ -85,5 +88,42 @@ describe("permissions", () => {
     const { file } = setup();
     const policy = { folders: [{ path: root, access: "rw" as const, trusted: true }], rules: [], allowedHosts: [], denied: [root] };
     expect(decide("executor", { type: "write", path: file }, policy).kind).toBe("deny");
+  });
+});
+
+describe("the quota guard", () => {
+  const hour = 3_600_000;
+  function guarded(window: { used: number | null; resetsAt?: number | null; blocked?: boolean }) {
+    const made = setup();
+    const { resetsAt = Date.now() + hour, blocked = false, used } = window;
+    made.store.addEvent(made.session.id, null, { type: "quota", agent: "Claude Code", windows: [{ kind: "five_hour", used, resetsAt, blocked }] });
+    return { ...made, quota: createQuota(made.store, made.service) };
+  }
+
+  it("holds a thread on a window that is almost out, until the user goes on", () => {
+    const { quota, store } = guarded({ used: 0.95 });
+    expect(quota.held("Claude Code")).toContain("held back");
+    expect(quota.held("Codex CLI")).toBeNull();
+    store.passQuota("Claude Code");
+    expect(quota.held("Claude Code")).toBeNull();
+    expect(quota.read()).toMatchObject({ ...defaultGuard, windows: [{ passed: true }] });
+  });
+
+  it("lets it run below the line, after the reset, or when told to keep going", () => {
+    expect(guarded({ used: 0.9 }).quota.held("Claude Code")).toBeNull();
+    expect(guarded({ used: null }).quota.held("Claude Code")).toBeNull();
+    expect(guarded({ used: 1, resetsAt: Date.now() - 1 }).quota.held("Claude Code")).toBeNull();
+    expect(guarded({ used: 1, resetsAt: null }).quota.held("Claude Code")).toBeNull();
+    const { quota, service } = guarded({ used: 0.99 });
+    expect(service.save({ atLimit: "continue", warnAt: 90 })).toMatchObject({ atLimit: "continue", warnAt: 90 });
+    expect(quota.held("Claude Code")).toBeNull();
+    expect(service.save({ warnAt: 85 })).toBeNull();
+  });
+
+  it("holds a refused plan even when told to keep going", () => {
+    const { quota, service, store } = guarded({ used: null, blocked: true });
+    service.save({ atLimit: "continue" });
+    store.passQuota("Claude Code");
+    expect(quota.held("Claude Code")).toContain("held back");
   });
 });

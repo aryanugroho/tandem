@@ -66,6 +66,8 @@ describe("the desktop client against a real daemon", () => {
     expect((await client.savePermissions({ dailyLimitUsd: 3 })).dailyLimitUsd).toBe(3);
     expect((await client.spend()).limitUsd).toBe(3);
     expect((await client.allowSpend()).limitUsd).toBe(4);
+    expect((await client.quota()).windows).toEqual([]);
+    expect((await client.continueQuota("Claude Code")).atLimit).toBe("pause");
     expect((await client.providers()).map((provider) => provider.key)).toEqual([null, null, null, null]);
     expect((await client.saveKey("openai", "sk-0123456789abcdefgh")).status).toBe("ok");
     expect((await client.checkProvider("openai")).status).toBe("ok");

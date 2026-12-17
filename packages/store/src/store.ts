@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
-import type { AgentEvent, Message, ProjectSettings } from "@tandem/core";
+import type { AgentEvent, Message, ProjectSettings, QuotaReading } from "@tandem/core";
 import { type Worktree, canonicalPath, type Change, type Folder } from "@tandem/tools";
 
 export type Project = { id: string; name: string; folders: Folder[] };
@@ -60,6 +60,8 @@ const migrations = [
   `ALTER TABLE projects ADD COLUMN settings TEXT NOT NULL DEFAULT '{}';`,
   // Today's spend is summed before every priced model call.
   `CREATE INDEX events_at ON events (at);`,
+  `CREATE TABLE quota (agent TEXT NOT NULL, kind TEXT NOT NULL, used REAL, resets_at INTEGER, blocked INTEGER NOT NULL,
+     at INTEGER NOT NULL, passed INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (agent, kind));`,
 ];
 
 /** "Allow this exact command" in one project. Stale once files changed after it was last approved. */
@@ -312,6 +314,14 @@ export function openStore(file: string) {
       run("UPDATE changes SET undone = 0, replaced = NULL WHERE checkpoint = ?", checkpoint);
     },
 
+    quota: (): QuotaReading[] =>
+      all<Omit<QuotaReading, "blocked" | "passed"> & { blocked: number; passed: number }>(
+        "SELECT agent, kind, used, resets_at AS resetsAt, blocked, at, passed FROM quota ORDER BY agent, kind",
+      ).map((row) => ({ ...row, blocked: row.blocked === 1, passed: row.passed === 1 })),
+    /** The user goes on with this agent until its windows reset. */
+    passQuota(agent: string): void {
+      run("UPDATE quota SET passed = 1 WHERE agent = ?", agent);
+    },
     /** Dollars spent on priced model calls since a time. */
     spentSince: (at: number): number =>
       all<{ usd: number }>(
@@ -327,6 +337,22 @@ export function openStore(file: string) {
         JSON.stringify(event),
         at,
       );
+      // An update without a figure keeps the one known for the same window.
+      for (const window of event.type === "quota" ? event.windows : []) {
+        run(
+          `INSERT INTO quota (agent, kind, used, resets_at, blocked, at) VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT (agent, kind) DO UPDATE SET
+             used = COALESCE(excluded.used, CASE WHEN resets_at IS excluded.resets_at THEN used END),
+             passed = CASE WHEN resets_at IS excluded.resets_at THEN passed ELSE 0 END,
+             resets_at = excluded.resets_at, blocked = excluded.blocked, at = excluded.at`,
+          (event as { agent: string }).agent,
+          window.kind,
+          window.used,
+          window.resetsAt,
+          window.blocked ? 1 : 0,
+          at,
+        );
+      }
       return { seq: Number(result.lastInsertRowid), sessionId, threadId, at, event };
     },
     events: (sessionId: string, after = 0): StoredEvent[] =>

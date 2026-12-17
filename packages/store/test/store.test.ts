@@ -142,3 +142,19 @@ describe("project settings", () => {
   });
 });
 
+
+describe("plan windows", () => {
+  it("keeps the last reading of each, and what the user said about it", () => {
+    const store = openStore(":memory:");
+    const session = store.createSession(null);
+    const report = (used: number | null, resetsAt: number) =>
+      store.addEvent(session.id, null, { type: "quota", agent: "Claude Code", windows: [{ kind: "five_hour", used, resetsAt, blocked: false }] });
+    report(0.5, 100);
+    store.passQuota("Claude Code");
+    report(null, 100);
+    expect(store.quota()).toMatchObject([{ agent: "Claude Code", used: 0.5, resetsAt: 100, blocked: false, passed: true }]);
+    // A new window starts from nothing.
+    report(null, 200);
+    expect(store.quota()).toMatchObject([{ used: null, resetsAt: 200, passed: false }]);
+  });
+});

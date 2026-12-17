@@ -1,4 +1,5 @@
 import type { Project, SessionSummary, StoredEvent } from "@tandem/store";
+import type { Quota } from "@tandem/core";
 import { ArrowDown, LoaderCircle, PanelRight } from "@wonderblok/icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Client, RuntimeChoice } from "./api.ts";
@@ -6,9 +7,11 @@ import { ChangesPanel } from "./Changes.tsx";
 import { Transcript } from "./Chat.tsx";
 import { Composer } from "./Composer.tsx";
 import { type SettingsPage, SettingsNav, SettingsScreen } from "./Settings.tsx";
+import { QuotaMonitor } from "./QuotaMonitor.tsx";
 import { Sidebar } from "./Sidebar.tsx";
 import { ThreadsPanel } from "./Threads.tsx";
 import { compactCount, deriveView, tilde, spent } from "./view.ts";
+import { filled, openWindows, resetText, usedText } from "./windows.ts";
 
 /** How often a conversation that works without this window's stream is read again. */
 export const pollMilliseconds = 1000;
@@ -88,6 +91,11 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
     if (!settings) client.model().then((found) => setModel(found.model), fail);
   }, [client, settings]);
   const [runtimes, setRuntimes] = useState<RuntimeChoice[]>([]);
+  // Read again when a run starts or ends, when an agent reports its window, and after Settings.
+  const [quota, setQuota] = useState<Quota>();
+  const readQuota = useCallback(() => void client.quota().then(setQuota, fail), [client, fail]);
+  const readings = events.filter((entry) => entry.event.type === "quota").length;
+  useEffect(readQuota, [readQuota, running, readings, settings]);
   const [runtime, setRuntime] = useState("");
   useEffect(() => void client.runtimes().then(setRuntimes, fail), [client]);
 
@@ -160,7 +168,19 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
   const threads = [...view.threads.values()];
   const review = view.items.flatMap((item) => (item.kind === "changes" && item.checkpoint === reviewing ? [item] : []))[0];
   const unread = readUpTo === null ? 0 : view.items.filter((item) => item.seq > readUpTo).length;
+  // The fullest window of an outside agent once it is worth saying.
+  const low = quota
+    ? runtimes
+        .flatMap((each) => openWindows(quota.windows, each.name))
+        .find((window) => filled(window) * 100 >= quota.warnAt)
+    : undefined;
   const composer = (
+    <>
+    {low && (
+      <p role="status" className="self-start rounded-radius-full bg-warn-bg px-space-3 py-space-1 text-ui-meta">
+        {low.agent} window {usedText(low)} · {resetText(low.resetsAt)}
+      </p>
+    )}
     <Composer
       runtimes={runtimes}
       runtime={runtime}
@@ -175,6 +195,7 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
       onSend={(text) => void send(text)}
       onStop={() => void client.cancel(sessionId!).catch(fail)}
     />
+    </>
   );
   const alert = error && (
     <p role="alert" className="text-ui-meta text-danger">
@@ -188,6 +209,16 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
         <SettingsNav projects={projects} page={settings} backTo={project?.name} onPage={setSettings} onBack={() => setSettings(null)} />
       ) : (
         <Sidebar
+          monitor={
+            <QuotaMonitor
+              client={client}
+              quota={quota}
+              runtimes={runtimes}
+              onRefresh={readQuota}
+              onProviders={() => setSettings({ projectId: null, app: "providers" })}
+              onError={fail}
+            />
+          }
           onSettings={() => setSettings({ projectId })}
           projects={projects}
           sessions={sessions}
@@ -245,7 +276,7 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
                 onReview={setReviewing}
                 model={model}
                 running={running}
-                onContinue={() => void send("Continue where you stopped at the spend limit.")}
+                onContinue={(text) => void send(text)}
                 onLimit={() => setSettings({ projectId: null })}
                 onAnswer={(planId, approved) => void client.approve(planId, approved).catch(fail)}
                 onDecide={(approvalId, answer) => void client.approve(approvalId, answer).catch(fail)}

@@ -747,6 +747,12 @@ describe("permissions", () => {
     expect((await call("/allowance", { body: {} })).body).toMatchObject({ limitUsd: 9 });
     await call("/permissions", { body: { dailyLimitUsd: 5 } });
   });
+
+  it("answers for the plan windows, and lets the user go on", async () => {
+    expect((await call("/quota")).body).toEqual({ warnAt: 80, atLimit: "pause", windows: [] });
+    expect((await call("/quota", { body: { agent: "Claude Code" } })).body).toMatchObject({ windows: [] });
+    expect((await call("/quota", { body: {} })).status).toBe(400);
+  });
 });
 
 describe("providers", () => {

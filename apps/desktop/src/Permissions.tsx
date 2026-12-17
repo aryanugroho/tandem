@@ -67,6 +67,34 @@ export function Permissions({ client, onRules, onError }: Props) {
         <p className="text-ui-meta text-ink-2">These cover Tandem's own tools. Outside agents bring their own, held by their sandbox.</p>
       </section>
       <section className="flex flex-col gap-space-2">
+        <h3 className="text-ui-label text-ink-2">Quota guard</h3>
+        <div className="flex flex-col rounded-radius-ml border border-line">
+          <label className={row}>
+            <span className="flex flex-col">
+              <span>Warn me at</span>
+              <span className="text-ui-meta text-ink-2">Of a plan window, where the agent reports it</span>
+            </span>
+            <select aria-label="Warn me at" className={control} value={settings.warnAt} onChange={(event) => void save({ warnAt: Number(event.target.value) as 70 | 80 | 90 })}>
+              {[70, 80, 90].map((percent) => (
+                <option key={percent} value={percent}>
+                  {percent}%
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className={row}>
+            <span className="flex flex-col">
+              <span>When a window is almost out</span>
+              <span className="text-ui-meta text-ink-2">At 95%, a thread waits between two steps</span>
+            </span>
+            <select aria-label="When a window is almost out" className={control} value={settings.atLimit} onChange={(event) => void save({ atLimit: event.target.value as "pause" | "continue" })}>
+              <option value="pause">Pause until it resets</option>
+              <option value="continue">Keep going</option>
+            </select>
+          </label>
+        </div>
+      </section>
+      <section className="flex flex-col gap-space-2">
         <h3 className="text-ui-label text-ink-2">Spend limit</h3>
         <div className="flex flex-col rounded-radius-ml border border-line">
           <div className={row}>

@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { defaultPermissions, heldBack, type ModelProvider, type Permissions, type PermissionSettings, type Spend } from "@tandem/core";
+import { defaultGuard, defaultPermissions, heldBack, type ModelProvider, type Permissions, type PermissionSettings, type QuotaGuard, type Spend } from "@tandem/core";
 import type { Store } from "@tandem/store";
 
 /** `limitSpend` is absent until the user touches the switch: the limit is then on once there is a key to spend with. */
@@ -11,8 +11,10 @@ const choices = {
   commands: ["ask", "never"],
   network: ["ask", "never"],
   manyThreads: ["ask", "allow"],
+  warnAt: [70, 80, 90],
+  atLimit: ["pause", "continue"],
 } as const;
-const defaults: Saved = { ...defaultPermissions, dailyLimitUsd: 5 };
+const defaults: Saved = { ...defaultPermissions, ...defaultGuard, dailyLimitUsd: 5 };
 const maxDailyLimit = 10_000;
 
 /** The known settings, or null when a value is not allowed. */
@@ -27,7 +29,7 @@ function checked(value: Record<string, unknown>): Saved | null {
   if (limitSpend !== undefined && typeof limitSpend !== "boolean") return null;
   const bonus = extra as Saved["extra"];
   if (bonus !== undefined && !(typeof bonus?.day === "string" && Number.isFinite(bonus.usd))) return null;
-  return { ...(result as typeof defaultPermissions), dailyLimitUsd: limit, ...(limitSpend === undefined ? {} : { limitSpend }), ...(bonus ? { extra: bonus } : {}) };
+  return { ...(result as Permissions & QuotaGuard), dailyLimitUsd: limit, ...(limitSpend === undefined ? {} : { limitSpend }), ...(bonus ? { extra: bonus } : {}) };
 }
 
 export type PermissionOptions = { file: string; store: Store; hasKey(): boolean };
@@ -64,11 +66,15 @@ export function createPermissions({ file, store, hasKey }: PermissionOptions) {
   // Read at each use, so a choice made stricter reaches a turn already running.
   const live = Object.defineProperties(
     {},
-    Object.fromEntries(Object.keys(defaultPermissions).map((name) => [name, { get: () => load()[name as keyof Permissions] }])),
+    Object.fromEntries(Object.keys(defaultPermissions).map((name) => [name, { get: () => load()[name as keyof Permissions], enumerable: true }])),
   ) as Permissions;
   return {
     settings,
     spend,
+    guardChoices(): QuotaGuard {
+      const { warnAt, atLimit } = load();
+      return { warnAt, atLimit };
+    },
     /** What a turn needs: read from the file alone, without asking the Keychain for keys. */
     choices(): Permissions {
       load(); // A broken file stops the turn before it starts.

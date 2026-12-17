@@ -24,6 +24,7 @@ import type { McpService } from "./mcp.ts";
 import { isEditor, openWith } from "./open.ts";
 import type { PermissionService } from "./permissions.ts";
 import type { ProviderService } from "./providers.ts";
+import type { QuotaService } from "./quota.ts";
 import { type Handler, HttpError, sendJson } from "./server.ts";
 
 export type AppOptions = {
@@ -44,6 +45,7 @@ export type AppOptions = {
   agentsFile: string;
   providers: ProviderService;
   permissions: PermissionService;
+  quota: QuotaService;
 };
 
 const maxBodyBytes = 1024 * 1024;
@@ -100,7 +102,7 @@ function projectFolder(value: unknown, own: string[]): Folder {
   return { path: real, access: input["access"] === "ro" ? "ro" : "rw", trusted: input["trusted"] === true };
 }
 
-export function createApp({ store, storageRoot, denied, provider, model, open = openWith, runtimes = installable, agentHomes, mcp, agentsFile, providers, permissions }: AppOptions): Handler {
+export function createApp({ store, storageRoot, denied, provider, model, open = openWith, runtimes = installable, agentHomes, mcp, agentsFile, providers, permissions, quota }: AppOptions): Handler {
   const running = new Map<string, AbortController>();
   // Keyed by plan or approval id. A client that reconnects finds what is still waiting on its session.
   const approvals = new Map<string, { sessionId: string; answer: (answer: Answer) => void }>();
@@ -154,6 +156,7 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
         ...(servers ? { mcp: servers } : {}),
         agents: loadAgentSettings(agentsFile),
         permissions: permissions.choices(),
+        held: quota.held,
         provider: permissions.guard(chosenModel ?? model(), provider(chosenModel)),
         signal: controller.signal,
         approve,
@@ -244,6 +247,11 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
         if (!saved) throw new HttpError(400, "unknown permission setting");
         return sendJson(response, 200, saved);
       }
+      case "GET quota":
+        return sendJson(response, 200, quota.read());
+      case "POST quota":
+        store.passQuota(text((await readBody(request))["agent"], "agent"));
+        return sendJson(response, 200, quota.read());
       case "GET spend":
         return sendJson(response, 200, permissions.spend());
       case "POST allowance":
