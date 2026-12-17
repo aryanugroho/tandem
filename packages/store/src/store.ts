@@ -1,0 +1,150 @@
+import { randomUUID } from "node:crypto";
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import type { AgentEvent, Message } from "@tandem/core";
+import { canonicalPath, type Folder } from "@tandem/tools";
+
+export type Project = { id: string; name: string; folders: Folder[] };
+export type Session = { id: string; projectId: string | null };
+export type ThreadStatus = "running" | "completed" | "failed" | "cancelled" | "interrupted";
+export type Thread = {
+  id: string;
+  sessionId: string;
+  originMessage: number;
+  title: string;
+  brief: string;
+  status: ThreadStatus;
+  result: string;
+};
+export type StoredEvent = { seq: number; sessionId: string; threadId: string | null; event: AgentEvent };
+
+// One entry per schema version. Never edit an entry that has shipped; append.
+const migrations = [
+  `CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+   CREATE TABLE project_folders (
+     project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+     path TEXT NOT NULL, access TEXT NOT NULL, trusted INTEGER NOT NULL,
+     PRIMARY KEY (project_id, path));
+   CREATE TABLE sessions (id TEXT PRIMARY KEY, project_id TEXT REFERENCES projects(id) ON DELETE CASCADE);
+   CREATE TABLE messages (seq INTEGER PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+     body TEXT NOT NULL);
+   CREATE TABLE threads (id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+     origin_message INTEGER NOT NULL, title TEXT NOT NULL, brief TEXT NOT NULL, status TEXT NOT NULL,
+     result TEXT NOT NULL DEFAULT '');
+   CREATE TABLE events (seq INTEGER PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+     thread_id TEXT, body TEXT NOT NULL);`,
+];
+
+export function openStore(file: string) {
+  const database = new DatabaseSync(file);
+  database.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
+  const version = () => (database.prepare("PRAGMA user_version").get() as { user_version: number }).user_version;
+  for (let index = version(); index < migrations.length; index++) {
+    database.exec(`BEGIN; ${migrations[index]}; PRAGMA user_version = ${index + 1}; COMMIT;`);
+  }
+  // Work that was running when the process stopped is not successful; say so.
+  database.exec("UPDATE threads SET status = 'interrupted' WHERE status = 'running'");
+
+  const run = (sql: string, ...values: SQLInputValue[]) => database.prepare(sql).run(...values);
+  const all = <T>(sql: string, ...values: SQLInputValue[]) => database.prepare(sql).all(...values) as T[];
+
+  const foldersOf = (projectId: string): Folder[] =>
+    all<{ path: string; access: "rw" | "ro"; trusted: number }>(
+      "SELECT path, access, trusted FROM project_folders WHERE project_id = ? ORDER BY rowid",
+      projectId,
+    ).map((row) => ({ path: row.path, access: row.access, trusted: row.trusted === 1 }));
+
+  const projects = (): Project[] =>
+    all<{ id: string; name: string }>("SELECT id, name FROM projects ORDER BY name").map((row) => ({
+      ...row,
+      folders: foldersOf(row.id),
+    }));
+
+  return {
+    close: () => database.close(),
+    projects,
+    project: (id: string): Project | undefined => projects().find((project) => project.id === id),
+
+    createProject(name: string, folders: Folder[]): Project {
+      if (!/^[\p{L}\p{N}][\p{L}\p{N} _.-]{0,63}$/u.test(name)) throw new Error("invalid project name");
+      const id = randomUUID();
+      // Folders are stored by their real location, so a later link swap cannot widen them.
+      const canonical = folders.map((folder) => ({ ...folder, path: canonicalPath(folder.path) }));
+      database.exec("BEGIN");
+      try {
+        run("INSERT INTO projects (id, name) VALUES (?, ?)", id, name);
+        for (const folder of canonical) {
+          run(
+            "INSERT INTO project_folders (project_id, path, access, trusted) VALUES (?, ?, ?, ?)",
+            id,
+            folder.path,
+            folder.access,
+            folder.trusted ? 1 : 0,
+          );
+        }
+        database.exec("COMMIT");
+      } catch (error) {
+        database.exec("ROLLBACK");
+        throw error;
+      }
+      return { id, name, folders: canonical };
+    },
+
+    createSession(projectId: string | null): Session {
+      const id = randomUUID();
+      run("INSERT INTO sessions (id, project_id) VALUES (?, ?)", id, projectId);
+      return { id, projectId };
+    },
+    session: (id: string): Session | undefined =>
+      all<Session>("SELECT id, project_id AS projectId FROM sessions WHERE id = ?", id)[0],
+
+    addMessage(sessionId: string, message: Message): number {
+      const result = run("INSERT INTO messages (session_id, body) VALUES (?, ?)", sessionId, JSON.stringify(message));
+      return Number(result.lastInsertRowid);
+    },
+    messages: (sessionId: string): Message[] =>
+      all<{ body: string }>("SELECT body FROM messages WHERE session_id = ? ORDER BY seq", sessionId).map(
+        (row) => JSON.parse(row.body) as Message,
+      ),
+
+    createThread(input: Pick<Thread, "sessionId" | "originMessage" | "title" | "brief">): Thread {
+      const thread: Thread = { ...input, id: randomUUID(), status: "running", result: "" };
+      run(
+        "INSERT INTO threads (id, session_id, origin_message, title, brief, status) VALUES (?, ?, ?, ?, ?, ?)",
+        thread.id,
+        thread.sessionId,
+        thread.originMessage,
+        thread.title,
+        thread.brief,
+        thread.status,
+      );
+      return thread;
+    },
+    finishThread(id: string, status: ThreadStatus, result: string): void {
+      run("UPDATE threads SET status = ?, result = ? WHERE id = ?", status, result, id);
+    },
+    threads: (sessionId: string): Thread[] =>
+      all<Thread>(
+        `SELECT id, session_id AS sessionId, origin_message AS originMessage, title, brief, status, result
+         FROM threads WHERE session_id = ? ORDER BY rowid`,
+        sessionId,
+      ),
+
+    addEvent(sessionId: string, threadId: string | null, event: AgentEvent): StoredEvent {
+      const result = run(
+        "INSERT INTO events (session_id, thread_id, body) VALUES (?, ?, ?)",
+        sessionId,
+        threadId,
+        JSON.stringify(event),
+      );
+      return { seq: Number(result.lastInsertRowid), sessionId, threadId, event };
+    },
+    events: (sessionId: string, after = 0): StoredEvent[] =>
+      all<{ seq: number; threadId: string | null; body: string }>(
+        "SELECT seq, thread_id AS threadId, body FROM events WHERE session_id = ? AND seq > ? ORDER BY seq",
+        sessionId,
+        after,
+      ).map((row) => ({ seq: row.seq, sessionId, threadId: row.threadId, event: JSON.parse(row.body) as AgentEvent })),
+  };
+}
+
+export type Store = ReturnType<typeof openStore>;

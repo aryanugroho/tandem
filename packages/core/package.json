@@ -1,0 +1,6 @@
+{
+  "name": "@tandem/core",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts"
+}

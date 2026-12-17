@@ -1,7 +1,21 @@
 import { timingSafeEqual } from "node:crypto";
-import { createServer, type IncomingMessage, type Server } from "node:http";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 
-export type ServerOptions = { token: string; allowedOrigins: string[] };
+export type Handler = (request: IncomingMessage, response: ServerResponse) => Promise<void>;
+export type ServerOptions = { token: string; allowedOrigins: string[]; handle: Handler };
+
+export class HttpError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export function sendJson(response: ServerResponse, status: number, body: unknown): void {
+  response.writeHead(status, { "content-type": "application/json" });
+  response.end(JSON.stringify(body));
+}
 
 // Loopback alone is not enough: a web page can reach it, directly or by DNS rebinding.
 function refusal(request: IncomingMessage, port: number, options: ServerOptions): number | undefined {
@@ -19,9 +33,12 @@ export function createApiServer(options: ServerOptions): Server {
   const server = createServer((request, response) => {
     const address = server.address() as { port: number };
     const refused = refusal(request, address.port, options);
-    const status = refused ?? (request.method === "GET" && request.url === "/health" ? 200 : 404);
-    response.writeHead(status, { "content-type": "application/json" });
-    response.end(JSON.stringify({ ok: status === 200 }));
+    if (refused) return sendJson(response, refused, { error: "refused" });
+    options.handle(request, response).catch((error: unknown) => {
+      // Only messages we wrote for the caller leave the process.
+      const known = error instanceof HttpError;
+      sendJson(response, known ? error.status : 500, { error: known ? error.message : "internal error" });
+    });
   });
   return server;
 }

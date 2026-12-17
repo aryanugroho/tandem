@@ -14,5 +14,5 @@
     "noEmit": true,
     "skipLibCheck": true
   },
-  "include": ["apps/*/src", "apps/*/test", "packages/*/src", "packages/*/test"]
+  "include": ["apps/*/src", "apps/*/test", "packages/*/src", "packages/*/test", "tests"]
 }

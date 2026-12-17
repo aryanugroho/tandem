@@ -1,3 +1,9 @@
 packages:
   - "apps/*"
   - "packages/*"
+minimumReleaseAgeExclude:
+  - "@ai-sdk/gateway@4.0.172"
+  - "@vercel/cli-config@0.6.1"
+  - "@vercel/cli-exec@2.0.2"
+  - "@vercel/oidc@6.0.3"
+  - ai@7.1.10

@@ -1,0 +1,7 @@
+{
+  "name": "@tandem/agent",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": { "@tandem/core": "workspace:*", "@tandem/store": "workspace:*", "@tandem/tools": "workspace:*" }
+}

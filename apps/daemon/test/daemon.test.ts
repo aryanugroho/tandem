@@ -1,0 +1,224 @@
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync } from "node:fs";
+import { request } from "node:http";
+import { homedir, tmpdir } from "node:os";
+import path from "node:path";
+import type { ModelEvent, ModelProvider } from "@tandem/core";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createApiServer } from "../src/server.ts";
+import { defaultPaths, start } from "../src/start.ts";
+
+const root = realpathSync(mkdtempSync(path.join(tmpdir(), "tandem-daemon-")));
+const project = path.join(root, "app");
+mkdirSync(project);
+symlinkSync(path.join(root, "gone"), path.join(root, "dangling"));
+
+let script: () => AsyncIterable<ModelEvent>;
+let startError: unknown;
+const provider = (): ModelProvider => {
+  if (startError !== undefined) throw startError;
+  return { stream: script };
+};
+const reply = (...turns: ModelEvent[][]) => {
+  script = async function* () {
+    yield* turns.shift() ?? [{ type: "text", text: "done" }];
+  };
+};
+
+let daemon: Awaited<ReturnType<typeof start>>;
+beforeAll(async () => {
+  daemon = await start({ dataDirectory: path.join(root, "data"), storageRoot: path.join(root, "Tandem"), provider });
+});
+afterAll(async () => {
+  await daemon.stop();
+  rmSync(root, { recursive: true, force: true });
+});
+
+type Answer = { status: number; body: any };
+function call(route: string, options: { method?: string; body?: unknown; headers?: Record<string, string>; auth?: boolean } = {}) {
+  const { body, headers = {}, auth = true } = options;
+  const method = options.method ?? (body === undefined ? "GET" : "POST");
+  return new Promise<Answer>((resolve, reject) => {
+    const authorization: Record<string, string> = auth ? { authorization: `Bearer ${daemon.token}` } : {};
+    const target = { host: "127.0.0.1", port: daemon.port, path: route, method };
+    const outgoing = request({ ...target, headers: { ...authorization, ...headers } }, (response) => {
+      let text = "";
+      response.on("data", (chunk) => (text += chunk));
+      response.on("end", () => {
+        const ndjson = response.headers["content-type"] === "application/x-ndjson";
+        const lines = text.trim().split("\n").filter(Boolean);
+        resolve({ status: response.statusCode!, body: ndjson ? lines.map((line) => JSON.parse(line)) : JSON.parse(text) });
+      });
+    });
+    outgoing.on("error", reject);
+    outgoing.end(typeof body === "string" ? body : body === undefined ? undefined : JSON.stringify(body));
+  });
+}
+const newSession = async (projectId: string | null = null) => (await call("/sessions", { body: { projectId } })).body.id as string;
+const until = async (check: () => Promise<boolean>) => {
+  while (!(await check())) await new Promise((resolve) => setTimeout(resolve, 5));
+};
+const eventsOf = async (id: string) => (await call(`/sessions/${id}/events`)).body as { seq: number; event: { type: string; planId?: string } }[];
+
+describe("access", () => {
+  it("writes an owner-only info file", () => {
+    expect(statSync(daemon.info).mode & 0o777).toBe(0o600);
+    expect(JSON.parse(readFileSync(daemon.info, "utf8"))).toEqual({ port: daemon.port, token: daemon.token });
+  });
+  it("answers only holders of the token on the loopback name", async () => {
+    expect((await call("/health")).status).toBe(200);
+    expect((await call("/health", { headers: { host: `localhost:${daemon.port}`, origin: "tauri://localhost" } })).status).toBe(200);
+    expect((await call("/health", { headers: { host: "evil.test" } })).status).toBe(403);
+    expect((await call("/health", { headers: { origin: "https://evil.test" } })).status).toBe(403);
+    expect((await call("/health", { auth: false })).status).toBe(401);
+    expect((await call("/health", { headers: { authorization: `Bearer ${"0".repeat(64)}` } })).status).toBe(401);
+    expect(() => createApiServer({ token: "short", allowedOrigins: [], handle: async () => {} })).toThrow("too short");
+  });
+  it("has default locations in the user's home", () => {
+    expect(defaultPaths({}).storageRoot).toBe(path.join(homedir(), "Tandem"));
+    expect(defaultPaths({}).dataDirectory).toContain("Application Support");
+    expect(defaultPaths({ TANDEM_DATA: "/d", TANDEM_STORAGE: "/s" })).toEqual({ dataDirectory: "/d", storageRoot: "/s" });
+  });
+});
+
+describe("projects and sessions", () => {
+  it("creates projects and refuses dangerous or malformed folders", async () => {
+    const created = await call("/projects", { body: { name: "app", folders: [{ path: project, trusted: true }, { path: root + "/ro", access: "ro" }] } });
+    expect(created.status).toBe(201);
+    expect(created.body.folders.map((f: any) => [f.access, f.trusted])).toEqual([["rw", true], ["ro", false]]);
+    for (const folder of [{ path: "/" }, { path: homedir() }, { path: "relative" }, { path: path.join(root, "dangling") }, null]) {
+      expect((await call("/projects", { body: { name: "x", folders: [folder] } })).status).toBe(400);
+    }
+    expect((await call("/projects", { body: { name: "app" } })).status).toBe(400);
+    expect((await call("/projects", { body: {} })).status).toBe(400);
+    expect((await call("/projects")).body).toHaveLength(1);
+  });
+  it("rejects bad bodies, unknown ids and unknown routes", async () => {
+    expect((await call("/sessions", { body: "{" })).status).toBe(400);
+    expect((await call("/sessions", { body: "1" })).status).toBe(400);
+    expect((await call("/sessions", { body: "x".repeat(1024 * 1024 + 1) })).status).toBe(413);
+    expect((await call("/sessions", { method: "POST" })).status).toBe(201);
+    expect((await call("/sessions", { body: { projectId: "nope" } })).status).toBe(404);
+    expect((await call("/sessions/nope")).status).toBe(404);
+    expect((await call("/approvals/nope", { body: { approved: true } })).status).toBe(404);
+    expect((await call("/nope")).status).toBe(404);
+  });
+});
+
+describe("turns", () => {
+  it("streams events and keeps the conversation", async () => {
+    reply([{ type: "text", text: "hello" }]);
+    const id = await newSession();
+    const stream = await call(`/sessions/${id}/messages`, { body: { text: "hi" } });
+    expect(stream.body.map((line: any) => line.event.type)).toEqual(["context", "text", "done"]);
+    const state = (await call(`/sessions/${id}`)).body;
+    expect(state.running).toBe(false);
+    expect(state.messages).toHaveLength(2);
+    expect((await call(`/sessions/${id}/events?after=${stream.body[0].seq}`)).body).toHaveLength(2);
+    expect((await call(`/sessions/${id}/cancel`, { method: "POST" })).status).toBe(200);
+  });
+
+  it("waits for plan approval, refuses a second turn, and can be cancelled", async () => {
+    const plan: ModelEvent[] = [{ type: "tool-call", call: { id: "1", name: "start_threads", input: { tasks: [{ title: "t", brief: "b" }] } } }];
+    const planIn = async (id: string) => (await eventsOf(id)).find((entry) => entry.event.type === "plan")?.event.planId;
+
+    reply(plan);
+    const id = await newSession();
+    const first = call(`/sessions/${id}/messages`, { body: { text: "go" } });
+    await until(async () => (await planIn(id)) !== undefined);
+    expect((await call(`/sessions/${id}/messages`, { body: { text: "again" } })).status).toBe(409);
+    expect((await call(`/sessions/${id}`)).body.pendingPlans).toEqual([await planIn(id)]);
+    expect((await call(`/approvals/${await planIn(id)}`, { body: { approved: true } })).status).toBe(200);
+    await first;
+    expect((await call(`/sessions/${id}`)).body.threads).toMatchObject([{ title: "t", status: "completed" }]);
+
+    reply(plan);
+    const other = await newSession();
+    const second = call(`/sessions/${other}/messages`, { body: { text: "go" } });
+    await until(async () => (await planIn(other)) !== undefined);
+    await call(`/sessions/${other}/cancel`, { method: "POST" });
+    expect((await second).body.at(-1).event.type).toBe("cancelled");
+    expect((await call(`/sessions/${other}`)).body.threads).toEqual([]);
+  });
+
+  it("finishes the turn when the client leaves", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    script = async function* () {
+      yield { type: "text", text: "a" };
+      await gate;
+      yield { type: "text", text: "b" };
+    };
+    const id = await newSession();
+    const target = { host: "127.0.0.1", port: daemon.port, path: `/sessions/${id}/messages`, method: "POST" };
+    await new Promise<void>((resolve) => {
+      const outgoing = request({ ...target, headers: { authorization: `Bearer ${daemon.token}` } }, (response) => {
+        response.once("data", () => {
+          outgoing.destroy();
+          setTimeout(resolve, 20);
+        });
+      });
+      outgoing.end(JSON.stringify({ text: "go" }));
+    });
+    release();
+    await until(async () => !(await call(`/sessions/${id}`)).body.running);
+    expect((await call(`/sessions/${id}`)).body.messages.at(-1).text).toBe("ab");
+  });
+
+  it("reports a failure to start without leaking keys", async () => {
+    for (const thrown of [new Error(`bad key sk-ant-${"a".repeat(30)}`), "plain"]) {
+      startError = thrown;
+      const id = await newSession();
+      const last = (await call(`/sessions/${id}/messages`, { body: { text: "hi" } })).body.at(-1).event;
+      expect(last.type).toBe("failed");
+      expect(JSON.stringify(last)).not.toContain("sk-ant");
+    }
+    startError = undefined;
+  });
+
+  it("builds the configured model when none is injected", async () => {
+    const own = await start({ dataDirectory: path.join(root, "own"), storageRoot: path.join(root, "Tandem"), key: () => undefined });
+    const previous = daemon;
+    daemon = own;
+    try {
+      for (const [model, baseURL, reason] of [["nope", "", "provider:id"], [undefined, "http://127.0.0.1:1", "tandem key set"]]) {
+        if (model) process.env["TANDEM_MODEL"] = model;
+        else delete process.env["TANDEM_MODEL"];
+        if (baseURL) process.env["TANDEM_BASE_URL"] = baseURL;
+        const id = await newSession();
+        const last = (await call(`/sessions/${id}/messages`, { body: { text: "hi" } })).body.at(-1).event;
+        expect(last.reason).toContain(reason);
+      }
+    } finally {
+      delete process.env["TANDEM_BASE_URL"];
+      daemon = previous;
+      await own.stop();
+    }
+  });
+
+  it("looks keys up itself unless told where they come from", async () => {
+    const own = await start({ dataDirectory: path.join(root, "plain"), storageRoot: path.join(root, "Tandem") });
+    const previous = daemon;
+    daemon = own;
+    // An invalid spec fails before any key is looked up, so the real Keychain is never read.
+    process.env["TANDEM_MODEL"] = "nope";
+    try {
+      const id = await newSession();
+      const last = (await call(`/sessions/${id}/messages`, { body: { text: "hi" } })).body.at(-1).event;
+      expect(last.reason).toContain("provider:id");
+    } finally {
+      delete process.env["TANDEM_MODEL"];
+      daemon = previous;
+      await own.stop();
+    }
+  });
+
+  it("hides unexpected errors", async () => {
+    const server = createApiServer({ token: "x".repeat(32), allowedOrigins: [], handle: async () => Promise.reject(new Error("secret detail")) });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as { port: number };
+    const response = await fetch(`http://127.0.0.1:${port}/`, { headers: { authorization: `Bearer ${"x".repeat(32)}` } });
+    expect([response.status, await response.json()]).toEqual([500, { error: "internal error" }]);
+    server.closeAllConnections();
+    server.close();
+  });
+});

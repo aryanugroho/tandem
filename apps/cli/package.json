@@ -1,0 +1,7 @@
+{
+  "name": "@tandem/cli",
+  "private": true,
+  "type": "module",
+  "bin": { "tandem": "src/bin.ts" },
+  "dependencies": { "@tandem/core": "workspace:*", "@tandem/providers": "workspace:*", "@tandem/daemon": "workspace:*" }
+}

@@ -9,7 +9,17 @@ export type Folder = { path: string; access: "rw" | "ro"; trusted: boolean };
 /** A saved "allow this exact command" rule. */
 export type CommandRule = { argv: string[] };
 
-export type Policy = { folders: Folder[]; rules: CommandRule[]; allowedHosts: string[] };
+export type Policy = {
+  folders: Folder[];
+  rules: CommandRule[];
+  allowedHosts: string[];
+  /** Tandem's own data: the launch token there would let an agent approve itself. */
+  denied?: string[];
+};
+
+export function isDenied(policy: Policy, target: string): boolean {
+  return (policy.denied ?? []).some((folder) => isInside(canonicalPath(folder), target));
+}
 
 export type Action =
   | { type: "read"; path: string }
@@ -50,6 +60,7 @@ function decideCommand(argv: string[], cwd: string, policy: Policy): Decision {
   const [program, ...args] = argv;
   if (!program) return { kind: "deny", reason: "empty command" };
   const directory = canonicalPath(cwd);
+  if (isDenied(policy, directory)) return { kind: "deny", reason: "Tandem's own data is off limits" };
   if (!folderFor(policy.folders, directory)) {
     return { kind: "deny", reason: "working directory is outside the project folders" };
   }
@@ -83,6 +94,7 @@ export function decide(role: Role, action: Action, policy: Policy): Decision {
   if (isNeverRead(target) || isNeverRead(action.path)) {
     return { kind: "deny", reason: "this file is never read or changed" };
   }
+  if (isDenied(policy, target)) return { kind: "deny", reason: "Tandem's own data is off limits" };
   const folder = folderFor(policy.folders, target);
   if (action.type === "read") {
     return folder ? { kind: "allow", path: target } : { kind: "deny", reason: "outside the project folders" };

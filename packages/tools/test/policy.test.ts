@@ -60,6 +60,16 @@ describe("files", () => {
   });
 });
 
+describe("Tandem's own data", () => {
+  it("is out of reach even inside a project folder", () => {
+    const guarded = { ...policy, denied: [at("project", "data")] };
+    expect(decide("executor", { type: "read", path: at("project", "data", "daemon.json") }, guarded).kind).toBe("deny");
+    expect(decide("executor", { type: "write", path: at("project", "data", "x") }, guarded).kind).toBe("deny");
+    const action = { type: "command" as const, argv: ["pnpm", "test"], cwd: at("project", "data") };
+    expect(decide("executor", action, guarded).kind).toBe("deny");
+  });
+});
+
 describe("commands", () => {
   it("allows only the exact saved command", () => {
     expect(command(["pnpm", "test"])).toBe("allow");
