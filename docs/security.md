@@ -9,7 +9,7 @@
 - **Files that can run commands later** (`.git/`, hooks, editor, agent and MCP config) instruction files (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`) and saved memory in `~/Tandem` ask before a write.
 - **Every write is checkpointed** first, in Tandem's private data. Undo restores everything one message changed, or nothing if a file was changed again since.
 - **Writes** replace the file by rename, so a link at the target is never followed. Binary files, hard-linked files and files over 1 MB are not changed, and a file holding secrets is never rewritten whole.
-- **Commands run inside the macOS sandbox** (`sandbox-exec`). They can write only in writable project folders and a temporary folder of their own; not to git hooks or config, editor, agent or instruction files, or saved memory. They cannot read credential files, never-read files in the project, Tandem's data (so they cannot approve themselves) or the Keychain, cannot signal other processes or send Apple events, and reach only this machine unless you approve network for that command. Secret-looking environment variables are removed.
+- **Commands run inside the macOS sandbox** (`sandbox-exec`), which is closed by default. They can write only in writable project folders and a temporary folder of their own; not to a `.git` entry, git hooks or config, editor, agent or instruction files, or saved memory. They cannot read credential files, never-read files in the project or Tandem's data (so they cannot approve themselves), and can reach only a few macOS services, so the Keychain, Apple events, opening apps and creating jobs are not available. They reach only this machine unless you approve network for that command. Secret-looking environment variables are removed.
 - **Summaries of older messages** are redacted and given to the model as untrusted data, since they are made partly from files and tool output.
 - **Every command asks first**, showing each argument exactly; a command too long to show is refused.
 - **Tandem's own data directory** (database and launch token) is denied to every agent file tool.
@@ -22,8 +22,10 @@
 ## Known limits
 
 - An allowed command runs the project's own code. The sandbox limits what that code can reach, but it can change any other file in the project, without a checkpoint: undo does not cover commands.
-- The sandbox blocks known ways out; it starts from allow, so it is not a proof that there are none. Unix sockets (Docker, for example) are blocked only together with the network.
+- A sandbox is not a proof that there is no way out. Commands may read any file that is not listed above.
 - Connections to this machine are allowed, so a local HTTP or SOCKS proxy gives a command the network after all.
+- A program a command starts in its own session outlives the command. It stays inside the sandbox, but it can keep changing project files after you have looked at them.
+- An agent can create a bare git repository under another name inside a project. Running git inside that folder yourself would use its config.
 - Escape routes such as scheduling a job or attaching a debugger are not covered by an automated test.
 - ACP agents run as your user, outside this sandbox. Before they ship they need the same confinement.
 - ACP agents bring their own tools. Tandem can only restrict their working directory and answer their permission requests.

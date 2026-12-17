@@ -1,6 +1,7 @@
 import path from "node:path";
 import { isNeverRead } from "./never-read.ts";
 import { canonicalPath, isInside } from "./paths.ts";
+import { executableFiles, executableFolders, instructionFiles } from "./protected.ts";
 
 export type Role = "coordinator" | "executor" | "researcher" | "analyst" | "reviewer";
 
@@ -47,11 +48,8 @@ const alwaysAskPrograms = new Set([
 // git subcommands that neither rewrite history nor push.
 const ruleSafeGit = new Set(["status", "diff", "log", "show", "rev-parse", "ls-files", "blame", "add", "commit"]);
 
-// Writing these can make git, an editor or an agent run a command later, so it is never silent.
-const executableConfig = new Set([".git", ".husky", ".vscode", ".claude", ".cursor", ".codex", ".gemini", ".agents", ".mcp.json"]);
-
-// Every later run reads these as instructions, so planted text would outlive the conversation.
-const instructionFiles = new Set(["agents.md", "claude.md", "gemini.md"]);
+const executableConfig = new Set([".git", ...executableFolders, ...executableFiles]);
+const instructions = new Set(instructionFiles);
 
 function folderFor(folders: Folder[], target: string): Folder | undefined {
   // The deepest folder wins, so a read-only folder nested in a writable one stays read-only.
@@ -114,7 +112,7 @@ export function decide(role: Role, action: Action, policy: Policy): Decision {
   if (inside.some((segment) => executableConfig.has(segment))) {
     return { kind: "ask", reason: "this file can run commands", path: target };
   }
-  if (instructionFiles.has(inside.at(-1)!)) {
+  if (instructions.has(inside.at(-1)!)) {
     return { kind: "ask", reason: "this file tells agents how to behave", path: target };
   }
   if (action.type === "delete" && !action.checkpointed) {

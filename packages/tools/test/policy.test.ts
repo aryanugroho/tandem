@@ -60,7 +60,7 @@ describe("files", () => {
     expect(kind({ type: "delete", path: at("project", "a.ts"), checkpointed: false })).toBe("ask");
   });
   it("asks before writing a file that can run commands", () => {
-    for (const file of [".git/hooks/pre-commit", ".Git/config", ".mcp.json", ".claude/settings.json"]) {
+    for (const file of [".git/hooks/pre-commit", ".Git/config", "sub/.git", ".mcp.json", ".claude/settings.json", ".vscode/tasks.json", ".husky/pre-commit", ".cursor/rules", ".envrc"]) {
       expect(kind({ type: "write", path: at("project", file) })).toBe("ask");
     }
   });

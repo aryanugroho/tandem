@@ -2,6 +2,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { canonicalPath } from "./paths.ts";
 import type { Policy } from "./policy.ts";
+import { executableFiles, executableFolders, instructionFiles } from "./protected.ts";
 
 /** Where credentials live in a home folder. Commands cannot read or change them. */
 const homeSecrets = [
@@ -32,12 +33,45 @@ const secretFiles = [
 ];
 const templates = `/${anyCase("\\.env")}\\.(${anyCase("example")}|${anyCase("sample")}|${anyCase("template")})$`;
 
-/** Never written by a command: they run code later, or steer agents. */
+const names = (list: string[]) => list.map((name) => anyCase(name.replaceAll(".", "\\."))).join("|");
+
+/** Never written by a command. */
 const protectedFiles = [
-  `/\\.(${["husky", "vscode", "claude", "cursor", "codex", "gemini", "agents"].map(anyCase).join("|")})(/|$)`,
+  `/(${names(executableFolders)})(/|$)`,
+  `/(${names([...executableFiles, ...instructionFiles])})$`,
+  // The entry itself: moving it aside, or a "gitdir:" file in its place, would get around the next rule.
+  `/${names([".git"])}$`,
   // At any depth: submodules and worktrees keep hooks and config further down.
-  `/\\.${anyCase("git")}/(.*/)?(${anyCase("hooks")}(/|$)|${anyCase("config")}[^/]*$)`,
-  `/(\\.${anyCase("mcp")}\\.${anyCase("json")}|${anyCase("agents")}\\.${anyCase("md")}|${anyCase("claude")}\\.${anyCase("md")}|${anyCase("gemini")}\\.${anyCase("md")})$`,
+  `/${names([".git"])}/(.*/)?(${anyCase("hooks")}(/|$)|${anyCase("config")}[^/]*$)`,
+];
+
+// Closed by default, after the Codex CLI and Claude Code sandboxes: no job creation, Apple events,
+// app launching or system services beyond these.
+const base = [
+  "(version 1)",
+  "(deny default)",
+  "(allow process-exec)",
+  "(allow process-fork)",
+  "(allow signal (target same-sandbox))",
+  "(allow process-info* (target same-sandbox))",
+  "(allow sysctl-read)",
+  '(allow iokit-open (iokit-registry-entry-class "RootDomainUserClient"))',
+  "(allow ipc-posix-sem)",
+  `(allow mach-lookup ${["system.opendirectoryd.libinfo", "system.opendirectoryd.membership", "bsd.dirhelper", "system.logger", "logd", "system.notification_center", "PowerManagement.control"].map((name) => `(global-name "com.apple.${name}")`).join(" ")})`,
+  "(allow file-read*)",
+];
+
+// Listening and connecting are allowed separately: a local address filter would match outbound too.
+const localNetwork = [
+  '(allow network-bind network-inbound (local ip "localhost:*"))',
+  '(allow network-outbound (remote ip "localhost:*"))',
+];
+// The one Unix socket is name lookup; others, such as Docker's, stay closed.
+const fullNetwork = [
+  '(allow network-bind network-inbound (local ip "*:*"))',
+  '(allow network-outbound (remote ip "*:*") (literal "/private/var/run/mDNSResponder"))',
+  '(allow system-socket (require-all (socket-domain AF_SYSTEM) (socket-protocol 2)))',
+  `(allow mach-lookup ${["trustd.agent", "TrustEvaluationAgent", "networkd", "SystemConfiguration.DNSConfiguration", "SystemConfiguration.configd"].map((name) => `(global-name "com.apple.${name}")`).join(" ")})`,
 ];
 
 /**
@@ -51,11 +85,9 @@ export function sandboxProfile(policy: Policy, temporary: string, network: boole
   const readOnly = policy.folders.filter((folder) => folder.access === "ro").map((folder) => folder.path);
   const secrets = homeSecrets.map((name) => under(path.join(homedir(), name)));
   const rules = [
-    "(version 1)",
-    "(allow default)",
-    "(deny file-write*)",
+    ...base,
     `(allow file-write* ${[...writable, temporary].map(under).join(" ")})`,
-    '(allow file-write* (literal "/dev/null") (literal "/dev/zero") (regex #"^/dev/tty") (literal "/dev/dtracehelper"))',
+    '(allow file-write* (literal "/dev/null") (literal "/dev/zero") (literal "/dev/dtracehelper"))',
     ...[...readOnly, ...(policy.guarded ?? [])].map((folder) => `(deny file-write* ${under(folder)})`),
     ...writable.flatMap((folder) => protectedFiles.map((pattern) => `(deny file-write* ${matching(folder, pattern)})`)),
     ...folders.flatMap((folder) => [
@@ -64,22 +96,7 @@ export function sandboxProfile(policy: Policy, temporary: string, network: boole
     ]),
     // Tandem's own data holds the launch token; with it a command could approve itself.
     `(deny file-read* file-write* ${[...secrets, ...(policy.denied ?? []).map(under)].join(" ")})`,
-    // The Keychain, other apps and other processes are ways out of the sandbox.
-    '(deny mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd"))',
-    // Programs that hand work to something running outside the sandbox.
-    `(deny process-exec ${["/bin/launchctl", "/usr/bin/crontab", "/usr/bin/at", "/usr/bin/batch", "/usr/bin/osascript", "/usr/bin/open"].map((program) => `(literal ${quoted(program)})`).join(" ")})`,
-    "(deny appleevent-send)",
-    "(deny lsopen)",
-    "(deny signal)",
-    "(allow signal (target same-sandbox))",
-    // Listening and connecting are allowed separately: a local address filter would match outbound too.
-    ...(network
-      ? []
-      : [
-          "(deny network*)",
-          '(allow network-bind network-inbound (local ip "localhost:*"))',
-          '(allow network-outbound (remote ip "localhost:*"))',
-        ]),
+    ...(network ? fullNetwork : localNetwork),
   ];
   return rules.join("\n");
 }

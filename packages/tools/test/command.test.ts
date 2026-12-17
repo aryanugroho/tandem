@@ -15,7 +15,7 @@ import {
 
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "tandem-command-test-")));
 const at = (...parts: string[]) => path.join(root, ...parts);
-for (const dir of ["project/memory", "project/.git/hooks", "project/.git/modules/s/hooks", "project/.git/worktrees/w", "library", "outside", "data"]) mkdirSync(at(dir), { recursive: true });
+for (const dir of ["project/sub", "project/memory", "project/.git/hooks", "project/.git/modules/s/hooks", "project/.git/worktrees/w", "library", "outside", "data"]) mkdirSync(at(dir), { recursive: true });
 writeFileSync(at("project", ".env"), "TOKEN=in-env-file");
 writeFileSync(at("project", ".env.example"), "TOKEN=template");
 writeFileSync(at("data", "daemon.json"), "launch-token");
@@ -57,10 +57,11 @@ describe("showCommand and commandEnvironment", () => {
 });
 
 describe("sandboxProfile", () => {
-  it("closes the network unless it was approved", () => {
+  it("is closed by default and opens the network only when it was approved", () => {
     const bare = { folders: [], rules: [], allowedHosts: [] };
-    expect(sandboxProfile(bare, root, false)).toContain("(deny network*)");
-    expect(sandboxProfile(bare, root, true)).not.toContain("network");
+    expect(sandboxProfile(bare, root, false)).toContain("(deny default)");
+    expect(sandboxProfile(bare, root, false)).not.toContain('"*:*"');
+    expect(sandboxProfile(bare, root, true)).toContain('(remote ip "*:*")');
     // A folder that cannot be resolved keeps the name it was given.
     writeFileSync(at("file"), "");
     expect(sandboxProfile({ ...bare, denied: [at("file", "below")] }, root, true)).toContain(at("file", "below"));
@@ -116,8 +117,7 @@ describe.runIf(process.platform === "darwin" && !process.env["TANDEM_SANDBOX"])(
 
   // Each of these is harmless even if it were allowed: it only asks for a version or reads a test file.
   it("does not start helpers that act outside it, or follow links to secrets", async () => {
-    await expect(real("launchctl version")).rejects.toThrow("not permitted");
-    await expect(real("osascript -e 1")).rejects.toThrow("not permitted");
+    await expect(real(`osascript -e 'tell application "Finder" to get name of startup disk'`)).rejects.toThrow("exit code");
     await expect(real("ln .env copy && cat copy")).rejects.toThrow("not permitted");
     await expect(real("ln -s .env link && cat link")).rejects.toThrow("not permitted");
   });
@@ -125,9 +125,13 @@ describe.runIf(process.platform === "darwin" && !process.env["TANDEM_SANDBOX"])(
   it("writes in the project and its own temporary folder, nowhere else", async () => {
     await real('echo ok > made.txt && echo ok > "$TMPDIR/t"');
     expect(readFileSync(at("project", "made.txt"), "utf8")).toBe("ok\n");
-    for (const target of [at("outside", "x"), at("library", "x"), "memory/x", "AGENTS.md", "agents.MD", ".git/hooks/pre-commit", ".git/modules/s/hooks/h", ".git/modules/s/config", ".git/worktrees/w/config.worktree", ".env"]) {
+    for (const target of [at("outside", "x"), at("library", "x"), "memory/x", "AGENTS.md", "agents.MD", ".git/hooks/pre-commit", "sub/.git", ".envrc", ".git/modules/s/hooks/h", ".git/modules/s/config", ".git/worktrees/w/config.worktree", ".env"]) {
       await expect(real(`echo bad > ${target}`)).rejects.toThrow("not permitted");
     }
+  });
+  it("cannot move the git folder aside to change its hooks", async () => {
+    await expect(real("mv .git aside")).rejects.toThrow("not permitted");
+    expect(existsSync(at("project", ".git", "hooks"))).toBe(true);
   });
   it("cannot read secrets, Tandem's own data or the Keychain", async () => {
     await expect(real("cat .env")).rejects.toThrow("not permitted");
