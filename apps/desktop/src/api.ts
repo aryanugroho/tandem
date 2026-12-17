@@ -1,4 +1,4 @@
-import type { Answer, CheckpointFile, ProjectSettings, UndoMode, AgentSettings, ProviderCheck, ProviderInfo, PermissionSettings, Spend, Quota, SearchResults, Home, Message, ImportFound, ImportMode, ImportResult } from "@tandem/core";
+import type { Answer, CheckpointFile, ProjectSettings, UndoMode, AgentSettings, ProviderCheck, ProviderInfo, PermissionSettings, Spend, Quota, SearchResults, Home, Message, ImportFound, ImportMode, ImportResult, StorageUse, Artifact } from "@tandem/core";
 import type { Memory, Project, Rule, Session, SessionSummary, StoredEvent } from "@tandem/store";
 
 export type ProjectDetails = Project & { settings: ProjectSettings; instructions: string[]; memories: number; git: boolean };
@@ -68,8 +68,13 @@ export function createClient({ port, token }: Connection, fetcher: typeof fetch 
   return {
     model: () => json<{ model: string }>("/model"),
     home: () => json<Home>("/home"),
+    storage: () => json<StorageUse>("/storage"),
+    revealStorage: () => json("/reveal-storage", {}),
     imports: () => json<ImportFound[]>("/import"),
-    runImport: (choices: Record<string, ImportMode>) => json<ImportResult>("/import", { choices }),
+    runImport: (choices: Record<string, ImportMode>, projectId?: string) => json<ImportResult>("/import", { choices, projectId }),
+    artifacts: () => json<Artifact[]>("/artifacts"),
+    discovered: (projectId: string) => json<{ count: number }>(`/discovered/${projectId}`),
+    revealArtifact: (path: string) => json("/reveal-artifact", { path }),
     search: (query: string, projectId: string | null, signal?: AbortSignal) => json<SearchResults>("/search", { query, projectId }, signal),
     revealFile: (projectId: string, path: string) => json(`/projects/${projectId}/reveal`, { path }),
     projects: () => json<Project[]>("/projects"),

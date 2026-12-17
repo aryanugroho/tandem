@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Check, ChevronLeft, CircleAlert, GitBranch, MessageCircle, X } from "@wonderblok/icons/react";
 import { useState } from "react";
 import { BrandMark, modelName, StateIcon, StepRow, stateLabel } from "./parts.tsx";
@@ -14,6 +15,8 @@ type Props = {
   onClose(): void;
   onOpen(threadId: string, app: string): void;
   onRemove(threadId: string): void;
+  /** The right panel's tabs, shown where its title goes. */
+  tabs: ReactNode;
 };
 
 const activity = (thread: ThreadView, now: number) => {
@@ -167,7 +170,7 @@ function Detail({ thread, model, onSelect, onOpen, onRemove }: { thread: ThreadV
   );
 }
 
-export function ThreadsPanel({ threads, selected, model, now, full, onSelect, onClose, onOpen, onRemove }: Props) {
+export function ThreadsPanel({ threads, selected, model, now, full, tabs, onSelect, onClose, onOpen, onRemove }: Props) {
   const thread = threads.find((candidate) => candidate.id === selected);
   // Grouped by the message that started them, newest group first.
   const groups = [...Map.groupBy(threads, (entry) => entry.originAt)].reverse();
@@ -179,9 +182,7 @@ export function ThreadsPanel({ threads, selected, model, now, full, onSelect, on
         <>
           {/* In a small window the tab above already names the list. */}
           <header className={`flex h-[48px] shrink-0 items-center justify-between px-space-3 ${full ? "sr-only" : ""}`}>
-            <h2 className="flex h-[26px] items-center gap-space-1 rounded-radius-md bg-bg px-space-2 text-ui-strong">
-              Threads <span className="text-ui-meta font-normal text-ink-2">{threads.length}</span>
-            </h2>
+            {tabs}
             {!full && (
               <button type="button" aria-label="Close threads" onClick={onClose} className="flex size-[26px] items-center justify-center">
                 <X size={16} />

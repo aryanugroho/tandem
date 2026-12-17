@@ -226,6 +226,8 @@ const slugOf = (title: string, id: string) =>
   `${title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40).replace(/^-|-$/g, "") || "thread"}-${id.slice(0, 6)}`;
 
 /** A writing thread's own checkout of the project's repository, and what it may reach from there. */
+const broughtInto = (store: Store, projectId: string) => store.imports().filter((entry) => entry.projectId === projectId);
+
 async function isolate(policy: Policy, project: Project, storageRoot: string, title: string, threadId: string, from?: string) {
   const [main, ...others] = project.folders;
   if (main?.access !== "rw") return { reason: "the project folder is read-only" };
@@ -256,7 +258,7 @@ function threadTool(
   project: Project | undefined,
 ) {
   // Read when each thread starts, so it includes what was saved earlier in this turn.
-  const known = () => (project ? { memory: listMemory(options.storageRoot, project.name), settings: store.projectSettings(project.id) } : {});
+  const known = () => (project ? { memory: listMemory(options.storageRoot, project.name), settings: store.projectSettings(project.id), brought: broughtInto(store, project.id) } : {});
   const { store, provider, sessionId, runtime, mcp } = options;
   const servers = mcp?.session.servers ?? [];
 
@@ -626,7 +628,7 @@ export async function runTurn(options: TurnOptions): Promise<void> {
   };
 
   const memory = project ? listMemory(options.storageRoot, project.name) : [];
-  const { system, files } = buildContext(policy, { memory, ...(project ? { settings: store.projectSettings(project.id) } : {}) });
+  const { system, files } = buildContext(policy, { memory, ...(project ? { settings: store.projectSettings(project.id), brought: broughtInto(store, project.id) } : {}) });
   if (project && memory.length) files.push(memoryFolder(options.storageRoot, project.name));
   emit(null, { type: "context", files });
   const { mcp } = options;

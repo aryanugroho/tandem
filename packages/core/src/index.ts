@@ -215,3 +215,22 @@ export type ImportResult = {
   secrets: { path: string; lines: number[] }[];
   problems: string[];
 };
+
+/** What the storage folder holds. */
+export type StorageUse = { root: string; used: number; free: number; folders: { name: string; bytes: number }[] };
+
+/** Something worth coming back to: made in Tandem, or by another tool and listed here. */
+export type Artifact = {
+  /** The file that can be shown: Tandem's copy, or the tool's own when only linked. */
+  path: string;
+  /** "tandem" or the tool that made it. */
+  tool: string;
+  kind: string;
+  title: string;
+  at: number;
+  messages: number;
+  /** Where the original is. */
+  source: string;
+  projectId: string | null;
+  copied: boolean;
+};

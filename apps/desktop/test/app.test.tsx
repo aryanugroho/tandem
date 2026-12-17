@@ -1,5 +1,5 @@
 import { type AgentSettings, defaultGuard, defaultPermissions, heldBack, type PermissionSettings, type Quota, type QuotaReading, type ProviderCheck, type ProviderInfo, type Spend } from "@tandem/core";
-import type { AgentEvent, CheckpointFile, Home, ImportFound, ImportResult, Message, SearchResults } from "@tandem/core";
+import type { AgentEvent, Artifact, CheckpointFile, Home, ImportFound, ImportResult, Message, StorageUse, SearchResults } from "@tandem/core";
 import type { Memory, Rule, StoredEvent } from "@tandem/store";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -82,6 +82,11 @@ function fakeClient(overrides: Partial<Client> = {}) {
     changeMcp: vi.fn(async (): Promise<McpList> => ({ servers: [], errors: [], coordinator: true, askAll: false, askReads: false })),
     search: vi.fn(async (_query: string, _projectId: string | null, _signal?: AbortSignal): Promise<SearchResults> => ({ chats: [], threads: [], files: [], memory: [] })),
     revealFile: vi.fn(async (_projectId: string, _path: string) => ({})),
+    storage: vi.fn(async (): Promise<StorageUse> => ({ root: "/Users/me/Tandem", used: 3 * 1024 ** 3, free: 142 * 1024 ** 3, folders: [{ name: "projects", bytes: 2048 }] })),
+    revealStorage: vi.fn(async () => ({})),
+    artifacts: vi.fn(async (): Promise<Artifact[]> => []),
+    discovered: vi.fn(async () => ({ count: 0 })),
+    revealArtifact: vi.fn(async () => ({})),
     imports: vi.fn(async (): Promise<ImportFound[]> => []),
     runImport: vi.fn(async (): Promise<ImportResult> => ({ imported: 0, unchanged: 0, secrets: [], problems: [] })),
     home: vi.fn(async (): Promise<Home> => ({ name: "", needs: [], running: [], chats: [], threads: [] })),
@@ -2290,6 +2295,7 @@ describe("import from other tools", () => {
     render(<App client={fake.client} pickFolder={noFolder} />);
     await me.click(await screen.findByRole("button", { name: "Settings" }));
     await me.click(screen.getByRole("button", { name: "Storage" }));
+    await me.click(await screen.findByRole("button", { name: "Import…" }));
     return me;
   };
 
@@ -2347,5 +2353,163 @@ describe("import from other tools", () => {
     cleanup();
     await open(fakeClient());
     await screen.findByText("Nothing from Claude Code, Antigravity or Codex is on this Mac.");
+  });
+});
+
+describe("storage", () => {
+  it("shows the folder, what is in it and how it is shared", async () => {
+    const fake = fakeClient();
+    fake.client.revealStorage.mockRejectedValueOnce(new Error("no Finder"));
+    const me = userEvent.setup();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.click(await screen.findByRole("button", { name: "Settings" }));
+    await me.click(screen.getByRole("button", { name: "Storage" }));
+    await screen.findByText("3.0 GB used · 142.0 GB free on this disk");
+    screen.getByRole("heading", { name: "~/Tandem" });
+    screen.getByText("projects/");
+    screen.getByText("2 KB");
+    for (const each of screen.getAllByRole("switch")) {
+      expect((each as HTMLButtonElement).disabled).toBe(true);
+      expect(each.getAttribute("aria-checked")).toBe("true");
+    }
+    expect(screen.getByRole("list", { name: "Never read" }).textContent).toBe(".env*.pemkeys/id_*");
+    await me.click(screen.getByRole("button", { name: "Reveal in Finder" }));
+    await screen.findByText("no Finder");
+    await me.click(screen.getByRole("button", { name: "Reveal in Finder" }));
+    expect(fake.client.revealStorage).toHaveBeenCalledTimes(2);
+  });
+
+  it("says so when it cannot measure", async () => {
+    const fake = fakeClient();
+    fake.client.storage.mockRejectedValueOnce(new Error("cannot measure"));
+    const me = userEvent.setup();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.click(await screen.findByRole("button", { name: "Settings" }));
+    await me.click(screen.getByRole("button", { name: "Storage" }));
+    await screen.findByText("cannot measure");
+  });
+});
+
+describe("artifacts", () => {
+  const made = (over: Partial<Artifact>): Artifact => ({
+    path: "/store/a.md",
+    tool: "claude-code",
+    kind: "session",
+    title: "Session: fix restore",
+    at: Date.UTC(2026, 11, 14, 12),
+    messages: 142,
+    source: "/Users/me/.claude/projects/x/a.jsonl",
+    projectId: "p1",
+    copied: false,
+    ...over,
+  });
+  const items = [
+    made({}),
+    made({ path: "/store/plan.md", source: "/Users/me/.gemini/brain/plan.md", tool: "antigravity", kind: "artifact", title: "implementation_plan.md", messages: 0, copied: true }),
+    made({ path: "/store/one.md", source: "/store/one.md", title: "one line", messages: 1 }),
+    made({ path: "/store/notes.md", source: "/store/notes.md", tool: "tandem", kind: "artifact", title: "notes.md", messages: 0, copied: true, projectId: null }),
+  ];
+  const inProject = async (fake: ReturnType<typeof fakeClient>) => {
+    const me = userEvent.setup();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await screen.findByRole("option", { name: "tandem" });
+    await me.selectOptions(screen.getByRole("combobox"), "p1");
+    return me;
+  };
+  const say = async (me: ReturnType<typeof userEvent.setup>) => me.type(message(), "did I plan it?{Enter}");
+
+  it("lists them by the tool that made them, for this project or all of them", async () => {
+    const fake = fakeClient();
+    fake.client.artifacts.mockImplementation(async () => items);
+    fake.client.revealArtifact.mockRejectedValueOnce(new Error("gone"));
+    const me = await inProject(fake);
+    await say(me);
+    const tab = (name: RegExp) => screen.getByRole("button", { name });
+    await waitFor(() => expect(tab(/^Artifacts/).textContent).toBe("Artifacts 3"));
+    await me.click(tab(/^Artifacts/));
+    const panel = () => within(screen.getByRole("complementary", { name: "Artifacts" }));
+    expect(panel().getByRole("button", { name: /Session: fix restore/ }).textContent).toContain("session · 142 messages · linked · ~/.claude/projects/x/a.jsonl");
+    expect(panel().queryByText("notes.md")).toBeNull();
+    await me.click(panel().getByRole("button", { name: "All projects" }));
+    panel().getByRole("button", { name: /notes\.md/ });
+    panel().getByText("From Tandem · 1");
+    await me.click(panel().getByRole("button", { name: "Antigravity" }));
+    expect(panel().queryByText("Session: fix restore")).toBeNull();
+    await me.click(panel().getByRole("button", { name: /implementation_plan/ }));
+    await screen.findByText("gone");
+    expect(fake.client.revealArtifact).toHaveBeenCalledWith("/store/plan.md");
+    await me.click(panel().getByRole("button", { name: "All" }));
+    panel().getByText("Session: fix restore");
+    await me.click(panel().getByRole("button", { name: "This project" }));
+    expect(panel().queryByText("notes.md")).toBeNull();
+    await me.click(panel().getByRole("button", { name: /^Threads/ }));
+    screen.getByRole("complementary", { name: "Threads" });
+    await me.click(tab(/^Artifacts/));
+    await me.click(panel().getByRole("button", { name: "Close artifacts" }));
+    expect(screen.queryByRole("complementary", { name: "Artifacts" })).toBeNull();
+  });
+
+  it("shows everything in a chat without a project, and says when there is nothing", async () => {
+    const fake = fakeClient();
+    const me = userEvent.setup();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await screen.findByRole("option", { name: "tandem" });
+    await me.type(message(), "hello{Enter}");
+    await me.click(await screen.findByRole("button", { name: /^Artifacts/ }));
+    const panel = within(screen.getByRole("complementary", { name: "Artifacts" }));
+    panel.getByText("Plans, documents and conversations worth keeping show up here.");
+    expect(panel.queryByRole("button", { name: "This project" })).toBeNull();
+  });
+
+  it("offers what other tools did in a project, to copy or to leave where it is", async () => {
+    const fake = fakeClient();
+    let count = 2;
+    fake.client.discovered.mockImplementation(async () => ({ count }));
+    fake.client.runImport.mockRejectedValueOnce(new Error("an import is already running"));
+    fake.client.runImport.mockImplementationOnce(async () => {
+      count = 0;
+      return { imported: 1, unchanged: 0, secrets: [], problems: ["b could not be imported"] };
+    });
+    const me = await inProject(fake);
+    const card = async () => within(await screen.findByRole("region", { name: "Work from other tools" }));
+    (await card()).getByRole("heading", { name: "Found 2 pieces of work from other tools for tandem" });
+    await say(me);
+    await me.click((await card()).getByRole("button", { name: "Import into storage" }));
+    await screen.findByText("an import is already running");
+    expect(fake.client.runImport).toHaveBeenLastCalledWith({ "claude-code": "copy", antigravity: "copy", codex: "copy" }, "p1");
+    await me.click((await card()).getByRole("button", { name: "Use as they are" }));
+    await screen.findByText("b could not be imported");
+    expect(fake.client.runImport).toHaveBeenLastCalledWith({ "claude-code": "link", antigravity: "link", codex: "link" }, "p1");
+    expect(screen.queryByRole("region", { name: "Work from other tools" })).toBeNull();
+    screen.getByRole("complementary", { name: "Artifacts" });
+  });
+
+  it("says one piece as one, and has its own tab in a small window", async () => {
+    const before = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 500 });
+    try {
+      const fake = fakeClient();
+      let count = 1;
+      fake.client.discovered.mockImplementation(async () => ({ count }));
+      fake.client.runImport.mockImplementationOnce(async () => {
+        count = 0;
+        return { imported: 1, unchanged: 0, secrets: [], problems: [] };
+      });
+      fake.client.artifacts.mockImplementation(async () => items);
+      const me = await inProject(fake);
+      await screen.findByRole("heading", { name: "Found 1 piece of work from other tools for tandem" });
+      await say(me);
+      const views = within(screen.getByRole("navigation", { name: "Views" }));
+      await me.click(views.getByRole("button", { name: "Artifacts" }));
+      const panel = within(screen.getByRole("complementary", { name: "Artifacts" }));
+      expect(views.getByRole("button", { name: "Artifacts" }).getAttribute("aria-current")).toBe("page");
+      expect(panel.queryByRole("button", { name: "Close artifacts" })).toBeNull();
+      await me.click(panel.getByRole("button", { name: "Back to the chat" }));
+      expect(screen.queryByRole("complementary", { name: "Artifacts" })).toBeNull();
+      await me.click(screen.getByRole("button", { name: "Use as they are" }));
+      await waitFor(() => expect(screen.queryByRole("region", { name: "Work from other tools" })).toBeNull());
+    } finally {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: before });
+    }
   });
 });

@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { defaultRoots } from "@tandem/importers";
@@ -79,6 +79,72 @@ describe("imports", () => {
     // Linking later keeps the copy it already made known.
     expect(await imports.run({ antigravity: "link" })).toMatchObject({ imported: 1 });
     expect(store.imports()[0]).toMatchObject({ mode: "link", copy: entry!.copy });
+  });
+
+  it("counts what a project has that is not listed, brings in only that, and lists it with Tandem's own files", async () => {
+    const { code, storage, project, session, imports } = setup();
+    session("mine", code, "Plan the restore fix");
+    session("other", "/elsewhere", "Somewhere else");
+    expect(await imports.artifacts()).toEqual([]);
+    expect(await imports.discovered(project.id)).toBe(1);
+    expect(await imports.run({ "claude-code": "copy" }, project.id)).toMatchObject({ imported: 1 });
+    expect(await imports.discovered(project.id)).toBe(0);
+
+    const own = path.join(storage, "artifacts");
+    mkdirSync(path.join(own, "app", "deep", "deeper"), { recursive: true });
+    writeFileSync(path.join(own, "loose.md"), "x");
+    writeFileSync(path.join(own, "app", "report.md"), "x");
+    writeFileSync(path.join(own, "app", "deep", "deeper", "too-far.md"), "x");
+    writeFileSync(path.join(own, ".hidden"), "x");
+    mkdirSync(path.join(own, "imports"), { recursive: true });
+    writeFileSync(path.join(own, "imports", "copy.md"), "x");
+    symlinkSync("/etc/hosts", path.join(own, "link.md"));
+    const listed = await imports.artifacts();
+    expect(listed.map((each) => [each.tool, each.title, each.projectId, each.copied]).sort()).toEqual([
+      ["claude-code", "Plan the restore fix", project.id, true],
+      ["tandem", "loose.md", null, true],
+      ["tandem", "report.md", project.id, true],
+    ]);
+    expect(listed.find((each) => each.tool === "claude-code")!.path).toContain(path.join("projects", "app", "imports"));
+    await imports.run({ "claude-code": "link" });
+    expect((await imports.artifacts()).filter((each) => !each.copied).map((each) => each.path)).toEqual([expect.stringContaining("other.jsonl")]);
+  });
+
+  it("stops offering what failed, and does not undo a copy when linking the rest", async () => {
+    const { code, storage, store, project, session, imports } = setup();
+    session("one", code, "First");
+    expect(await imports.run({ "claude-code": "copy" }, project.id)).toMatchObject({ imported: 1 });
+    session("two", code, "Second");
+    // Cached for a while, and looked at again after a run.
+    expect(await imports.discovered(project.id)).toBe(1);
+    session("three", code, "Third");
+    expect(await imports.discovered(project.id)).toBe(1);
+    expect(await imports.run({ "claude-code": "link" }, project.id)).toMatchObject({ imported: 2 });
+    expect(store.imports().map((entry) => entry.mode).sort()).toEqual(["copy", "link", "link"]);
+
+    session("four", code, "Fourth");
+    rmSync(path.join(storage, "projects"), { recursive: true });
+    writeFileSync(path.join(storage, "projects"), "a file where a folder goes");
+    expect((await imports.run({ "claude-code": "copy" }, project.id)).problems).toHaveLength(1);
+    expect(await imports.discovered(project.id)).toBe(0);
+  });
+
+  it("does not list a linked-away artifacts folder", async () => {
+    const { storage, imports } = setup();
+    mkdirSync(storage, { recursive: true });
+    symlinkSync(path.dirname(storage), path.join(storage, "artifacts"));
+    expect(await imports.artifacts()).toEqual([]);
+  });
+
+  it("leaves out a file it cannot look at any more", async () => {
+    const { storage, imports } = setup();
+    const folder = path.join(storage, "artifacts", "app");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(path.join(folder, "a.md"), "x");
+    // Listable but not enterable, as when the file goes between the two calls.
+    chmodSync(folder, 0o600);
+    expect(await imports.artifacts()).toEqual([]);
+    chmodSync(folder, 0o700);
   });
 
   it("lists without copying, and leaves out what was not chosen", async () => {

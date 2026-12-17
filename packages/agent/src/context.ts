@@ -1,7 +1,7 @@
 import { readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import type { ProjectSettings } from "@tandem/core";
-import type { Memory } from "@tandem/store";
+import type { Imported, Memory } from "@tandem/store";
 import { canonicalPath, isInside, isNeverRead, type Policy, readAllowed, wrapInstructions, wrapUntrusted } from "@tandem/tools";
 
 const instructionNames = new Set(["AGENTS.md", "CLAUDE.md"]);
@@ -33,6 +33,17 @@ export function rememberedSection(memory: Memory[]): string[] {
     .map((entry) => `- [${entry.kind}] ${entry.text}`)
     .filter((line) => (size += line.length) <= maxMemoryChars);
   return lines.length ? ["What this project remembers:", wrapInstructions("project memory", lines.join("\n"))] : [];
+}
+
+const maxBrought = 20;
+
+/** Work other tools did in this project, newest first, as far as it was copied into storage. */
+function broughtSection(brought: Imported[]): string[] {
+  const lines = brought
+    .filter((entry) => entry.copy)
+    .slice(0, maxBrought)
+    .map((entry) => `- ${new Date(entry.at).toISOString().slice(0, 10)} ${entry.tool}: ${entry.title} (${entry.copy})`);
+  return lines.length ? ["Earlier work from other tools. Read a file when it bears on the task:", wrapUntrusted("imported work", lines.join("\n"))] : [];
 }
 
 const maxPinnedChars = 60_000;
@@ -69,12 +80,14 @@ function pinnedSections(policy: Policy, settings: ProjectSettings | undefined, f
 export type ProjectContext = {
   memory?: Memory[];
   settings?: ProjectSettings | undefined;
+  /** This project's entries among what was imported from other tools. */
+  brought?: Imported[];
   /** A folder whose instruction files another checkout already gives. */
   replaced?: string;
 };
 
 /** What every agent of a project is told: its instruction files, pinned files, memory and reply language. */
-export function projectSections(policy: Policy, { memory = [], settings, replaced }: ProjectContext): { sections: string[]; files: string[] } {
+export function projectSections(policy: Policy, { memory = [], settings, brought = [], replaced }: ProjectContext): { sections: string[]; files: string[] } {
   const files: string[] = [];
   const instructions: string[] = [];
   // A closed folder holds other threads' checkouts, whose instruction files are not this project's.
@@ -89,6 +102,7 @@ export function projectSections(policy: Policy, { memory = [], settings, replace
     ...(instructions.length ? ["Project instruction files, to follow as conventions for the work:", ...instructions] : []),
     ...pinnedSections(policy, settings, files),
     ...rememberedSection(memory),
+    ...broughtSection(brought),
     ...(settings?.language ? [`Reply in ${settings.language}.`] : []),
   ];
   return { sections, files };

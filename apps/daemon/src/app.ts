@@ -5,6 +5,7 @@ import path from "node:path";
 import type { ImportMode } from "@tandem/core";
 import type { Roots } from "@tandem/importers";
 import { createImports } from "./imports.ts";
+import { storageUse } from "./storage.ts";
 import { type Contender, findInstructions, findProgram, type PreparedRuntime, type Runtime, runtimes as installable, runAcp, signInCommand, runTurn } from "@tandem/agent";
 import { type AgentEvent, type Answer, type ModelProvider, type ProjectSettings, replyLanguages, type UndoMode } from "@tandem/core";
 import { isModelSpec, type ProviderName, providerNames } from "@tandem/providers";
@@ -441,13 +442,33 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
       }
       case "GET home":
         return sendJson(response, 200, { ...activity.home(store), name: owner });
+      case "GET storage":
+        return sendJson(response, 200, await storageUse(storageRoot));
+      // Always the storage folder, whatever is asked.
+      case "POST reveal-storage":
+        await show(storageRoot);
+        return sendJson(response, 200, {});
+      case "GET artifacts":
+        return sendJson(response, 200, await imports.artifacts());
+      case "GET discovered/:id":
+        return sendJson(response, 200, { count: await imports.discovered(id!) });
+      // Only a file that is listed as an artifact is shown.
+      case "POST reveal-artifact": {
+        const wanted = (await readBody(request))["path"];
+        const artifact = (await imports.artifacts()).find((each) => each.path === wanted);
+        if (!artifact) throw new HttpError(404, "unknown artifact");
+        await show(artifact.path);
+        return sendJson(response, 200, {});
+      }
       case "GET import":
         return sendJson(response, 200, await imports.found());
       // Which tools, and how: what is read comes from the scan, never from the request.
       case "POST import": {
-        const choices = (await readBody(request))["choices"] ?? {};
+        const body = await readBody(request);
+        const choices = (body["choices"] ?? {}) as Record<string, ImportMode>;
+        const only = body["projectId"] === undefined ? undefined : String(body["projectId"]);
         try {
-          return sendJson(response, 200, await imports.run(choices as Record<string, ImportMode>));
+          return sendJson(response, 200, await imports.run(choices, only));
         } catch (error) {
           throw new HttpError(409, (error as Error).message);
         }

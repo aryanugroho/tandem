@@ -42,9 +42,9 @@ Milestones here are a plan, not the PRD's contract.
 | bGpqtB | Small window, Jump to | M6 | partial | The list itself (empty search) with ⌘1 to ⌘9. Missing: ⌃Tab, ⌘[ ⌘] back and forward, agent mark on thread rows |
 | AHbBZU | Small window, Threads | M6 | partial | Threads tab at full width with Back to the chat. Missing: Artifacts and Browser tabs (M7, M10), Other work group, the ⌘1 hint (⌘1 opens the first project) |
 | uc7gAt | Links, sources and artifact in chat | M7 | todo |  |
-| KewX1Q | Artifacts from other tools | M7 | todo |  |
+| KewX1Q | Artifacts from other tools | M7 | partial | Artifacts tab by tool and project, with the found-work card. Opening one shows it in Finder: no preview. No Context or Browser tabs yet, no Cursor, not yet in ⌘K. |
 | Sfbgke | Import into storage | M7 | partial | Claude Code, Antigravity and Codex; copy, link or skip. Projects are matched by folder, not chosen per tool. No Move, no time estimate, no Cursor. Codex format unverified on a real install. |
-| 0RoTag | Settings, Storage | M7 | todo |  |
+| 0RoTag | Settings, Storage | M7 | partial | No Change… (moving the folder), no adding never-read rules, no switching access off (both are always on). Housekeeping comes with media (M11). |
 | svhmuv | Onboarding 0, Welcome | M8 | todo |  |
 | Ns5u3u | Onboarding 1, Companion | M8 | todo |  |
 | mkKbxQ | Onboarding 2, Storage folder | M8 | todo |  |
