@@ -194,7 +194,9 @@ export function resolveServer(item: McpServer, lookup: (name: string) => string 
   const env = map(item.env);
   const headers = map(item.headers);
   // Written-out values are as secret as looked-up ones.
-  for (const value of [...Object.values(env), ...Object.values(headers)]) values.add(value);
+  for (const value of Object.values(env)) values.add(value);
+  // A server may echo a header's token without its scheme.
+  for (const value of Object.values(headers)) values.add(value).add(value.replace(/^(Bearer|Basic|token)\s+/i, ""));
   const secrets = [...values].filter((value) => value.length >= 6);
   return { command, url, env, headers, missing: [...missing], secrets };
 }

@@ -2,7 +2,7 @@
 
 ## What is enforced
 
-- **One decision point.** `decide()` in `@tandem/tools` answers allow, ask or deny for every file, command and network action.
+- **Two decision points.** `decide()` in `@tandem/tools` answers allow, ask or deny for every file, command and network action of Tandem's own tools. MCP tool calls are decided separately, as described below. Neither covers what an outside agent does with its own tools.
 - **Folders.** Paths are resolved through symlinks before the boundary check. Dangling links are refused.
 - **Never read.** `.env*` (not templates), `*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_*`, `keys/`, `.ssh/`, `.aws/`, `.gnupg/`, `.netrc`, `.npmrc`.
 - **Commands** are argument vectors, spawned without a shell. A saved rule matches the exact vector only. Deleting, privilege, network and shell programs, and git commands that push or rewrite history, ask even when a rule exists.
@@ -39,3 +39,4 @@
 - A path can change between the check and the use. A rename replaces a final link, but a parent folder swapped for a link in that instant is not detected.
 - With the default settings, a write inside a trusted folder is not asked about. Undo and your own version control are the safety net.
 - **MCP servers are trusted with more than their label.** Whether a tool only reads is the server's own claim. A local server has the network, and a reading tool can send what it was given. A server's tool names and descriptions reach the model. A value written literally into another tool's config is used as written. Outside agents get no MCP servers yet.
+- **Trusting a repository's MCP server pins its definition, not its code.** `node ./server.js` or `npx -y some-package` can change what runs without changing the definition, including by an agent editing that script, and it then starts at the next turn with the network.

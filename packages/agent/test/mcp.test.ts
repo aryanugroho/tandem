@@ -56,7 +56,7 @@ describe("a local server", () => {
   });
 
   it("runs confined: the project is read, secrets and Tandem's data are not, and only its own folder is written", async () => {
-    const connection = await open(local({ env: { TOKEN: "${TOKEN}", SHELL_VALUE: "${env:FROM_SHELL}", PLAIN: "${MISSING:-fallback}" } }));
+    const connection = await open(local({ env: { TOKEN: "${TOKEN}", SHELL_VALUE: "${env:FROM_SHELL}", PLAIN: "${MISSING:-fallback}", LITERAL: "written-out-value" } }));
     const call = (tool: string, args: Record<string, string>) => connection.call(tool, args, signal());
 
     expect((await call("read", { path: path.join(folder, "notes.md") })).text).toBe("notes");
@@ -72,6 +72,7 @@ describe("a local server", () => {
     // What it was given is never shown back, and it got nothing else.
     expect((await call("env", { name: "TOKEN" })).text).toBe("[redacted]");
     expect((await call("env", { name: "PLAIN" })).text).toBe("[redacted]");
+    expect((await call("env", { name: "LITERAL" })).text).toBe("[redacted]");
     expect((await call("env", { name: "OPENAI_API_KEY" })).text).toBe("");
     expect((await call("echo", { text: "picture" })).text).toBe("[image not shown]");
     expect((await call("echo", { text: "data" })).text).toBe('{"n":1}');

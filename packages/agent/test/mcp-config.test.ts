@@ -161,6 +161,11 @@ describe("variables", () => {
     expect(resolveServer(server, () => undefined).missing).toEqual(["KEY", "OTHER"]);
   });
 
+  it("count a written-out header token with and without its scheme", () => {
+    const item = { ...server, env: {}, command: null, url: "https://a.example", headers: { Authorization: "Bearer written-out-token" } };
+    expect(resolveServer(item, () => undefined).secrets).toEqual(["Bearer written-out-token", "written-out-token"]);
+  });
+
   it("names are safe inside a tool name", () => {
     expect([slug("Acme Docs!"), slug("__"), slug("a".repeat(50)).length]).toEqual(["Acme_Docs", "server", 32]);
   });
