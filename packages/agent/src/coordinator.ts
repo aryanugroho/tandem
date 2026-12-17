@@ -185,7 +185,7 @@ export async function runTurn(options: TurnOptions): Promise<void> {
     signal: options.signal,
     ...(options.compactAfter === undefined ? {} : { limit: options.compactAfter }),
   });
-  if (compacted) emit(null, { type: "compacted" });
+  if (compacted) emit(null, { type: "compacted", ...compacted });
   let saved = messages.length;
   const persist = () => {
     for (; saved < messages.length; saved++) store.addMessage(sessionId, messages[saved]!);

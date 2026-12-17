@@ -66,6 +66,9 @@ Milestones here are a plan, not the PRD's contract.
 | tP2TNy | Image generation | M11 | todo |  |
 | WXCiJO | Voice-over | M11 | todo |  |
 | O3UBLs | Video clip | M11 | todo |  |
+| vWRl7T | Terminal output block | M2 | partial | Panel with Find and Open in Terminal, live output and Stop, Run again, saved rule line, working directory |
+| z2cI0b | Plan marks threads that edit | M2 | partial | Where each step writes, Reading and Will edit files groups in the panel, worktrees |
+| l1ETM0 | Compaction notice | M2 | partial | Time range, share of the model window, originals collapsed with Show originals, token readout in the header |
 
 The notice that older messages were summarized is a plain line until it has a design.
 

@@ -33,7 +33,7 @@ export type AgentEvent =
   | { type: "user"; text: string }
   | { type: "context"; files: string[] }
   /** Older messages were replaced by a summary in what the model sees. */
-  | { type: "compacted" }
+  | { type: "compacted"; count: number; tokensBefore: number; tokensAfter: number; summary: string }
   | { type: "plan"; planId: string; tasks: PlanTask[] }
   | { type: "plan-answer"; planId: string; approved: boolean }
   /** An action the policy will not take on its own; the run waits for the user. */
@@ -47,7 +47,8 @@ export type AgentEvent =
   | { type: "thread-end"; status: "completed" | "failed" | "cancelled" }
   | { type: "text"; text: string }
   | { type: "tool-start"; call: ToolCall }
-  | { type: "tool-end"; callId: string; name: string; isError: boolean; durationMs: number }
+  /** `output` is kept for commands only, whose result the app shows. */
+  | { type: "tool-end"; callId: string; name: string; isError: boolean; durationMs: number; output?: string }
   | ({ type: "usage" } & Usage)
   | { type: "done"; text: string }
   | { type: "cancelled" }

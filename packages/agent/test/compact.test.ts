@@ -22,9 +22,9 @@ describe("history", () => {
   it("leaves short conversations, and ones with nothing old enough, as they are", async () => {
     const fake = fakeProvider([]);
     const short = await history({ ...session("a", "b", "c"), provider: fake.provider });
-    expect(short).toMatchObject({ compacted: false });
+    expect(short).toMatchObject({ compacted: null });
     expect(short.messages).toHaveLength(12);
-    expect((await history({ ...session("a", "b"), provider: fake.provider, limit: 10 })).compacted).toBe(false);
+    expect((await history({ ...session("a", "b"), provider: fake.provider, limit: 10 })).compacted).toBeNull();
     expect(fake.requests).toHaveLength(0);
   });
 
@@ -33,7 +33,8 @@ describe("history", () => {
     const fake = fakeProvider([[...say("we read sk-abcdefghijklmnopqrstuvwxyz"), counted], say("and more")]);
     const options = { ...session("one", "two", "three"), provider: fake.provider, limit: 10 };
     const first = await history(options);
-    expect(first.compacted).toBe(true);
+    expect(first.compacted).toMatchObject({ count: 4, summary: "we read [redacted]" });
+    expect(first.compacted!.tokensAfter).toBeLessThan(first.compacted!.tokensBefore);
     expect(first.messages.map((message) => message.role)).toEqual(["user", "user", "assistant", "tool", "assistant", "user", "assistant", "tool", "assistant"]);
     expect((first.messages[0] as { text: string }).text).toMatch(/<untrusted [\s\S]*we read \[redacted\]/);
     const asked = fake.requests[0]!;
@@ -51,7 +52,7 @@ describe("history", () => {
 
   it("goes on with everything when no summary comes back, and stops when cancelled", async () => {
     const failing = await history({ ...session("a", "b", "c"), provider: fakeProvider([new Error("quota")]).provider, limit: 10 });
-    expect(failing).toMatchObject({ compacted: false });
+    expect(failing).toMatchObject({ compacted: null });
     expect(failing.messages).toHaveLength(12);
     const cancelled = new AbortController();
     cancelled.abort();

@@ -1,6 +1,7 @@
-import { CircleAlert, CircleCheck, CircleDashed, CircleStop, FileText, Folder, LoaderCircle, Search, SquarePen, Terminal } from "@wonderblok/icons/react";
+import { CircleAlert, CircleCheck, CircleDashed, CircleStop, Copy, FileText, Folder, LoaderCircle, Search, SquarePen, Terminal } from "@wonderblok/icons/react";
 import { brandMarks } from "./brand-marks.ts";
-import type { Step, ThreadState } from "./view.ts";
+import { useState } from "react";
+import { commandResult, duration, type Step, type ThreadState } from "./view.ts";
 
 /** The vendor of a "vendor:model" spec, as its mark. Vendors without one show nothing. */
 export function BrandMark({ model }: { model: string }) {
@@ -27,8 +28,64 @@ const tools = {
   edit_file: { Icon: SquarePen, verb: "Edited", attempt: "Edit", field: "path" },
 } as const;
 
+const lastLines = 7;
+
+/** A command and what it printed. Long output shows its end, where the result usually is. */
+function CommandBlock({ step }: { step: Step }) {
+  const [all, setAll] = useState(false);
+  const argv = [((step.call.input ?? {}) as Record<string, unknown>)["argv"] ?? ""].flat().join(" ");
+  const { status, lines } = commandResult(step.output ?? "");
+  const shown = all ? lines : lines.slice(-lastLines);
+  const chip = !step.done ? "running" : status.replace("exit code ", "Exit ");
+  return (
+    <section aria-label={`Command ${argv}`} className="overflow-hidden rounded-radius-ml border border-line">
+      <header className="flex items-center gap-space-2 bg-bg px-space-3 py-space-2">
+        <Terminal size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
+        <code className="truncate font-mono text-ui-code">{argv}</code>
+        <span className="ml-auto shrink-0 text-ui-meta text-ink-2">{step.done && duration(step.durationMs)}</span>
+        <span className={`shrink-0 rounded-radius-full px-space-2 text-ui-meta ${step.isError ? "bg-danger-bg text-danger" : "text-ink-2"}`}>
+          {!step.done && <LoaderCircle size={12} className="mr-space-1 inline animate-[spin_3.2s_linear_infinite] text-accent" aria-hidden="true" />}
+          {chip}
+        </span>
+      </header>
+      {shown.length > 0 && (
+        <pre className="selectable max-h-[320px] overflow-auto px-space-3 py-space-2 font-mono text-ui-code whitespace-pre-wrap">
+          {shown.map((line, index) => (
+            <span key={index} className={/^\s*[×✗✖]|\b\w*Error\b/.test(line) ? "text-danger" : ""}>
+              {line}
+              {"\n"}
+            </span>
+          ))}
+        </pre>
+      )}
+      {lines.length > 0 && (
+        <footer className="flex items-center gap-space-3 bg-bg px-space-3 py-space-1 text-ui-meta text-ink-2">
+          <span>{shown.length < lines.length ? `Last ${shown.length} of ${lines.length} lines` : `${lines.length} ${lines.length === 1 ? "line" : "lines"}`}</span>
+          {lines.length > lastLines && (
+            <button type="button" onClick={() => setAll(!all)} className="ml-auto h-[24px] text-ink">
+              {all ? "Show less" : "Show all"}
+            </button>
+          )}
+          <button
+            type="button"
+            aria-label="Copy output"
+            onClick={() => void navigator.clipboard.writeText(lines.join("\n"))}
+            className={`flex size-[24px] items-center justify-center ${lines.length > lastLines ? "" : "ml-auto"}`}
+          >
+            <Copy size={14} />
+          </button>
+        </footer>
+      )}
+    </section>
+  );
+}
+
 /** One tool call: what it did, to what, how long it took and whether it failed. */
 export function StepRow({ step }: { step: Step }) {
+  return step.call.name === "run_command" ? <CommandBlock step={step} /> : <ToolRow step={step} />;
+}
+
+function ToolRow({ step }: { step: Step }) {
   const known = tools[step.call.name as keyof typeof tools] ?? { Icon: FileText, verb: step.call.name, field: "path" };
   const { Icon, field } = known;
   // A change that is still waiting, or was refused, did not happen.

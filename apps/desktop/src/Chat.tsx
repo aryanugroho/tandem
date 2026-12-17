@@ -1,10 +1,11 @@
 import type { Answer } from "@tandem/core";
-import { FileText, ListTodo } from "@wonderblok/icons/react";
+import { FileText, ListTodo, Lock, ScrollText, SquarePen } from "@wonderblok/icons/react";
+import { useState } from "react";
 import type { Client } from "./api.ts";
 import { Approval } from "./Approval.tsx";
 import { ChangesCard } from "./Changes.tsx";
 import { BrandMark, StateIcon, StepRow, TandemMark } from "./parts.tsx";
-import { clock, type Item, tilde, type ThreadView, type View } from "./view.ts";
+import { clock, compactCount, type Item, tilde, type ThreadView, type View } from "./view.ts";
 
 type Props = {
   view: View;
@@ -26,6 +27,7 @@ function Plan({ item, view, running, onAnswer, onOpenThread }: PlanProps) {
   const threads = item.threads.map((id) => view.threads.get(id)!);
   const done = threads.filter((thread) => thread.status === "completed").length;
   const waiting = item.approved === null && running;
+  const editing = item.tasks.filter((task) => task.edits).length;
   return (
     <section aria-label="Plan" className={`flex flex-col gap-space-2 rounded-radius-ml p-space-3 ${waiting ? "bg-warn-bg" : "bg-bg"}`}>
       <div className="flex items-center gap-space-2">
@@ -33,6 +35,7 @@ function Plan({ item, view, running, onAnswer, onOpenThread }: PlanProps) {
         <h2 className="text-ui-strong">Plan</h2>
         <p className="text-ui-meta text-ink-2">
           {item.approved === false ? "Not started" : `${done} of ${item.tasks.length} done`}
+          {editing > 0 && ` · ${editing} ${editing === 1 ? "step edits" : "steps edit"} files`}
         </p>
       </div>
       <ul>
@@ -42,7 +45,12 @@ function Plan({ item, view, running, onAnswer, onOpenThread }: PlanProps) {
             <li key={index} className="flex min-h-[26px] items-center gap-space-2">
               <StateIcon state={thread?.needsYou ? "needsYou" : (thread?.status ?? "waiting")} />
               <span className={thread?.status === "completed" ? "text-ink-2 line-through" : ""}>{task.title}</span>
-              {task.edits && <span className="text-ui-meta text-warn">edits files</span>}
+              {task.edits && (
+                <span className="flex shrink-0 items-center gap-space-1 rounded-radius-full bg-warn-bg px-space-2 text-ui-meta text-warn">
+                  <SquarePen size={12} aria-hidden="true" />
+                  Edits files
+                </span>
+              )}
               {thread && (
                 <button type="button" onClick={() => onOpenThread(thread.id)} className="ml-auto h-[24px] rounded-radius-full border border-line bg-surface px-space-2 text-ui-small">
                   Open thread
@@ -53,6 +61,12 @@ function Plan({ item, view, running, onAnswer, onOpenThread }: PlanProps) {
           );
         })}
       </ul>
+      {editing > 0 && (
+        <p className="flex items-center gap-space-1 text-ui-meta text-ink-2">
+          <Lock size={12} aria-hidden="true" />
+          Steps that edit files run one at a time. File edits can be undone, commands cannot.
+        </p>
+      )}
       {waiting && (
         <div className="flex items-center gap-space-2">
           <button type="button" onClick={() => onAnswer(item.planId, true)} className="h-[26px] rounded-radius-md bg-accent px-space-3 text-ui-strong text-surface">
@@ -62,6 +76,30 @@ function Plan({ item, view, running, onAnswer, onOpenThread }: PlanProps) {
             Not now
           </button>
           {!item.tasks.some((task) => task.edits) && <p className="ml-auto text-ui-meta text-ink-2">Threads can only read.</p>}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function Compaction({ item }: { item: Extract<Item, { kind: "compaction" }> }) {
+  const [open, setOpen] = useState(true);
+  return (
+    <section aria-label="Compacted" className="flex flex-col gap-space-2">
+      <p className="flex items-center gap-space-2 text-ui-meta text-ink-2 before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">
+        {item.count} earlier messages compacted · about {compactCount(item.tokensBefore)} → {compactCount(item.tokensAfter)} tokens
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="h-[24px] text-ink">
+          {open ? "Hide" : "Show summary"}
+        </button>
+      </p>
+      {open && (
+        <div className="flex flex-col gap-space-2 rounded-radius-ml border border-line p-space-3">
+          <h2 className="flex items-center gap-space-2 text-ui-strong">
+            <ScrollText size={14} className="text-ink-2" aria-hidden="true" />
+            What I keep from those messages
+          </h2>
+          <p className="whitespace-pre-wrap">{item.summary}</p>
+          <p className="text-ui-meta text-ink-2">The messages are still saved and stay above.</p>
         </div>
       )}
     </section>
@@ -100,6 +138,7 @@ export function Transcript(props: Props) {
           const who = item.threadId ? view.threads.get(item.threadId)!.title : "Coordinator";
           return <Approval key={item.seq} item={item} who={who} running={running} onAnswer={props.onDecide} />;
         }
+        if (item.kind === "compaction") return <Compaction key={item.seq} item={item} />;
         if (item.kind === "changes") {
           const { seq, checkpoint, version, at } = item;
           const card = { checkpoint, version, at, client: props.client, root: props.root, onDone: props.onDone, onError: props.onError };
@@ -117,7 +156,7 @@ export function Transcript(props: Props) {
         }
         if (item.kind === "notice") {
           return (
-            <p key={item.seq} role="status" className={`text-ui-meta ${item.tone === "danger" ? "text-danger" : "text-ink-2"}`}>
+            <p key={item.seq} role="status" className="text-ui-meta text-danger">
               {item.text}
             </p>
           );
