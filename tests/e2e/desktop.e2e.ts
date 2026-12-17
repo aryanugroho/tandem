@@ -1,0 +1,106 @@
+import { type ChildProcess, spawn } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { chromium, type Browser, type Page } from "playwright-core";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { start } from "../../apps/daemon/src/start.ts";
+import type { ModelEvent, ModelRequest } from "../../packages/core/src/index.ts";
+
+// The real UI in a real browser against a real daemon; only the model is a stand-in.
+const root = realpathSync(mkdtempSync(path.join(tmpdir(), "tandem-desktop-")));
+const project = path.join(root, "restore-app");
+mkdirSync(project);
+writeFileSync(path.join(project, "restore.ts"), "export const restore = () => checkout();");
+const address = "http://localhost:1420";
+const shots = process.env["TANDEM_SHOTS"];
+
+const call = (id: string, name: string, input: unknown): ModelEvent => ({ type: "tool-call", call: { id, name, input } });
+function reply(request: ModelRequest): ModelEvent[] {
+  const results = request.messages.filter((message) => message.role === "tool").length;
+  const usage: ModelEvent = { type: "usage", inputTokens: 900, outputTokens: 100 };
+  if (request.system.startsWith("You are the coordinator")) {
+    if (results > 0) return [{ type: "text", text: "Both threads are back: restore() overwrites without asking." }, usage];
+    const tasks = [
+      { title: "Trace the restore path", brief: "Follow restore() to git checkout and list every place that writes a file." },
+      { title: "Find dirty-tree tests", brief: "Look for tests that restore with uncommitted changes." },
+    ];
+    return [{ type: "text", text: "I'll start two read-only threads and compare what they find." }, call("plan", "start_threads", { tasks }), usage];
+  }
+  if (results === 0) return [call("read", "read_file", { path: "restore.ts" }), usage];
+  return [{ type: "text", text: "restore() calls checkout without reading status first (restore.ts:1)." }, usage];
+}
+
+let daemon: Awaited<ReturnType<typeof start>>;
+let vite: ChildProcess;
+let browser: Browser;
+let page: Page;
+const problems: string[] = [];
+
+beforeAll(async () => {
+  daemon = await start({
+    dataDirectory: path.join(root, "data"),
+    storageRoot: path.join(root, "Tandem"),
+    origins: [address],
+    provider: () => ({
+      async *stream(request) {
+        yield* reply(request);
+      },
+    }),
+  });
+  const created = await fetch(`http://127.0.0.1:${daemon.port}/projects`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${daemon.token}` },
+    body: JSON.stringify({ name: "restore-app", folders: [{ path: project, access: "rw", trusted: true }] }),
+  });
+  expect(created.status).toBe(201);
+  vite = spawn("node_modules/.bin/vite", [], { cwd: "apps/desktop", stdio: "ignore" });
+  while ((await fetch(address).then((response) => response.status, () => 0)) !== 200) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  browser = await chromium.launch({ channel: "chrome" });
+  page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+  page.on("console", (message) => message.type() === "error" && problems.push(message.text()));
+  page.on("pageerror", (error) => problems.push(error.message));
+  await page.addInitScript((connection) => Object.assign(globalThis, { __TANDEM__: connection }), {
+    port: daemon.port,
+    token: daemon.token,
+  });
+}, 60_000);
+
+afterAll(async () => {
+  await browser?.close();
+  vite?.kill("SIGTERM");
+  await daemon?.stop();
+  rmSync(root, { recursive: true, force: true });
+});
+
+const shot = async (name: string) => {
+  if (shots) await page.screenshot({ path: path.join(shots, `${name}.png`) });
+};
+
+describe("the desktop UI, end to end", () => {
+  it("runs a conversation with approved threads and keeps it after a reload", async () => {
+    await page.goto(address);
+    await page.getByRole("combobox").selectOption({ label: "restore-app" });
+    await shot("new-chat");
+    await page.getByRole("textbox", { name: "Message" }).fill("Is restore safe with uncommitted changes?");
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "Start 2 threads" }).waitFor();
+    await shot("plan");
+    await page.getByRole("button", { name: "Start 2 threads" }).click();
+    await page.getByText("Both threads are back").waitFor();
+    await page.getByText("2 of 2 done").waitFor();
+    await shot("threads");
+    await page.getByRole("button", { name: "Open thread" }).first().click();
+    const panel = page.getByRole("complementary", { name: "Threads" });
+    await panel.getByText("restore.ts", { exact: true }).waitFor();
+    await shot("thread-detail");
+
+    await page.reload();
+    await page.getByRole("navigation").getByRole("button", { name: /Is restore safe/ }).click();
+    await page.getByText("Both threads are back").waitFor();
+    await page.getByText("2 of 2 done").waitFor();
+    expect(problems).toEqual([]);
+  });
+});

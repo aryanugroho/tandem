@@ -7,7 +7,14 @@ import type { Store } from "@tandem/store";
 import { canonicalPath, type Folder, redact } from "@tandem/tools";
 import { type Handler, HttpError, sendJson } from "./server.ts";
 
-export type AppOptions = { store: Store; storageRoot: string; denied: string[]; provider: () => ModelProvider };
+export type AppOptions = {
+  store: Store;
+  storageRoot: string;
+  denied: string[];
+  provider: () => ModelProvider;
+  /** "vendor:model", shown by clients. */
+  model: () => string;
+};
 
 const maxBodyBytes = 1024 * 1024;
 
@@ -51,7 +58,7 @@ function projectFolder(value: unknown): Folder {
   return { path: real, access: input["access"] === "ro" ? "ro" : "rw", trusted: input["trusted"] === true };
 }
 
-export function createApp({ store, storageRoot, denied, provider }: AppOptions): Handler {
+export function createApp({ store, storageRoot, denied, provider, model }: AppOptions): Handler {
   const running = new Map<string, AbortController>();
   // Keyed by plan id. A client that reconnects finds what is still waiting on its session.
   const approvals = new Map<string, { sessionId: string; answer: (approved: boolean) => void }>();
@@ -104,6 +111,8 @@ export function createApp({ store, storageRoot, denied, provider }: AppOptions):
     switch (route) {
       case "GET health":
         return sendJson(response, 200, { ok: true });
+      case "GET model":
+        return sendJson(response, 200, { model: model() });
       case "GET projects":
         return sendJson(response, 200, store.projects());
       case "POST projects": {

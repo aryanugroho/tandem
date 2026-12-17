@@ -1,0 +1,270 @@
+import type { AgentEvent } from "@tandem/core";
+import type { StoredEvent } from "@tandem/store";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Client } from "../src/api.ts";
+import { App, pollMilliseconds } from "../src/App.tsx";
+import { connection } from "../src/connect.ts";
+import { BrandMark } from "../src/parts.tsx";
+import { compactCount, duration } from "../src/view.ts";
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+let seq = 0;
+const stored = (event: AgentEvent, threadId: string | null = null): StoredEvent => ({
+  seq: ++seq,
+  sessionId: "s1",
+  threadId,
+  at: 1_700_000_000_000 + seq * 1000,
+  event,
+});
+const user = (text: string) => stored({ type: "user", text });
+const say = (text: string, thread: string | null = null) => stored({ type: "text", text }, thread);
+
+const project = { id: "p1", name: "tandem", folders: [{ path: "/code/tandem", access: "rw" as const, trusted: true }] };
+
+/** A daemon the test drives by hand: `emit` feeds the open stream, `finish` ends it. */
+function fakeClient(overrides: Partial<Client> = {}) {
+  let emit: (event: StoredEvent) => void = () => {};
+  let finish: () => void = () => {};
+  const log: StoredEvent[] = [];
+  const sessions: { id: string; projectId: string | null; title: string }[] = [];
+  const state = { running: false };
+  const base = {
+    model: vi.fn(async () => ({ model: "anthropic:claude-test" })),
+    projects: vi.fn(async () => [project]),
+    sessions: vi.fn(async () => [...sessions]),
+    session: vi.fn(async () => ({ running: state.running })),
+    events: vi.fn(async () => [...log]),
+    createSession: vi.fn(async (projectId: string | null) => ({ id: "s1", projectId })),
+    cancel: vi.fn(async () => ({})),
+    approve: vi.fn(async () => ({})),
+    send: vi.fn(
+      (_id: string, _text: string, onEvent: (event: StoredEvent) => void) =>
+        new Promise<void>((resolve) => {
+          state.running = true;
+          emit = onEvent;
+          finish = () => {
+            state.running = false;
+            resolve();
+          };
+        }),
+    ),
+  } satisfies Client;
+  const client = Object.assign(base, overrides);
+  return {
+    client,
+    log,
+    sessions,
+    state,
+    emit: (...events: StoredEvent[]) =>
+      act(() => {
+        for (const event of events) {
+          log.push(event);
+          emit(event);
+        }
+      }),
+    finish: () => act(async () => finish()),
+  };
+}
+
+const message = () => screen.getByRole("textbox", { name: "Message" });
+
+describe("the app", () => {
+  it("starts a conversation in a project, asks before threads run and shows their work", async () => {
+    const fake = fakeClient();
+    const me = userEvent.setup();
+    render(<App client={fake.client} />);
+    await screen.findByRole("option", { name: "tandem" });
+    expect(screen.getByRole("button", { name: "Send" })).toHaveProperty("disabled", true);
+
+    await me.selectOptions(screen.getByRole("combobox"), "p1");
+    expect(screen.getByText(/In tandem I read/)).toBeTruthy();
+    // Shift+Enter is a new line, Enter alone on nothing is ignored.
+    await me.type(message(), "{Enter}check restore{Shift>}{Enter}{/Shift}then report");
+    expect(fake.client.send).not.toHaveBeenCalled();
+    await me.type(message(), "{Enter}");
+    await waitFor(() => expect(fake.client.send).toHaveBeenCalled());
+    expect(fake.client.createSession).toHaveBeenCalledWith("p1");
+    expect(fake.client.send.mock.calls[0]![1]).toBe("check restore\nthen report");
+
+    fake.emit(user("check restore"), stored({ type: "context", files: [] }));
+    expect(screen.getByText("Thinking…")).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("tandem");
+    expect(screen.getByText("/code/tandem")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe("Working");
+
+    fake.emit(
+      say("Two "),
+      say("threads."),
+      stored({ type: "plan", planId: "plan-1", tasks: [{ title: "Trace", brief: "Follow restore" }, { title: "Tests", brief: "Find tests" }] }),
+    );
+    const plan = screen.getByRole("region", { name: "Plan" });
+    expect(within(plan).getByText("0 of 2 done")).toBeTruthy();
+    expect(screen.getByText("Two threads.")).toBeTruthy();
+    await me.click(within(plan).getByRole("button", { name: "Start 2 threads" }));
+    expect(fake.client.approve).toHaveBeenCalledWith("plan-1", true);
+
+    const call = (id: string, name: string, input: unknown) => stored({ type: "tool-start", call: { id, name, input } }, "t1");
+    fake.emit(
+      stored({ type: "plan-answer", planId: "plan-1", approved: true }),
+      stored({ type: "thread-start", title: "Trace", brief: "Follow restore" }, "t1"),
+      stored({ type: "thread-start", title: "Tests", brief: "Find tests" }, "t2"),
+      call("c1", "read_file", { path: "restore.ts" }),
+    );
+    const panel = screen.getByRole("complementary", { name: "Threads" });
+    expect(within(panel).getByText(/read file · /)).toBeTruthy();
+    expect(within(panel).getByText(/working · /)).toBeTruthy();
+
+    await me.click(within(plan).getAllByRole("button", { name: "Open thread" })[0]!);
+    expect(within(panel).getByRole("heading", { name: "Trace" })).toBeTruthy();
+    expect(within(panel).getByText("Running")).toBeTruthy();
+    fake.emit(
+      stored({ type: "tool-end", callId: "c1", name: "read_file", isError: false, durationMs: 1 }, "t1"),
+      call("c2", "search_files", { query: "checkout" }),
+      stored({ type: "tool-end", callId: "c2", name: "search_files", isError: true, durationMs: 1 }, "t1"),
+      call("c3", "mystery", null),
+      call("c4", "list_directory", { path: "src" }),
+      stored({ type: "context", files: [] }, "t1"),
+      say("It overwrites.", "t1"),
+      stored({ type: "thread-end", status: "completed" }, "t1"),
+      stored({ type: "thread-end", status: "failed" }, "t2"),
+      stored({ type: "usage", inputTokens: 1500, outputTokens: 500 }),
+    );
+    for (const text of ["restore.ts", "checkout", "failed", "mystery", "src", "It overwrites.", "Follow restore", "Done"]) {
+      expect(within(panel).getByText(text)).toBeTruthy();
+    }
+    expect(screen.getByText("Trace finished ·", { exact: false })).toBeTruthy();
+    expect(screen.getByText("Tests failed ·", { exact: false })).toBeTruthy();
+    expect(screen.getByText("2k tokens")).toBeTruthy();
+
+    await me.click(within(panel).getByRole("button", { name: "All threads" }));
+    expect(within(panel).getByText(/done in \d+s/)).toBeTruthy();
+    expect(within(panel).getByText("failed")).toBeTruthy();
+    await me.click(within(panel).getByRole("button", { name: /Trace/ }));
+    expect(within(panel).getByText("It overwrites.")).toBeTruthy();
+    await me.click(within(panel).getByRole("button", { name: "All threads" }));
+    await me.click(within(panel).getByRole("button", { name: "Close threads" }));
+    expect(screen.queryByRole("complementary")).toBeNull();
+    await me.click(screen.getByRole("button", { name: "Show threads" }));
+    expect(screen.getByRole("complementary")).toBeTruthy();
+
+    // While it works, Enter does not send a second message and the button stops the turn.
+    await me.type(message(), "more{Enter}");
+    expect(fake.client.send).toHaveBeenCalledTimes(1);
+    await me.click(screen.getByRole("button", { name: "Stop" }));
+    expect(fake.client.cancel).toHaveBeenCalledWith("s1");
+
+    fake.emit(say("All done."), stored({ type: "cancelled" }), stored({ type: "failed", reason: "quota" }));
+    expect(screen.getByText("Stopped.")).toBeTruthy();
+    expect(screen.getByText("quota")).toBeTruthy();
+    fake.sessions.push({ id: "s1", projectId: "p1", title: "check restore" });
+    await fake.finish();
+    const nav = screen.getByRole("navigation", { name: "Conversations" });
+    expect(await within(nav).findByRole("button", { name: "check restore" })).toBeTruthy();
+    expect(within(nav).getByRole("button", { name: "check restore" }).getAttribute("aria-current")).toBe("page");
+    expect(screen.queryByText("Working")).toBeNull();
+
+    // A follow-up stays in the same conversation.
+    await me.type(message(), "again{Enter}");
+    await waitFor(() => expect(fake.client.send).toHaveBeenCalledTimes(2));
+    expect(fake.client.createSession).toHaveBeenCalledTimes(1);
+    await fake.finish();
+
+    // A project's row starts a new chat in it; "No project" is one choice away.
+    await me.click(within(nav).getByRole("button", { name: "tandem" }));
+    expect(screen.getByRole("combobox")).toHaveProperty("value", "p1");
+    await me.selectOptions(screen.getByRole("combobox"), "");
+    expect(screen.getByText("A plain chat, without a project.")).toBeTruthy();
+  });
+
+  it("reopens conversations, follows one that is still working and drops what arrives too late", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const fake = fakeClient({ projects: vi.fn(async () => []) });
+    fake.sessions.push({ id: "s1", projectId: null, title: "old chat" });
+    fake.log.push(user("old chat"), stored({ type: "plan", planId: "p", tasks: [{ title: "One", brief: "b" }] }));
+    fake.state.running = true;
+    const me = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    render(<App client={fake.client} />);
+    expect(screen.getByText("No projects yet")).toBeTruthy();
+    await me.click(await screen.findByRole("button", { name: "old chat" }));
+    expect(await screen.findByRole("button", { name: "Start thread" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Chat");
+    await me.click(screen.getByRole("button", { name: "Not now" }));
+    expect(fake.client.approve).toHaveBeenCalledWith("p", false);
+
+    fake.log.push(stored({ type: "plan-answer", planId: "p", approved: false }), say("ok then"));
+    await act(() => vi.advanceTimersByTimeAsync(pollMilliseconds));
+    expect(screen.getByText("Not started")).toBeTruthy();
+    expect(screen.getByText("ok then")).toBeTruthy();
+    // A second read with nothing new changes nothing.
+    await act(() => vi.advanceTimersByTimeAsync(pollMilliseconds));
+    expect(screen.getAllByText("ok then")).toHaveLength(1);
+    expect(screen.getByText(/Threads the coordinator starts/)).toBeTruthy();
+
+    // A thread cut off with the daemon is not shown as running.
+    fake.log.push(stored({ type: "thread-start", title: "One", brief: "b" }, "t9"));
+    fake.state.running = false;
+    await act(() => vi.advanceTimersByTimeAsync(pollMilliseconds));
+    expect(screen.getByText("interrupted")).toBeTruthy();
+    fake.log.push(stored({ type: "thread-end", status: "cancelled" }, "t9"));
+
+    // Leaving while a read is in flight keeps the old conversation out of the new chat.
+    let release: (events: StoredEvent[]) => void = () => {};
+    fake.client.events.mockImplementationOnce(() => new Promise((resolve) => (release = resolve)));
+    await me.click(screen.getByRole("button", { name: "old chat" }));
+    await me.click(screen.getByRole("button", { name: "New chat" }));
+    await act(async () => release([...fake.log]));
+    expect(screen.queryByRole("log")).toBeNull();
+
+    // The same for a turn that is streaming.
+    await me.type(message(), "hello{Enter}");
+    await vi.waitFor(() => expect(fake.client.send).toHaveBeenCalled());
+    await me.click(screen.getByRole("button", { name: "New chat" }));
+    fake.emit(say("late"));
+    await fake.finish();
+    expect(screen.queryByText("late")).toBeNull();
+  });
+
+  it("shows the daemon's errors", async () => {
+    const down = fakeClient({
+      projects: vi.fn(async () => {
+        throw new Error("daemon is gone");
+      }),
+    });
+    render(<App client={down.client} />);
+    expect((await screen.findByRole("alert")).textContent).toBe("daemon is gone");
+    cleanup();
+
+    const busy = fakeClient({
+      send: vi.fn(async () => {
+        throw new Error("already working");
+      }),
+    });
+    const me = userEvent.setup();
+    render(<App client={busy.client} />);
+    await me.type(message(), "hi{Enter}");
+    expect((await screen.findByRole("alert")).textContent).toBe("already working");
+  });
+});
+
+describe("helpers", () => {
+  it("formats counts and durations and omits marks it does not have", () => {
+    expect([compactCount(999), compactCount(61_400)]).toEqual(["999", "61k"]);
+    expect([duration(52_000), duration(125_000)]).toEqual(["52s", "2m"]);
+    expect(render(<BrandMark model="openai-compatible:qwen" />).container.innerHTML).toBe("");
+  });
+  it("takes the connection from the shell unless a test set one", async () => {
+    const given = { port: 1, token: "t" };
+    const invoke = vi.fn(async () => given);
+    expect(await connection(invoke)).toBe(given);
+    expect(invoke).toHaveBeenCalledWith("daemon_info");
+    window.__TANDEM__ = { port: 2, token: "u" };
+    expect(await connection(invoke)).toBe(window.__TANDEM__);
+    delete window.__TANDEM__;
+  });
+});

@@ -1,0 +1,109 @@
+import { ListTodo } from "@wonderblok/icons/react";
+import { BrandMark, StateIcon, TandemMark } from "./parts.tsx";
+import { clock, type Item, type ThreadView, type View } from "./view.ts";
+
+type Props = {
+  view: View;
+  model: string;
+  running: boolean;
+  onAnswer(planId: string, approved: boolean): void;
+  onOpenThread(id: string): void;
+};
+
+function Plan({ item, view, running, onAnswer, onOpenThread }: Omit<Props, "model"> & { item: Extract<Item, { kind: "plan" }> }) {
+  const threads = item.threads.map((id) => view.threads.get(id)!);
+  const done = threads.filter((thread) => thread.status === "completed").length;
+  const waiting = item.approved === null && running;
+  return (
+    <section aria-label="Plan" className={`flex flex-col gap-space-2 rounded-radius-ml p-space-3 ${waiting ? "bg-warn-bg" : "bg-bg"}`}>
+      <div className="flex items-center gap-space-2">
+        <ListTodo size={14} className="text-ink-2" aria-hidden="true" />
+        <h2 className="text-ui-strong">Plan</h2>
+        <p className="text-ui-meta text-ink-2">
+          {item.approved === false ? "Not started" : `${done} of ${item.tasks.length} done`}
+        </p>
+      </div>
+      <ul>
+        {item.tasks.map((task, index) => {
+          const thread: ThreadView | undefined = threads[index];
+          return (
+            <li key={index} className="flex min-h-[26px] items-center gap-space-2">
+              <StateIcon state={thread?.status ?? "waiting"} />
+              <span className={thread?.status === "completed" ? "text-ink-2 line-through" : ""}>{task.title}</span>
+              {thread && (
+                <button type="button" onClick={() => onOpenThread(thread.id)} className="ml-auto h-[24px] rounded-radius-full border border-line bg-surface px-space-2 text-ui-small">
+                  Open thread
+                </button>
+              )}
+              {waiting && <span className="ml-auto max-w-[60%] truncate text-ui-meta text-ink-2">{task.brief}</span>}
+            </li>
+          );
+        })}
+      </ul>
+      {waiting && (
+        <div className="flex items-center gap-space-2">
+          <button type="button" onClick={() => onAnswer(item.planId, true)} className="h-[26px] rounded-radius-md bg-accent px-space-3 text-ui-strong text-surface">
+            Start {item.tasks.length === 1 ? "thread" : `${item.tasks.length} threads`}
+          </button>
+          <button type="button" onClick={() => onAnswer(item.planId, false)} className="h-[26px] rounded-radius-md px-space-2">
+            Not now
+          </button>
+          <p className="ml-auto text-ui-meta text-ink-2">Threads can only read.</p>
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function Transcript(props: Props) {
+  const { view, model, running } = props;
+  let spoken = false;
+  return (
+    <div role="log" aria-label="Conversation" className="selectable flex flex-col gap-space-5">
+      {view.items.map((item) => {
+        if (item.kind === "user") {
+          spoken = false;
+          return (
+            <div key={item.seq} className="flex justify-end">
+              <p className="max-w-[480px] rounded-radius-ml bg-bg px-space-3 py-space-2 whitespace-pre-wrap">{item.text}</p>
+            </div>
+          );
+        }
+        if (item.kind === "plan") return <Plan key={item.seq} item={item} {...props} />;
+        if (item.kind === "finished") {
+          const thread = view.threads.get(item.threadId)!;
+          return (
+            <p key={item.seq} className="flex items-center gap-space-2 pl-[22px] text-ui-meta text-ink-2">
+              <StateIcon state={thread.status} size={12} />
+              {thread.title} {thread.status === "completed" ? "finished" : thread.status} · {clock(item.at)}
+            </p>
+          );
+        }
+        if (item.kind === "notice") {
+          return (
+            <p key={item.seq} role="status" className="text-ui-meta text-danger">
+              {item.text}
+            </p>
+          );
+        }
+        // One header per answer, even when a plan splits its text.
+        const header = !spoken;
+        spoken = true;
+        return (
+          <div key={item.seq} className="flex flex-col gap-space-2">
+            {header && (
+              <div className="flex items-center gap-space-2">
+                <TandemMark />
+                <p className="text-ui-strong">Coordinator</p>
+                <BrandMark model={model} />
+                <p className="text-ui-meta text-ink-2">· {clock(item.at)}</p>
+              </div>
+            )}
+            <p className="whitespace-pre-wrap">{item.text}</p>
+          </div>
+        );
+      })}
+      {running && view.items.at(-1)?.kind === "user" && <p className="text-ui-meta text-ink-2">Thinking…</p>}
+    </div>
+  );
+}

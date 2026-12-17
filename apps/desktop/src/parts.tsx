@@ -1,0 +1,42 @@
+import { CircleAlert, CircleCheck, CircleDashed, CircleStop, LoaderCircle } from "@wonderblok/icons/react";
+import { brandMarks } from "./brand-marks.ts";
+import type { ThreadState } from "./view.ts";
+
+/** The vendor of a "vendor:model" spec, as its mark. Vendors without one show nothing. */
+export function BrandMark({ model }: { model: string }) {
+  const mark = brandMarks[model.split(":")[0]!];
+  if (!mark) return null;
+  return (
+    <svg viewBox="0 0 24 24" className="size-[12px] shrink-0" aria-hidden="true">
+      <path d={mark.path} fill={mark.color} />
+    </svg>
+  );
+}
+
+export const modelName = (model: string) => model.slice(model.indexOf(":") + 1);
+
+export function TandemMark() {
+  return (
+    <svg viewBox="0 0 16 16" className="size-[16px] shrink-0" aria-hidden="true">
+      <rect width="16" height="16" rx="4" fill="var(--color-accent)" />
+      <circle cx="9.5" cy="6.5" r="3" fill="var(--color-surface)" opacity="0.6" />
+      <circle cx="6.5" cy="9.5" r="3" fill="var(--color-surface)" />
+    </svg>
+  );
+}
+
+const states = {
+  running: { Icon: LoaderCircle, color: "text-accent animate-[spin_3.2s_linear_infinite]", label: "Running" },
+  completed: { Icon: CircleCheck, color: "text-ok", label: "Done" },
+  failed: { Icon: CircleAlert, color: "text-danger", label: "Failed" },
+  cancelled: { Icon: CircleStop, color: "text-ink-2", label: "Stopped" },
+  interrupted: { Icon: CircleStop, color: "text-warn", label: "Interrupted" },
+  waiting: { Icon: CircleDashed, color: "text-ink-2", label: "Not started" },
+};
+
+export const stateLabel = (state: ThreadState) => states[state].label;
+
+export function StateIcon({ state, size = 14 }: { state: ThreadState | "waiting"; size?: number }) {
+  const { Icon, color, label } = states[state];
+  return <Icon size={size} className={`shrink-0 ${color}`} role="img" aria-label={label} />;
+}

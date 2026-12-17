@@ -32,16 +32,16 @@ export async function start(options: StartOptions) {
   mkdirSync(dataDirectory, { recursive: true, mode: 0o700 });
   chmodSync(dataDirectory, 0o700);
   const store = openStore(path.join(dataDirectory, "tandem.db"));
+  const model = () => process.env["TANDEM_MODEL"] ?? defaultModel;
   const provider =
     options.provider ??
     (() => {
       const baseURL = process.env["TANDEM_BASE_URL"];
       const { key } = options;
-      const spec = process.env["TANDEM_MODEL"] ?? defaultModel;
-      return resolveModel(spec, { ...(baseURL ? { baseURL } : {}), ...(key ? { key } : {}) });
+      return resolveModel(model(), { ...(baseURL ? { baseURL } : {}), ...(key ? { key } : {}) });
     });
   const token = randomBytes(32).toString("hex");
-  const handle = createApp({ store, storageRoot: ensureStorage(storageRoot), denied: [dataDirectory], provider });
+  const handle = createApp({ store, storageRoot: ensureStorage(storageRoot), denied: [dataDirectory], provider, model });
   const server = createApiServer({ token, allowedOrigins: ["tauri://localhost", ...(options.origins ?? [])], handle });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");

@@ -1,0 +1,43 @@
+import type { Project, Session, SessionSummary, StoredEvent } from "@tandem/store";
+
+export type Connection = { port: number; token: string };
+
+/** The daemon's HTTP API on loopback. */
+export function createClient({ port, token }: Connection, fetcher: typeof fetch = fetch) {
+  async function request(path: string, body?: unknown): Promise<Response> {
+    const response = await fetcher(`http://127.0.0.1:${port}${path}`, {
+      method: body === undefined ? "GET" : "POST",
+      headers: { authorization: `Bearer ${token}`, ...(body === undefined ? {} : { "content-type": "application/json" }) },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    if (!response.ok) throw new Error(((await response.json()) as { error: string }).error);
+    return response;
+  }
+  const json = async <T>(path: string, body?: unknown) => (await (await request(path, body)).json()) as T;
+
+  return {
+    model: () => json<{ model: string }>("/model"),
+    projects: () => json<Project[]>("/projects"),
+    sessions: () => json<SessionSummary[]>("/sessions"),
+    session: (id: string) => json<{ running: boolean }>(`/sessions/${id}`),
+    events: (id: string, after = 0) => json<StoredEvent[]>(`/sessions/${id}/events?after=${after}`),
+    createSession: (projectId: string | null) => json<Session>("/sessions", { projectId }),
+    cancel: (id: string) => json(`/sessions/${id}/cancel`, {}),
+    approve: (planId: string, approved: boolean) => json(`/approvals/${planId}`, { approved }),
+    /** Sends a message and reports each event of the turn until it ends. */
+    async send(id: string, text: string, onEvent: (event: StoredEvent) => void): Promise<void> {
+      const reader = (await request(`/sessions/${id}/messages`, { text })).body!.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) return;
+        const lines = (buffer + decoder.decode(value, { stream: true })).split("\n");
+        buffer = lines.pop()!;
+        for (const line of lines) onEvent(JSON.parse(line) as StoredEvent);
+      }
+    },
+  };
+}
+
+export type Client = ReturnType<typeof createClient>;

@@ -1,13 +1,22 @@
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
-    include: ["{apps,packages}/*/test/**/*.test.ts"],
+    projects: [
+      {
+        test: {
+          name: "node",
+          include: ["{apps,packages}/*/test/**/*.test.ts"],
+          exclude: [...configDefaults.exclude, "apps/desktop/**"],
+        },
+      },
+      { test: { name: "desktop", environment: "happy-dom", include: ["apps/desktop/test/**/*.test.{ts,tsx}"] } },
+    ],
     coverage: {
       provider: "v8",
-      include: ["{apps,packages}/*/src/**/*.ts"],
-      // bin.ts files only wire a process to tested code; they run as their own processes.
-      exclude: ["apps/*/src/bin.ts"],
+      include: ["{apps,packages}/*/src/**/*.{ts,tsx}"],
+      // These files only wire a process or a window to tested code.
+      exclude: ["apps/*/src/bin.ts", "apps/desktop/src/main.tsx"],
       thresholds: { 100: true },
     },
   },

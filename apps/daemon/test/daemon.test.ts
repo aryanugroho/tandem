@@ -66,6 +66,7 @@ describe("access", () => {
   });
   it("answers only holders of the token on the loopback name", async () => {
     expect((await call("/health")).status).toBe(200);
+    expect((await call("/model")).body).toEqual({ model: expect.stringContaining(":") });
     expect((await call("/health", { headers: { host: `localhost:${daemon.port}`, origin: "tauri://localhost" } })).status).toBe(200);
     expect((await call("/health", { headers: { host: "evil.test" } })).status).toBe(403);
     expect((await call("/health", { headers: { origin: "https://evil.test" } })).status).toBe(403);
