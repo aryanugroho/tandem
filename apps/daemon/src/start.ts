@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
+import { defaultRoots } from "@tandem/importers";
 import path from "node:path";
 import { type McpServer, serverKey } from "@tandem/agent";
 import type { ModelProvider } from "@tandem/core";
@@ -93,7 +94,7 @@ export async function start(options: StartOptions) {
   const signIns = vault ? { oauth: (server: McpServer) => keychainKeep(vault, serverKey(server)) } : {};
   const host = { home: path.join(agentHomes, "mcp"), denied, secret: options.secret ?? keychain, env, ...signIns };
   const mcp = createMcpService({ file: path.join(dataDirectory, "mcp.json"), host, store, storageRoot: storage, browse: options.browse ?? openPage });
-  const handle = createApp({ store, storageRoot: storage, denied, agentHomes, provider, model, mcp, agentsFile, providers, permissions, quota: createQuota(store, permissions), customFile: path.join(dataDirectory, "custom-agents.json"), secret: host.secret, ...open, ...agents });
+  const handle = createApp({ store, storageRoot: storage, importRoots: defaultRoots(options.userHome ?? homedir()), denied, agentHomes, provider, model, mcp, agentsFile, providers, permissions, quota: createQuota(store, permissions), customFile: path.join(dataDirectory, "custom-agents.json"), secret: host.secret, ...open, ...agents });
   const server = createApiServer({ token, allowedOrigins: ["tauri://localhost", ...(options.origins ?? [])], handle });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");

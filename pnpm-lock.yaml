@@ -225,6 +225,9 @@ importers:
       '@tandem/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@tandem/importers':
+        specifier: workspace:*
+        version: link:../../packages/importers
       '@tandem/providers':
         specifier: workspace:*
         version: link:../../packages/providers
@@ -327,6 +330,12 @@ importers:
         version: 1.9.1
 
   packages/core: {}
+
+  packages/importers:
+    dependencies:
+      '@tandem/tools':
+        specifier: workspace:*
+        version: link:../tools
 
   packages/providers:
     dependencies:

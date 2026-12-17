@@ -1,5 +1,5 @@
 import { type AgentSettings, defaultGuard, defaultPermissions, heldBack, type PermissionSettings, type Quota, type QuotaReading, type ProviderCheck, type ProviderInfo, type Spend } from "@tandem/core";
-import type { AgentEvent, CheckpointFile, Home, Message, SearchResults } from "@tandem/core";
+import type { AgentEvent, CheckpointFile, Home, ImportFound, ImportResult, Message, SearchResults } from "@tandem/core";
 import type { Memory, Rule, StoredEvent } from "@tandem/store";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -82,6 +82,8 @@ function fakeClient(overrides: Partial<Client> = {}) {
     changeMcp: vi.fn(async (): Promise<McpList> => ({ servers: [], errors: [], coordinator: true, askAll: false, askReads: false })),
     search: vi.fn(async (_query: string, _projectId: string | null, _signal?: AbortSignal): Promise<SearchResults> => ({ chats: [], threads: [], files: [], memory: [] })),
     revealFile: vi.fn(async (_projectId: string, _path: string) => ({})),
+    imports: vi.fn(async (): Promise<ImportFound[]> => []),
+    runImport: vi.fn(async (): Promise<ImportResult> => ({ imported: 0, unchanged: 0, secrets: [], problems: [] })),
     home: vi.fn(async (): Promise<Home> => ({ name: "", needs: [], running: [], chats: [], threads: [] })),
     testMcp: vi.fn(async (): Promise<McpTest> => ({ status: "connected", tools: [], error: "" })),
     providers: vi.fn(async (): Promise<ProviderInfo[]> => []),
@@ -2266,5 +2268,84 @@ describe("small window", () => {
     resize(1200);
     expect(screen.queryByRole("navigation", { name: "Views" })).toBeNull();
     screen.getByRole("complementary", { name: "Threads" });
+  });
+});
+
+describe("import from other tools", () => {
+  const claude: ImportFound = {
+    tool: "claude-code",
+    name: "Claude Code",
+    root: "/Users/me/.claude",
+    sessions: 214,
+    plans: 1,
+    artifacts: 0,
+    bytes: 410 * 1024 * 1024,
+    projects: ["tandem", "site"],
+    imported: 0,
+    problems: [],
+  };
+  const codex: ImportFound = { tool: "codex", name: "Codex CLI", root: "/Users/me/.codex", sessions: 1, plans: 0, artifacts: 2, bytes: 900, projects: [], imported: 3, problems: ["/Users/me/.codex/x is in a form Tandem does not know."] };
+  const open = async (fake: ReturnType<typeof fakeClient>) => {
+    const me = userEvent.setup();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.click(await screen.findByRole("button", { name: "Settings" }));
+    await me.click(screen.getByRole("button", { name: "Storage" }));
+    return me;
+  };
+
+  it("shows what is there, imports the chosen tools and says what it left out", async () => {
+    const fake = fakeClient();
+    fake.client.imports.mockImplementation(async () => [claude, codex]);
+    let finish!: (result: ImportResult) => void;
+    fake.client.runImport.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+    const me = await open(fake);
+    screen.getByText("214 sessions · 1 plan · 2 projects matched · 410 MB");
+    screen.getByText("1 session · 2 artifacts · no project matched · 1 KB · 3 already listed");
+    screen.getByText("~/.codex/x is in a form Tandem does not know.");
+    const choice = (name: string) => screen.getByRole("combobox", { name: `What to do with ${name}` }) as HTMLSelectElement;
+    expect([choice("Claude Code").value, choice("Codex CLI").value]).toEqual(["copy", "skip"]);
+    screen.getByRole("button", { name: /Import 1 source/ });
+    await me.click(screen.getByRole("switch", { name: "Import Codex CLI" }));
+    await me.selectOptions(choice("Codex CLI"), "link");
+    await me.click(screen.getByRole("button", { name: /Import 2 sources/ }));
+    expect(fake.client.runImport).toHaveBeenCalledWith({ "claude-code": "copy", codex: "link" });
+    screen.getByRole("button", { name: /Importing/ });
+    await me.keyboard("{Meta>}{Enter}{/Meta}");
+    expect(fake.client.runImport).toHaveBeenCalledTimes(1);
+    await act(async () =>
+      finish({ imported: 213, unchanged: 2, secrets: [{ path: "/Users/me/.claude/a.jsonl", lines: [3, 9] }], problems: ["/Users/me/b could not be imported: no"] }),
+    );
+    const result = await screen.findByRole("status", { name: "Import result" });
+    expect(result.textContent).toContain("Brought in 213 · 2 already here");
+    expect(result.textContent).toContain("~/.claude/a.jsonl · line 3, 9");
+    expect(result.textContent).toContain("~/b could not be imported: no");
+
+    // The chosen ways are kept when looking again, and ⌘↵ runs it.
+    await me.click(screen.getByRole("button", { name: "Scan again" }));
+    expect(choice("Codex CLI").value).toBe("link");
+    await me.keyboard("{Meta>}{Enter}{/Meta}");
+    await screen.findByText("Brought in 0");
+    await me.click(screen.getByRole("switch", { name: "Import Claude Code" }));
+    await me.click(screen.getByRole("switch", { name: "Import Codex CLI" }));
+    expect((screen.getByRole("button", { name: /Import 0 sources/ }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("says when there is nothing, and when it cannot look or import", async () => {
+    const fake = fakeClient();
+    fake.client.imports.mockRejectedValueOnce(new Error("cannot look"));
+    const me = await open(fake);
+    screen.getByText("Looking for other tools on this Mac…");
+    await screen.findByText("cannot look");
+    cleanup();
+    const again = fakeClient();
+    again.client.imports.mockImplementation(async () => [{ ...claude, bytes: 3 * 1024 ** 3 }]);
+    again.client.runImport.mockRejectedValueOnce(new Error("an import is already running"));
+    await open(again);
+    screen.getByText("3.0 GB");
+    await me.click(screen.getByRole("button", { name: /Import 1 source/ }));
+    await screen.findByText("an import is already running");
+    cleanup();
+    await open(fakeClient());
+    await screen.findByText("Nothing from Claude Code, Antigravity or Codex is on this Mac.");
   });
 });

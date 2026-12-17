@@ -68,7 +68,28 @@ const migrations = [
   `CREATE INDEX messages_session ON messages (session_id);
    CREATE INDEX events_session ON events (session_id, at);
    CREATE INDEX events_thread ON events (thread_id, at);`,
+  // Work brought over from other tools, or left where it is and only listed.
+  `CREATE TABLE imports (source TEXT PRIMARY KEY, tool TEXT NOT NULL, kind TEXT NOT NULL, mode TEXT NOT NULL, copy TEXT,
+     hash TEXT NOT NULL, title TEXT NOT NULL, at INTEGER NOT NULL, messages INTEGER NOT NULL,
+     project_id TEXT REFERENCES projects(id) ON DELETE SET NULL);
+   CREATE INDEX imports_hash ON imports (hash);`,
 ];
+
+/** One piece of work another tool made, as Tandem knows it. */
+export type Imported = {
+  /** Where the tool keeps it. */
+  source: string;
+  tool: string;
+  kind: string;
+  mode: "copy" | "link";
+  /** Tandem's readable copy, when one was made. */
+  copy: string | null;
+  hash: string;
+  title: string;
+  at: number;
+  messages: number;
+  projectId: string | null;
+};
 
 /** "Allow this exact command" in one project. Stale once files changed after it was last approved. */
 export type Rule = {
@@ -136,6 +157,23 @@ export function openStore(file: string) {
 
   return {
     close: () => database.close(),
+    imports: (): Imported[] =>
+      all<Imported>("SELECT source, tool, kind, mode, copy, hash, title, at, messages, project_id AS projectId FROM imports ORDER BY at DESC, source"),
+    saveImport(entry: Imported): void {
+      run(
+        "INSERT OR REPLACE INTO imports (source, tool, kind, mode, copy, hash, title, at, messages, project_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        entry.source,
+        entry.tool,
+        entry.kind,
+        entry.mode,
+        entry.copy,
+        entry.hash,
+        entry.title,
+        entry.at,
+        entry.messages,
+        entry.projectId,
+      );
+    },
     rules,
     revision,
     saveRule(projectId: string, argv: string[], origin: string, approvedAt: number): Rule {
