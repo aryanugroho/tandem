@@ -56,6 +56,13 @@ function reply(request: ModelRequest): ModelEvent[] {
     const brief = `Run it.\n@@${JSON.stringify([{ ask: { toolCallId: "1", title: "Run tests", kind: "execute", rawInput: { command: "npm test" } } }, { say: "Tests passed." }])}`;
     return [call("outside", "start_threads", { tasks: [{ title: "Run the check", brief }] }), usage];
   }
+  if (request.messages.findLast((message) => message.role === "user")!.text === "Run it out") {
+    if (request.messages.at(-1)!.role === "tool") return [{ type: "text", text: "That one is waiting." }, usage];
+    const info = { status: "rejected", rateLimitType: "five_hour", resetsAt: Math.floor(Date.now() / 1000) + 3600 };
+    const brief = `Finish the report.\n@@${JSON.stringify([{ say: "Half of it. " }, { fail: { errorKind: "rate_limit", rateLimit: info } }])}`;
+    return [call("out", "start_threads", { tasks: [{ title: "Write the report", brief }] }), usage];
+  }
+  if (request.messages[0]!.role === "user" && request.messages[0]!.text.startsWith("Finish the report.")) return [{ type: "text", text: "The report is finished." }, usage];
   if (request.messages.findLast((message) => message.role === "user")!.text === "Guard it in a thread") {
     if (request.messages.at(-1)!.role === "tool") return [{ type: "text", text: "The thread is done." }, usage];
     return [call("guard", "start_threads", { tasks: [{ title: "Guard restore", brief: "Add the guard.", edits: true }] }), usage];
@@ -245,9 +252,17 @@ describe("the desktop UI, end to end", () => {
     await panel.getByRole("dialog", { name: "Fake Agent brings its own tools" }).waitFor();
     await shot("agent-thread");
     await panel.getByRole("button", { name: "Got it" }).click();
-    await page.getByRole("button", { name: /This Mac · Fake Agent/ }).click();
-    await page.getByRole("combobox", { name: "Runtime" }).selectOption("");
-    await page.keyboard.press("Escape");
+
+    // The plan runs out: the thread waits, and another agent takes it over.
+    await page.getByRole("textbox", { name: "Message" }).fill("Run it out");
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "Start thread" }).click();
+    const guard = page.getByRole("region", { name: "Quota guard" });
+    await guard.getByRole("button", { name: "Continue on Tandem's own agent" }).waitFor();
+    await shot("quota-held");
+    await guard.getByRole("button", { name: "Continue on Tandem's own agent" }).click();
+    await page.getByText('Carried on: "Write the report" completed.').waitFor();
+    await shot("quota-switched");
 
     await page.getByRole("textbox", { name: "Message" }).fill("Remember the rule");
     await page.keyboard.press("Enter");

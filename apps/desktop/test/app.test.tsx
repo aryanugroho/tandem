@@ -88,6 +88,7 @@ function fakeClient(overrides: Partial<Client> = {}) {
       { id: "codex", name: "Codex CLI", installed: true, install: "npm install -g codex-acp", signIn: "CODEX_HOME='/p' codex login" },
       { id: "gemini", name: "Gemini CLI", installed: false, install: "npm install -g gemini", signIn: "gemini" },
     ]),
+    resume: vi.fn(async () => undefined),
     send: vi.fn(
       (_id: string, _text: string, onEvent: (event: StoredEvent) => void, _runtime?: string, _model?: string) =>
         new Promise<void>((resolve) => {
@@ -619,6 +620,58 @@ describe("plan windows", () => {
     stored({ type: "thread-end", status: "held" }, "t1"),
     say("One thread is waiting."),
   ];
+  it("moves held work to the agent the user picks, or later by itself", async () => {
+    const { me, fake } = await start([reading(), reading({ agent: "Gemini", used: 0.3 })]);
+    const agy = { id: "agy", name: "Antigravity", installed: true, install: "", signIn: "" };
+    const gemini = { id: "gemini", name: "Gemini", installed: true, install: "", signIn: "" };
+    fake.client.runtimes.mockResolvedValue([claude, codex, gemini, agy]);
+    cleanup();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.type(message(), "fix it{Enter}");
+    await fake.emit(...held());
+    await fake.finish();
+    const card = within(await screen.findByRole("region", { name: "Quota guard" }));
+    // The most left first.
+    expect((await card.findAllByRole("radio")).map((radio) => radio.parentElement!.textContent)).toEqual([
+      "Codex CLIusage not known",
+      "Antigravityusage not known",
+      "Gemini5-hour window 30% used",
+      "Tandem's own agentbilled per use on your API key",
+    ]);
+    await me.click(card.getByRole("switch", { name: "Next time switch on my own and tell me" }));
+    expect(fake.client.savePermissions).toHaveBeenLastCalledWith({ atLimit: "switch" });
+    fake.client.quota.mockResolvedValue({ ...defaultGuard, atLimit: "switch", windows: [reading()] });
+    await me.click(card.getByRole("switch", { name: "Next time switch on my own and tell me" }));
+    await me.click(card.getByRole("switch", { name: "Next time switch on my own and tell me" }));
+    expect(fake.client.savePermissions).toHaveBeenLastCalledWith({ atLimit: "pause" });
+    await me.click(card.getByRole("radio", { name: /Gemini/ }));
+    await me.click(card.getByRole("button", { name: "Continue on Gemini" }));
+    expect(fake.client.resume).toHaveBeenLastCalledWith("s1", expect.anything(), "gemini", undefined);
+  });
+
+  it("can move to Tandem's own agent, and says who took over", async () => {
+    const { me, fake } = await start([reading()]);
+    fake.client.runtimes.mockResolvedValue([claude]);
+    cleanup();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.type(message(), "fix it{Enter}");
+    await fake.emit(...held());
+    await fake.finish();
+    const card = within(await screen.findByRole("region", { name: "Quota guard" }));
+    await me.click(await card.findByRole("button", { name: "Continue on Tandem's own agent" }));
+    expect(fake.client.resume).toHaveBeenLastCalledWith("s1", expect.anything(), undefined, undefined);
+    await fake.emit(
+      stored({ type: "user", text: "Continue the held work." }),
+      stored({ type: "thread-start", title: "Trace", brief: "b", from: "Claude Code" }, "t2"),
+      stored({ type: "plan", planId: "p2", tasks: [{ title: "Again", brief: "b" }] }),
+      stored({ type: "thread-start", title: "Again", brief: "b", from: "Tandem's own agent", runtime: "Codex CLI" }, "t3"),
+    );
+    await me.click(await screen.findByRole("button", { name: "Open thread" }));
+    expect(screen.getByText(/Took over from Tandem's own agent's thread/)).toBeTruthy();
+    expect(await screen.findByText(/Continued on Tandem's own agent\. It got the brief and the notes of Claude Code's thread/)).toBeTruthy();
+    expect(screen.getByText(/Continued on Codex CLI/)).toBeTruthy();
+  });
+
   async function start(windows: QuotaReading[]) {
     const me = userEvent.setup();
     const fake = fakeClient();

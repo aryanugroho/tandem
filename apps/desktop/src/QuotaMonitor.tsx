@@ -97,6 +97,7 @@ export function QuotaMonitor({ client, quota, runtimes, onRefresh, onProviders, 
             >
               <option value="pause">Pause until it resets</option>
               <option value="continue">Keep going</option>
+              <option value="switch">Switch agent and tell me</option>
             </select>
           </label>
           <button

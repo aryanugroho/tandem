@@ -457,6 +457,55 @@ describe("writing threads in a git project", () => {
     expect(third.store.threads(third.session.id)[0]).toMatchObject({ status: "completed" });
   });
 
+  it("carry held work over to another agent, by themselves when told to or when asked", async () => {
+    const repo = repository("switched");
+    const info = { status: "rejected", rateLimitType: "five_hour", resetsAt: 2051222400 };
+    const steps = [
+      { write: { path: "half.txt", text: "x" } },
+      { update: { sessionUpdate: "tool_call", toolCallId: "1", title: "Edit half.txt", status: "pending" } },
+      { say: "Half done." },
+      { fail: { errorKind: "rate_limit", rateLimit: info } },
+    ];
+    const other = { ...outside, name: "Other" };
+    const app = () => {
+      const made = setup(fakeProvider([brief(steps, true), say("summary")]).provider);
+      const id = made.store.createProject("switched", [{ path: repo, access: "rw", trusted: true }]).id;
+      const session = made.store.createSession(id);
+      const emit: TurnOptions["emit"] = (threadId, event) => (made.store.addEvent(session.id, threadId, event), made.options.emit(threadId, event));
+      return { ...made, session, options: { ...made.options, sessionId: session.id, emit, runtime: outside } };
+    };
+    const starts = (events: { event: AgentEvent }[]) => events.flatMap((entry) => (entry.event.type === "thread-start" ? [entry.event] : []));
+    // The stand-in does what the line in the brief says, so the second agent fails the same way.
+    const auto = app();
+    await runTurn({ ...auto.options, switchTo: (agent) => (agent === "Fake" ? other : null) });
+    const [first, second] = starts(auto.events);
+    expect(second).toMatchObject({ runtime: "Other", from: "Fake", brief: first!.brief });
+    // The next one starts with the first one's edits.
+    expect(readFileSync(path.join(second!.worktree!.path, "half.txt"), "utf8")).toBe("x");
+    expect(auto.store.threads(auto.session.id).map((thread) => thread.status)).toEqual(["held", "held"]);
+
+    const asked = app();
+    await runTurn({ ...asked.options, switchTo: () => null });
+    expect(starts(asked.events)).toHaveLength(1);
+    const { runtime, ...own } = asked.options;
+    await runTurn({ ...own, resume: true, provider: fakeProvider([say("Finished it.")]).provider });
+    expect(starts(asked.events)[1]).toMatchObject({ from: "Fake" });
+    expect(starts(asked.events)[1]!.runtime).toBeUndefined();
+    expect(asked.store.threads(asked.session.id).map((thread) => thread.status)).toEqual(["held", "completed"]);
+    expect(asked.events.at(-1)!.event).toEqual({ type: "text", text: 'Carried on: "Outside" completed.' });
+    expect(asked.store.messages(asked.session.id).at(-1)).toMatchObject({ role: "assistant", text: expect.stringContaining("Finished it.") });
+  });
+
+  it("can be asked to carry on a thread of Tandem's own", async () => {
+    const task = { title: "Read", brief: "b", servers: ["x"] };
+    const made = setup(fakeProvider([callTool("start_threads", { tasks: [task] }), new Error(heldBack), say("ok")]).provider);
+    const emit: TurnOptions["emit"] = (threadId, event) => (made.store.addEvent(made.session.id, threadId, event), made.options.emit(threadId, event));
+    await runTurn({ ...made.options, emit });
+    await runTurn({ ...made.options, emit, resume: true, provider: fakeProvider([say("Read it.")]).provider });
+    expect(made.events.at(-1)!.event).toEqual({ type: "text", text: 'Carried on: "Read" completed.' });
+    expect(made.events.findLast((entry) => entry.event.type === "thread-start")!.event).toMatchObject({ from: "Tandem's own agent" });
+  });
+
   it("do not let an outside agent write without a checkout, or at all for research", async () => {
     const writing = fakeProvider([brief([], true), say("summary")]);
     const first = setup(writing.provider);

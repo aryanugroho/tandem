@@ -38,6 +38,19 @@ describe("worktrees", () => {
     expect(await reason(repo)).toContain("not on a branch");
   });
 
+  it("starts on an earlier branch when it is still there", async () => {
+    const repo = repository("carried");
+    git(repo, "checkout", "-q", "-b", "tandem/before");
+    writeFileSync(path.join(repo, "b.txt"), "kept");
+    git(repo, "add", "b.txt");
+    git(repo, "commit", "-qm", "two");
+    git(repo, "checkout", "-q", "main");
+    const carried = (await addWorktree(repo, parent, "after", "tandem/before")) as Worktree;
+    expect(existsSync(path.join(carried.path, "b.txt"))).toBe(true);
+    const fresh = (await addWorktree(repo, parent, "lost", "tandem/deleted")) as Worktree;
+    expect(existsSync(path.join(fresh.path, "b.txt"))).toBe(false);
+  });
+
   it("starts from the last commit without running the repository's hooks", async () => {
     const repo = repository("hooked");
     writeFileSync(path.join(repo, ".git", "hooks", "post-checkout"), `#!/bin/sh\ntouch ${at("hook-ran")}\n`, { mode: 0o755 });

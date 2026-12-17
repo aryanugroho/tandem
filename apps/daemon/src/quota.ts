@@ -20,7 +20,7 @@ export function createQuota(store: Store, permissions: PermissionService) {
           window.resetsAt > Date.now() &&
           // "Keep going" also tries a refused plan: a reading can be wrong, and only a run brings a new one.
           !window.passed &&
-          (window.blocked || (atLimit === "pause" && (window.used ?? 0) >= pauseAt)),
+          (window.blocked || (atLimit !== "continue" && (window.used ?? 0) >= pauseAt)),
       );
       return full ? `held back: ${agent}'s usage window is almost used up` : null;
     },

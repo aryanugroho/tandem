@@ -45,6 +45,10 @@ export type TurnOptions = {
   permissions?: Permissions;
   /** Why a thread on an outside agent waits for its plan window, or null. */
   held?(agent: string): string | null;
+  /** The agent to go on with when a thread on `agent` waits for its plan, without asking. */
+  switchTo?(agent: string): PreparedRuntime | null;
+  /** Runs the threads left waiting again, on `runtime`, instead of asking the coordinator. */
+  resume?: boolean;
   /** Waits for the user's answer to a plan or an action. `deny` is also the answer after a cancel. */
   approve(id: string): Promise<Answer>;
   emit(threadId: string | null, event: AgentEvent): void;
@@ -182,15 +186,30 @@ function mcpAsker(options: TurnOptions) {
     };
 }
 
+const tandem = "Tandem's own agent";
+
+/** What a stopped thread hands to the one that takes over. */
+function handoff(store: Store, sessionId: string, threadId: string) {
+  const events = store.events(sessionId).filter((entry) => entry.threadId === threadId).map((entry) => entry.event);
+  // Every thread's events start with this one.
+  const { title, brief, edits, servers, runtime, worktree } = events.find((event) => event.type === "thread-start")!;
+  const notes = events.flatMap((event) => (event.type === "text" ? [event.text] : [])).join("").slice(-8000);
+  const calls = new Set(events.flatMap((event) => (event.type === "tool-start" ? [event.call.name] : [])));
+  const task: PlanTask = { title, brief, ...(edits ? { edits } : {}), ...(servers ? { servers } : {}) };
+  const left = [calls.size ? `Tools it used: ${[...calls].slice(-40).join(", ")}` : "", notes].filter(Boolean).join("\n\n");
+  return { task, from: runtime ?? tandem, left, branch: worktree?.branch };
+}
+type Handoff = ReturnType<typeof handoff>;
+
 const slugOf = (title: string, id: string) =>
   `${title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40).replace(/^-|-$/g, "") || "thread"}-${id.slice(0, 6)}`;
 
 /** A writing thread's own checkout of the project's repository, and what it may reach from there. */
-async function isolate(policy: Policy, project: Project, storageRoot: string, title: string, threadId: string) {
+async function isolate(policy: Policy, project: Project, storageRoot: string, title: string, threadId: string, from?: string) {
   const [main, ...others] = project.folders;
   if (main?.access !== "rw") return { reason: "the project folder is read-only" };
   const parent = path.join(storageRoot, ".worktrees", `${project.name}-${project.id.slice(0, 6)}`);
-  const worktree = await addWorktree(main.path, parent, slugOf(title, threadId));
+  const worktree = await addWorktree(main.path, parent, slugOf(title, threadId), from);
   if ("reason" in worktree) return worktree;
   const own: Policy = {
     ...policy,
@@ -214,7 +233,7 @@ function threadTool(
   asker: ReturnType<typeof mcpAsker>,
   origin: number,
   project: Project | undefined,
-): Tool {
+) {
   // Read when each thread starts, so it includes what was saved earlier in this turn.
   const known = () => (project ? { memory: listMemory(options.storageRoot, project.name), settings: store.projectSettings(project.id) } : {});
   const { store, provider, sessionId, runtime, mcp } = options;
@@ -247,7 +266,7 @@ function threadTool(
     });
   }
 
-  async function runThread(task: PlanTask, signal: AbortSignal): Promise<string> {
+  async function runThread(task: PlanTask, signal: AbortSignal, runtime: PreparedRuntime | undefined, earlier?: Handoff) {
     const thread = store.createThread({ sessionId, originMessage: origin, ...task });
     let status: "completed" | "failed" | "cancelled" | "held" = "failed";
     let result = "";
@@ -255,7 +274,7 @@ function threadTool(
     let started = false;
     const start = (shown: { worktree?: ThreadWorktree; inPlace?: string }) => {
       started = true;
-      options.emit(thread.id, { type: "thread-start", ...task, ...shown, ...(runtime ? { runtime: runtime.name } : {}) });
+      options.emit(thread.id, { type: "thread-start", ...task, ...shown, ...(runtime ? { runtime: runtime.name } : {}), ...(earlier ? { from: earlier.from } : {}) });
     };
     try {
       // Writing threads get their own checkout in a git project; otherwise they edit in place.
@@ -265,7 +284,7 @@ function threadTool(
         !task.edits || !project || waiting
           ? null
           : store.projectSettings(project.id).worktrees
-            ? await isolate(policy, project, options.storageRoot, task.title, thread.id)
+            ? await isolate(policy, project, options.storageRoot, task.title, thread.id, earlier?.branch)
             : { reason: "worktrees are off for this project" };
       const isolated = place && "policy" in place ? place : null;
       if (isolated) {
@@ -292,10 +311,15 @@ function threadTool(
       // Its own checkout stands in for the main one, so instructions are not repeated.
       const { sections } = projectSections(own, { ...known(), ...(isolated ? { replaced: project!.folders[0]!.path } : {}) });
       const told = [system, ...sections].join("\n\n");
+      const brief = earlier
+        ? `${task.brief}\n\nAn earlier thread on ${earlier.from} stopped before it finished; go on from what it left.` +
+          (isolated && earlier.branch ? " Its changes are already in your checkout." : "") +
+          (earlier.left ? `\n${wrapUntrusted("the earlier thread's notes", earlier.left)}` : "")
+        : task.brief;
       const native = () => runAgent({
         provider,
         system: told,
-        messages: [{ role: "user", text: task.brief }],
+        messages: [{ role: "user", text: brief }],
         // Threads get no thread tool, so they cannot delegate further.
         tools: [
           ...(task.edits ? tools("executor", thread.id, isolated?.policy) : readTools("researcher", policy, policy.folders[0]!.path)),
@@ -310,7 +334,7 @@ function threadTool(
         : blocked
         ? [{ type: "failed", reason: blocked }]
         : runtime
-          ? outside(runtime, own, isolated !== null, thread.id, task.edits === true, `${told}\n\nYour brief:\n${task.brief}`, signal)
+          ? outside(runtime, own, isolated !== null, thread.id, task.edits === true, `${told}\n\nYour brief:\n${brief}`, signal)
           : native();
       for await (const event of events) {
         options.emit(thread.id, event);
@@ -340,10 +364,32 @@ function threadTool(
     }
     store.finishThread(thread.id, status, result);
     options.emit(thread.id, { type: "thread-end", status, ...ending });
-    return `## ${task.title} (${status})\n${wrapUntrusted(`thread ${task.title}`, result)}`;
+    return { id: thread.id, status, report: `## ${task.title} (${status})\n${wrapUntrusted(`thread ${task.title}`, result)}` };
   }
 
-  return {
+  /** One task, carried on by another agent when the first runs out and the user allowed that. */
+  async function delegate(task: PlanTask, signal: AbortSignal): Promise<string> {
+    const first = await runThread(task, signal, runtime);
+    const next = first.status === "held" && runtime ? options.switchTo?.(runtime.name) : undefined;
+    if (!next) return first.report;
+    const second = await runThread(task, signal, next, handoff(store, sessionId, first.id));
+    return `${first.report}\n\n${second.report}`;
+  }
+
+  /** The threads the last waiting turn left, started again on the runtime of this turn. */
+  async function resume(signal: AbortSignal) {
+    const held = store.threads(sessionId).filter((thread) => thread.status === "held");
+    const last = Math.max(...held.map((thread) => thread.originMessage));
+    const waiting = held.filter((thread) => thread.originMessage === last).map((thread) => handoff(store, sessionId, thread.id));
+    const planId = randomUUID();
+    options.emit(null, { type: "plan", planId, tasks: waiting.map((earlier) => earlier.task) });
+    options.emit(null, { type: "plan-answer", planId, approved: true });
+    const done = [];
+    for (const earlier of waiting) done.push({ title: earlier.task.title, ...(await runThread(earlier.task, signal, runtime, earlier)) });
+    return done;
+  }
+
+  const tool: Tool = {
     name: "start_threads",
     description:
       "Run threads and get their reports. Set edits on a thread that has to change files." +
@@ -385,7 +431,7 @@ function threadTool(
       const worker = async () => {
         while (next < tasks.length && !signal.aborted) {
           const index = next++;
-          reports[index] = await runThread(tasks[index]!, signal);
+          reports[index] = await delegate(tasks[index]!, signal);
         }
       };
       // shortcut: threads that edit run one at a time so they cannot clash; worktrees will let them run together.
@@ -393,6 +439,7 @@ function threadTool(
       return reports.join("\n\n");
     },
   };
+  return { tool, resume };
 }
 
 /** One user message handled by the project's coordinator, or the chat coordinator without a project. */
@@ -429,8 +476,21 @@ export async function runTurn(options: TurnOptions): Promise<void> {
   };
   const cwd = policy.folders[0]!.path;
 
-  const origin = store.addMessage(sessionId, { role: "user", text: options.text });
-  emit(null, { type: "user", text: options.text });
+  const text = options.resume ? `Continue the held work on ${options.runtime?.name ?? tandem}.` : options.text;
+  const origin = store.addMessage(sessionId, { role: "user", text });
+  emit(null, { type: "user", text });
+  const tools = fileTools(options, policy, cwd, origin, projectId);
+  const asker = mcpAsker(options);
+  const threads = threadTool(options, policy, tools, asker, origin, project);
+  if (options.resume) {
+    // The user chose what runs, so the coordinator is not asked. It reads the reports on the next message.
+    const done = await threads.resume(options.signal);
+    const summary = done.map((each) => `"${each.title}" ${each.status}`).join(", ");
+    const reply = `Carried on: ${summary}.`;
+    store.addMessage(sessionId, { role: "assistant", text: [reply, ...done.map((each) => each.report)].join("\n\n"), toolCalls: [] });
+    emit(null, { type: "text", text: reply });
+    return;
+  }
   const { messages, compacted } = await history({
     store,
     provider: options.provider,
@@ -449,8 +509,6 @@ export async function runTurn(options: TurnOptions): Promise<void> {
   const { system, files } = buildContext(policy, { memory, ...(project ? { settings: store.projectSettings(project.id) } : {}) });
   if (project && memory.length) files.push(memoryFolder(options.storageRoot, project.name));
   emit(null, { type: "context", files });
-  const tools = fileTools(options, policy, cwd, origin, projectId);
-  const asker = mcpAsker(options);
   const { mcp } = options;
   // A name can come from a repository's file.
   const down = mcp?.session.failed.map(({ name }) => slug(name)) ?? [];
@@ -460,7 +518,7 @@ export async function runTurn(options: TurnOptions): Promise<void> {
     messages,
     tools: [
       ...tools("coordinator", null),
-      threadTool(options, policy, tools, asker, origin, project),
+      threads.tool,
       ...(mcp?.coordinator ? mcp.session.tools(asker(null)) : []),
       ...(project ? [rememberTool(options, project, null, "a chat")] : []),
     ],

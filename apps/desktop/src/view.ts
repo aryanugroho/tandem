@@ -19,6 +19,8 @@ export type ThreadView = {
   worktree?: ThreadWorktree;
   /** The outside agent it runs on, when not the native loop. */
   runtime?: string;
+  /** Who it took over from. */
+  from?: string;
   /** Why a writing thread works in the project folder itself. */
   inPlace?: string;
   /** The commit made of its changes, or why there is none. */
@@ -49,7 +51,9 @@ export type Item =
   | ChangesItem
   | ({ kind: "compaction"; seq: number; at: number } & Omit<Extract<AgentEvent, { type: "compacted" }>, "type">)
   | { kind: "notice"; seq: number; text: string }
-  | { kind: "quota"; seq: number; agent: string };
+  | { kind: "quota"; seq: number; agent: string }
+  /** A thread took over from one that stopped. */
+  | { kind: "handoff"; seq: number; from: string; to: string };
 
 /** `cost` is null once any part of the conversation ran on a model without a known price. */
 export type View = { items: Item[]; threads: Map<string, ThreadView>; tokens: number; cost: number | null };
@@ -81,8 +85,9 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
     }
     if (event.type === "thread-start") {
       const id = threadId!;
-      const { title, brief, edits = false, worktree, inPlace, runtime } = event;
-      const place = { ...(worktree ? { worktree } : {}), ...(inPlace ? { inPlace } : {}), ...(runtime ? { runtime } : {}) };
+      const { title, brief, edits = false, worktree, inPlace, runtime, from } = event;
+      const place = { ...(worktree ? { worktree } : {}), ...(inPlace ? { inPlace } : {}), ...(runtime ? { runtime } : {}), ...(from ? { from } : {}) };
+      if (from) items.push({ kind: "handoff", seq, from, to: runtime ?? "Tandem's own agent" });
       const fresh = { status: "running" as const, startedAt: at, endedAt: null, report: "", steps: [], needsYou: false };
       threads.set(id, { id, title, brief, edits, originAt, ...place, ...fresh });
       plan?.threads.push(id);

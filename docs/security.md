@@ -26,6 +26,7 @@
 - **Permissions** in Settings can only make Tandem's own tools stricter, apart from "Start more than 3 threads at once". They live in Tandem's private data, which agents cannot write. "Write in trusted folders" covers Tandem's file tools: a command you allowed with a saved rule still writes there without asking.
 - **The daily spend limit** ($5, on once an API key exists) stops Claude calls once today's recorded cost reaches it. It can overshoot by the calls already running, records nothing for a call that is cancelled or fails partway, and does not count other providers, outside agents or MCP servers.
 - **The quota guard** uses the plan window an outside agent reports about itself (only known window names and numbers are read). At 95% a thread waits between two steps. It is a convenience against running out mid-task, not a limit an agent cannot misreport.
+- **Handing a thread to another agent** sends that provider the brief and what the first thread wrote, marked as data, plus its branch. It happens when the user clicks "Continue on …", or by itself only with "switch on my own" turned on, and then only to an installed outside agent, never to the per-use API key. The new thread has the same sandbox and asks the same way.
 
 ## Known limits
 

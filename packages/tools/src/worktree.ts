@@ -17,13 +17,18 @@ async function git(cwd: string, ...args: string[]): Promise<string> {
   return stdout.trim();
 }
 
-/** A new branch and checkout from the repository's last commit, or why the thread has to work in place. */
-export async function addWorktree(repo: string, parent: string, slug: string): Promise<Worktree | { reason: string }> {
+/**
+ * A new branch and checkout from the repository's last commit, or why the thread has to work in place.
+ * `from` starts it on an earlier thread's branch instead, if that is still there.
+ */
+export async function addWorktree(repo: string, parent: string, slug: string, from?: string): Promise<Worktree | { reason: string }> {
   const probe = (...args: string[]) => git(repo, ...args).catch(() => null);
   const top = await probe("rev-parse", "--show-toplevel");
   if (top === null) return { reason: "not a git repository" };
   if (canonicalPath(top) !== canonicalPath(repo)) return { reason: "the project folder is not the top of its repository" };
-  const commit = await probe("rev-parse", "--short", "HEAD");
+  const kept = from === undefined ? null : await probe("rev-parse", "--verify", "-q", `refs/heads/${from}`);
+  const base = kept === null ? "HEAD" : `refs/heads/${from}`;
+  const commit = await probe("rev-parse", "--short", base);
   if (commit === null) return { reason: "the repository has no commits yet" };
   if ((await probe("symbolic-ref", "-q", "HEAD")) === null) return { reason: "the repository is not on a branch" };
   // Where git reads its config from, filters included. A repository that points it elsewhere is not
@@ -37,7 +42,7 @@ export async function addWorktree(repo: string, parent: string, slug: string): P
   const directory = path.join(parent, slug);
   mkdirSync(parent, { recursive: true });
   try {
-    await git(repo, "worktree", "add", "-b", branch, directory, "HEAD");
+    await git(repo, "worktree", "add", "-b", branch, directory, base);
   } catch (error) {
     return { reason: (error as { stderr: string }).stderr.trim().split("\n").at(-1)! };
   }
