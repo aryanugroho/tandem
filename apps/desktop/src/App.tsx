@@ -5,6 +5,7 @@ import type { Client } from "./api.ts";
 import { ChangesPanel } from "./Changes.tsx";
 import { Transcript } from "./Chat.tsx";
 import { Composer } from "./Composer.tsx";
+import { Rules } from "./Rules.tsx";
 import { Sidebar } from "./Sidebar.tsx";
 import { ThreadsPanel } from "./Threads.tsx";
 import { compactCount, deriveView, tilde } from "./view.ts";
@@ -35,6 +36,7 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
   const [threadId, setThreadId] = useState<string | null>(null);
   /** The checkpoint whose diff is open in the side panel. */
   const [reviewing, setReviewing] = useState<number | null>(null);
+  const [settings, setSettings] = useState(false);
   // Answers that arrive for a conversation the user has left are dropped.
   const shown = useRef<string | null>(null);
 
@@ -50,6 +52,7 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
 
   const show = useCallback((id: string | null) => {
     shown.current = id;
+    setSettings(false);
     setSessionId(id);
     setEvents([]);
     setRunning(false);
@@ -142,10 +145,12 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
   return (
     <div className="flex h-full">
       <Sidebar
+        settings={settings}
+        onSettings={() => setSettings(true)}
         projects={projects}
         sessions={sessions}
-        projectId={projectId}
-        sessionId={sessionId}
+        projectId={settings ? null : projectId}
+        sessionId={settings ? null : sessionId}
         onAddProject={() => void addProject().catch(fail)}
         onNewChat={(id) => {
           setProjectId(id);
@@ -159,16 +164,18 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
       />
       <main className="flex min-w-0 flex-1 flex-col">
         <header data-tauri-drag-region className="flex h-[48px] shrink-0 items-center gap-space-1 pr-space-3 pl-space-4">
-          <h1 className="text-ui-strong">{sessionId ? (project?.name ?? "Chat") : "New chat"}</h1>
-          <p className="truncate text-ui-meta text-ink-2">{sessionId && project?.folders[0] && tilde(project.folders[0].path)}</p>
-          <p className="ml-auto text-ui-meta text-ink-2">{view.tokens > 0 && `${compactCount(view.tokens)} tokens`}</p>
-          {!panel && (
+          <h1 className="text-ui-strong">{settings ? "Settings" : sessionId ? (project?.name ?? "Chat") : "New chat"}</h1>
+          <p className="truncate text-ui-meta text-ink-2">{!settings && sessionId && project?.folders[0] && tilde(project.folders[0].path)}</p>
+          <p className="ml-auto text-ui-meta text-ink-2">{!settings && view.tokens > 0 && `${compactCount(view.tokens)} tokens`}</p>
+          {!settings && !panel && (
             <button type="button" aria-label="Show threads" onClick={() => setPanel(true)} className="flex size-[26px] items-center justify-center">
               <PanelRight size={16} />
             </button>
           )}
         </header>
-        {sessionId ? (
+        {settings ? (
+          <Rules client={client} projects={projects} onError={fail} />
+        ) : sessionId ? (
           <>
             <div
               ref={chat}
@@ -186,6 +193,13 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
                 running={running}
                 onAnswer={(planId, approved) => void client.approve(planId, approved).catch(fail)}
                 onDecide={(approvalId, answer) => void client.approve(approvalId, answer).catch(fail)}
+                project={project?.name}
+                onSaveRule={(approvalId) =>
+                  client.saveRule(sessionId, approvalId).then(
+                    () => true,
+                    (cause) => (fail(cause), false),
+                  )
+                }
                 onOpenThread={(id) => {
                   setReviewing(null);
                   setPanel(true);
@@ -234,7 +248,7 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
           </div>
         )}
       </main>
-      {sessionId && review && (
+      {!settings && sessionId && review && (
         <ChangesPanel
           key={review.checkpoint}
           client={client}
@@ -247,7 +261,7 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
           onClose={() => setReviewing(null)}
         />
       )}
-      {sessionId && panel && !review && (
+      {!settings && sessionId && panel && !review && (
         <ThreadsPanel
           threads={threads}
           selected={threadId}

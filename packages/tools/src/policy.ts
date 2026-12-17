@@ -59,8 +59,18 @@ function folderFor(folders: Folder[], target: string): Folder | undefined {
     .sort((a, b) => b.path.length - a.path.length)[0];
 }
 
+/** Why no saved rule may ever cover this command, or null when one may. */
+export function whyNoRule(argv: string[]): string | null {
+  const [program = "", ...args] = argv;
+  const name = path.basename(program);
+  if (alwaysAskPrograms.has(name)) return `${name} always needs approval`;
+  if (name === "git" && (!ruleSafeGit.has(args[0] ?? "") || args.includes("--amend"))) return "this git command always needs approval";
+  if (args.some(isNeverRead)) return "the command names a file that is never read";
+  return null;
+}
+
 function decideCommand(argv: string[], cwd: string, policy: Policy): Decision {
-  const [program, ...args] = argv;
+  const [program] = argv;
   if (!program) return { kind: "deny", reason: "empty command" };
   const directory = canonicalPath(cwd);
   if (isDenied(policy, directory)) return { kind: "deny", reason: "Tandem's own data is off limits" };
@@ -68,10 +78,8 @@ function decideCommand(argv: string[], cwd: string, policy: Policy): Decision {
     return { kind: "deny", reason: "working directory is outside the project folders" };
   }
   const ask = (reason: string): Decision => ({ kind: "ask", reason, path: directory });
-  const name = path.basename(program);
-  if (alwaysAskPrograms.has(name)) return ask(`${name} always needs approval`);
-  if (name === "git" && (!ruleSafeGit.has(args[0] ?? "") || args.includes("--amend"))) return ask("this git command always needs approval");
-  if (args.some(isNeverRead)) return ask("the command names a file that is never read");
+  const never = whyNoRule(argv);
+  if (never) return ask(never);
   const saved = policy.rules.some(
     (rule) => rule.argv.length === argv.length && rule.argv.every((part, index) => part === argv[index]),
   );

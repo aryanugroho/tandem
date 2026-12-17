@@ -37,8 +37,9 @@ export type AgentEvent =
   | { type: "plan"; planId: string; tasks: PlanTask[] }
   | { type: "plan-answer"; planId: string; approved: boolean }
   /** An action the policy will not take on its own; the run waits for the user. */
-  | { type: "approval"; approvalId: string; tool: string; path: string; reason: string; preview: string }
-  | { type: "approval-answer"; approvalId: string; answer: Answer }
+  | { type: "approval"; approvalId: string; tool: string; path: string; reason: string; preview: string; argv?: string[] }
+  /** `revision` is the project's state when it was answered; a rule saved from it goes stale after that. */
+  | { type: "approval-answer"; approvalId: string; answer: Answer; revision?: number }
   /** A file was changed. The checkpoint id undoes everything one user message changed. */
   | { type: "changed"; checkpoint: number; path: string }
   | { type: "undone"; checkpoint: number; restored: string[]; kept: string[] }

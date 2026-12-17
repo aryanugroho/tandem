@@ -1,5 +1,6 @@
 import type { Answer } from "@tandem/core";
 import { CircleAlert, CornerDownRight } from "@wonderblok/icons/react";
+import { useState } from "react";
 import { type ApprovalItem, clock, tilde } from "./view.ts";
 
 type Props = {
@@ -8,17 +9,33 @@ type Props = {
   who: string;
   running: boolean;
   onAnswer(id: string, answer: Answer): void;
+  /** The project a rule would be saved in. */
+  project: string | undefined;
+  onSaveRule(id: string): Promise<boolean>;
 };
 
 const outcomes = { once: "Allowed", turn: "Allowed for this plan", deny: "Denied" };
 
-export function Approval({ item, who, running, onAnswer }: Props) {
+export function Approval({ item, who, running, onAnswer, project, onSaveRule }: Props) {
+  const [saved, setSaved] = useState(false);
   const command = item.tool === "run_command";
   const action = command ? "run a command in" : item.tool === "write_file" ? "write" : "edit";
   if (item.answer || !running) {
     return (
-      <p className="pl-[22px] text-ui-meta text-ink-2">
-        {item.answer ? outcomes[item.answer] : "Not answered"}: {command ? `run ${item.preview}` : `${action} ${tilde(item.path)}`}
+      <p className="flex flex-wrap items-center gap-space-2 pl-[22px] text-ui-meta text-ink-2">
+        <span>
+          {item.answer ? outcomes[item.answer] : "Not answered"}: {command ? `run ${item.preview}` : `${action} ${tilde(item.path)}`}
+        </span>
+        {item.argv && project && item.answer && item.answer !== "deny" && (
+          <button
+            type="button"
+            disabled={saved}
+            onClick={() => void onSaveRule(item.approvalId).then(setSaved)}
+            className={`h-[24px] ${saved ? "" : "font-semibold text-ink"}`}
+          >
+            {saved ? `Saved for ${project}` : `Always allow in ${project}`}
+          </button>
+        )}
       </p>
     );
   }

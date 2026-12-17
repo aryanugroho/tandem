@@ -52,8 +52,24 @@ const migrations = [
   // What was written, for the diff, and what undo replaced, for redo.
   `ALTER TABLE changes ADD COLUMN written TEXT NOT NULL DEFAULT '';
    ALTER TABLE changes ADD COLUMN replaced TEXT;`,
+  `ALTER TABLE projects ADD COLUMN revision INTEGER NOT NULL DEFAULT 0;
+   CREATE TABLE rules (id INTEGER PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+     argv TEXT NOT NULL, origin TEXT NOT NULL, created_at INTEGER NOT NULL, uses INTEGER NOT NULL DEFAULT 0, used_at INTEGER,
+     revision INTEGER NOT NULL, UNIQUE (project_id, argv));`,
 ];
 
+/** "Allow this exact command" in one project. Stale once files changed after it was last approved. */
+export type Rule = {
+  id: number;
+  projectId: string;
+  project: string;
+  argv: string[];
+  origin: string;
+  createdAt: number;
+  uses: number;
+  usedAt: number | null;
+  stale: boolean;
+};
 export type StoredChange = Change & { sessionId: string; undone: boolean; replaced: string | null };
 
 export function openStore(file: string) {
@@ -81,8 +97,48 @@ export function openStore(file: string) {
       folders: foldersOf(row.id),
     }));
 
+  const rules = (): Rule[] =>
+    all<Omit<Rule, "argv" | "stale"> & { argv: string; stale: number }>(
+      `SELECT r.id, r.project_id AS projectId, p.name AS project, r.argv, r.origin, r.created_at AS createdAt,
+         r.uses, r.used_at AS usedAt, r.revision != p.revision AS stale
+       FROM rules r JOIN projects p ON p.id = r.project_id ORDER BY r.id`,
+    ).map((row) => ({ ...row, argv: JSON.parse(row.argv) as string[], stale: row.stale === 1 }));
+  const revision = (projectId: string) =>
+    all<{ revision: number }>("SELECT revision FROM projects WHERE id = ?", projectId)[0]!.revision;
+  const inside = (folder: string, target: string) => target === folder || target.startsWith(`${folder}/`);
+
   return {
     close: () => database.close(),
+    rules,
+    revision,
+    saveRule(projectId: string, argv: string[], origin: string, approvedAt: number): Rule {
+      const key = JSON.stringify(argv);
+      run(
+        `INSERT INTO rules (project_id, argv, origin, created_at, revision) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (project_id, argv) DO UPDATE SET revision = excluded.revision`,
+        projectId,
+        key,
+        origin,
+        Date.now(),
+        approvedAt,
+      );
+      return rules().find((rule) => rule.projectId === projectId && JSON.stringify(rule.argv) === key)!;
+    },
+    /** The user approved this command again, as things are now. */
+    renewRule(projectId: string, argv: string[]): void {
+      run("UPDATE rules SET revision = ? WHERE project_id = ? AND argv = ?", revision(projectId), projectId, JSON.stringify(argv));
+    },
+    ruleUsed(projectId: string, argv: string[]): void {
+      run("UPDATE rules SET uses = uses + 1, used_at = ? WHERE project_id = ? AND argv = ?", Date.now(), projectId, JSON.stringify(argv));
+    },
+    removeRule: (id: number): boolean => run("DELETE FROM rules WHERE id = ?", id).changes > 0,
+    /** Files at these paths may have changed: every project that holds or sits in one of them moves on. */
+    touch(paths: string[]): void {
+      for (const project of projects()) {
+        const hit = project.folders.some((folder) => paths.some((target) => inside(folder.path, target) || inside(target, folder.path)));
+        if (hit) run("UPDATE projects SET revision = revision + 1 WHERE id = ?", project.id);
+      }
+    },
     projects,
     project: (id: string): Project | undefined => projects().find((project) => project.id === id),
 

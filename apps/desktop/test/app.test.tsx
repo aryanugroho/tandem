@@ -1,5 +1,5 @@
 import type { AgentEvent, CheckpointFile } from "@tandem/core";
-import type { StoredEvent } from "@tandem/store";
+import type { Rule, StoredEvent } from "@tandem/store";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -47,6 +47,9 @@ function fakeClient(overrides: Partial<Client> = {}) {
     checkpoint: vi.fn(async (): Promise<{ files: CheckpointFile[] }> => ({ files: [] })),
     undo: vi.fn(async (): Promise<unknown> => ({})),
     redo: vi.fn(async (): Promise<unknown> => ({})),
+    rules: vi.fn(async (): Promise<Rule[]> => []),
+    saveRule: vi.fn(async (): Promise<Rule> => ({}) as Rule),
+    revokeRule: vi.fn(async (): Promise<unknown> => ({})),
     send: vi.fn(
       (_id: string, _text: string, onEvent: (event: StoredEvent) => void) =>
         new Promise<void>((resolve) => {
@@ -488,5 +491,62 @@ describe("helpers", () => {
     window.__TANDEM__ = { port: 2, token: "u" };
     expect(await connection(invoke)).toBe(window.__TANDEM__);
     delete window.__TANDEM__;
+  });
+});
+
+describe("saved rules", () => {
+  const rule = (id: number, over: Partial<Rule> = {}): Rule => ({
+    id, projectId: "p1", project: "tandem", argv: ["pnpm", "test", String(id)], origin: "the coordinator",
+    createdAt: 1_700_000_000_000, uses: 0, usedAt: null, stale: false, ...over,
+  });
+
+  it("saves one from an allowed command, only in a project", async () => {
+    const me = userEvent.setup();
+    const fake = fakeClient();
+    fake.client.saveRule.mockRejectedValueOnce(new Error("this command cannot be saved as a rule"));
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await screen.findByRole("option", { name: "tandem" });
+    await me.selectOptions(screen.getByRole("combobox"), "p1");
+    await me.type(message(), "test it{Enter}");
+    const ask = (approvalId: string, argv?: string[]) =>
+      stored({ type: "approval", approvalId, tool: "run_command", path: "/code/tandem", reason: "r", preview: "pnpm test", ...(argv ? { argv } : {}) });
+    fake.emit(user("test it"), ask("a1", ["pnpm", "test"]), ask("a2"), ask("a3", ["pnpm", "test"]));
+    for (const [approvalId, answer] of [["a1", "once"], ["a2", "once"], ["a3", "deny"]] as const) {
+      fake.emit(stored({ type: "approval-answer", approvalId, answer }));
+    }
+    // Not for a command that was denied, or one the daemon offers no rule for.
+    const button = screen.getByRole("button", { name: "Always allow in tandem" });
+    await me.click(button);
+    expect((await screen.findByRole("alert")).textContent).toContain("cannot be saved");
+    await me.click(button);
+    expect(await screen.findByRole("button", { name: "Saved for tandem" })).toHaveProperty("disabled", true);
+    expect(fake.client.saveRule).toHaveBeenLastCalledWith("s1", "a1");
+  });
+
+  it("lists them by project and revokes one", async () => {
+    const me = userEvent.setup();
+    const fake = fakeClient();
+    let saved = [rule(1, { uses: 1, usedAt: 1_700_000_000_000 }), rule(2, { stale: true, projectId: "p9", project: "other", uses: 3, usedAt: 1_700_000_000_000 }), rule(3)];
+    fake.client.rules.mockImplementation(async () => saved);
+    fake.client.projects.mockResolvedValue([project, { ...project, id: "p9", name: "other" }]);
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.click(screen.getByRole("button", { name: "Settings" }));
+    const row = async (id: number) => within((await screen.findByText(`pnpm test ${id}`)).closest("tr")!);
+    expect((await row(1)).getByText(/^1 time ·/)).toBeTruthy();
+    expect((await row(2)).getByText(/^3 times ·/)).toBeTruthy();
+    expect((await row(2)).getByText(/Asks once more/)).toBeTruthy();
+    expect((await row(3)).getByText("Not yet")).toBeTruthy();
+
+    await me.click(screen.getByRole("button", { name: "other", pressed: false }));
+    expect(screen.queryByText("pnpm test 1")).toBeNull();
+    await me.click(screen.getByRole("button", { name: "All projects", pressed: false }));
+
+    saved = [];
+    await me.click((await row(1)).getByRole("button", { name: "Revoke" }));
+    expect(fake.client.revokeRule).toHaveBeenCalledWith(1);
+    expect(await screen.findByText(/No saved commands/)).toBeTruthy();
+    // Leaving the page is just picking something else.
+    await me.click(screen.getByRole("button", { name: "New chat" }));
+    expect(screen.queryByText("Saved rules")).toBeNull();
   });
 });

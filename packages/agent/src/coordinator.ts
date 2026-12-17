@@ -50,7 +50,9 @@ function planTasks(input: unknown): PlanTask[] {
 /** The tools of one agent. `checkpoint` is the user message that all its file changes belong to. */
 type FileTools = (role: Role, threadId: string | null) => Tool[];
 
-function fileTools(options: TurnOptions, policy: Policy, cwd: string, checkpoint: number): FileTools {
+function fileTools(options: TurnOptions, policy: Policy, cwd: string, checkpoint: number, projectId: string | null): FileTools {
+  const { store } = options;
+  const writable = () => policy.folders.filter((folder) => folder.access === "rw").map((folder) => folder.path);
   // What the user allowed for the rest of this run: a file, or one exact command with its network access.
   // A command approval lasts only until something changes, since the same command then runs other code.
   const files = new Set<string>();
@@ -62,9 +64,19 @@ function fileTools(options: TurnOptions, policy: Policy, cwd: string, checkpoint
       const key = command ? JSON.stringify([request.path, request.preview]) : request.path;
       if (allowed.has(key)) return true;
       const approvalId = randomUUID();
-      options.emit(threadId, { type: "approval", approvalId, ...request });
+      const { argv } = request;
+      const ruled = argv && projectId && store.rules().some((rule) => rule.projectId === projectId && JSON.stringify(rule.argv) === JSON.stringify(argv));
+      const reason = ruled ? "files changed since you allowed it for good" : request.reason;
+      options.emit(threadId, { type: "approval", approvalId, ...request, reason });
       const answer = await options.approve(approvalId);
-      options.emit(threadId, { type: "approval-answer", approvalId, answer });
+      let revision: number | undefined;
+      if (command && answer !== "deny") {
+        // Run without a rule, so it may change what a rule covers. Its own rule is what was just approved.
+        store.touch(writable());
+        if (argv && projectId) store.renewRule(projectId, argv);
+        if (projectId) revision = store.revision(projectId);
+      }
+      options.emit(threadId, { type: "approval-answer", approvalId, answer, ...(revision === undefined ? {} : { revision }) });
       if (answer === "deny") return false;
       // Any other command may have changed what an earlier one runs.
       if (command) commands.clear();
@@ -76,6 +88,7 @@ function fileTools(options: TurnOptions, policy: Policy, cwd: string, checkpoint
       ...writeTools(role, policy, cwd, {
         approve,
         record(change) {
+          store.touch([change.path]);
           const seq = options.store.addChange(options.sessionId, checkpoint, change);
           return (written) => {
             commands.clear();
@@ -84,7 +97,7 @@ function fileTools(options: TurnOptions, policy: Policy, cwd: string, checkpoint
           };
         },
       }),
-      commandTool(role, policy, cwd, { approve }),
+      commandTool(role, policy, cwd, { approve, used: (argv) => projectId && store.ruleUsed(projectId, argv) }),
     ];
   };
 }
@@ -173,7 +186,17 @@ export async function runTurn(options: TurnOptions): Promise<void> {
   // Memory is read by every later conversation and thread, so saving to it is the user's call.
   // shortcut: this covers all of projects/, artifacts too; narrow it when artifacts are written there.
   const guarded = ["memory", "projects"].map((name) => path.join(options.storageRoot, name));
-  const policy: Policy = { folders, rules: [], allowedHosts: [], denied: options.denied ?? [], guarded };
+  const projectId = project?.id ?? null;
+  const policy: Policy = {
+    folders,
+    // Read at each use: a write during this turn makes a saved rule ask again.
+    get rules() {
+      return store.rules().filter((rule) => rule.projectId === projectId && !rule.stale);
+    },
+    allowedHosts: [],
+    denied: options.denied ?? [],
+    guarded,
+  };
   const cwd = policy.folders[0]!.path;
 
   const origin = store.addMessage(sessionId, { role: "user", text: options.text });
@@ -193,7 +216,7 @@ export async function runTurn(options: TurnOptions): Promise<void> {
 
   const { system, files } = buildContext(policy);
   emit(null, { type: "context", files });
-  const tools = fileTools(options, policy, cwd, origin);
+  const tools = fileTools(options, policy, cwd, origin, projectId);
   const events = runAgent({
     provider: options.provider,
     system,
