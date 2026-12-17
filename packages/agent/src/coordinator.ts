@@ -51,9 +51,14 @@ export type TurnOptions = {
   /** The agent to go on with when a thread on `agent` waits for its plan, without asking. */
   switchTo?(agent: string): PreparedRuntime | null;
   /** Who one brief can be given to side by side: outside agents and models. */
-  contenders?(): Promise<Contender[]>;
+  /** `only` names the ones wanted, so no other provider is asked for its models. */
+  contenders?(only?: string[]): Promise<Contender[]>;
   /** Runs the threads left waiting again, on `runtime`, instead of asking the coordinator. */
   resume?: boolean;
+  /** With `resume`: only the threads that stopped on this agent are carried on. */
+  from?: string;
+  /** The model was picked for this message, so routing stands aside. */
+  picked?: boolean;
   /** Waits for the user's answer to a plan or an action. `deny` is also the answer after a cancel. */
   approve(id: string): Promise<Answer>;
   emit(threadId: string | null, event: AgentEvent): void;
@@ -69,7 +74,8 @@ function planTasks(input: unknown): PlanTask[] {
   if (!Array.isArray(tasks) || tasks.length < 1 || tasks.length > maxTasksPerPlan || !tasks.every(valid)) {
     throw new Error(`"tasks" must be 1 to ${maxTasksPerPlan} items, each with a title and a brief`);
   }
-  return tasks as PlanTask[];
+  // Only the fields the model may set.
+  return (tasks as PlanTask[]).map(({ title, brief, edits, servers }) => ({ title, brief, ...(edits === undefined ? {} : { edits }), ...(servers ? { servers } : {}) }));
 }
 
 /** The tools of one agent. `checkpoint` is the user message that all its file changes belong to. */
@@ -280,7 +286,7 @@ function threadTool(
   }
 
   /** `apart` marks a compared thread: it edits only in a checkout of its own and is never held to be carried on. `model` replaces the coordinator's. */
-  async function runThread(task: PlanTask, signal: AbortSignal, runtime: PreparedRuntime | undefined, earlier?: Handoff, { apart = false, model = provider } = {}) {
+  async function runThread(task: PlanTask, signal: AbortSignal, runtime: PreparedRuntime | undefined, earlier?: Handoff, { apart = false, model = provider, label = "" } = {}) {
     const thread = store.createThread({ sessionId, originMessage: origin, ...task });
     let status: "completed" | "failed" | "cancelled" | "held" = "failed";
     let result = "";
@@ -291,7 +297,7 @@ function threadTool(
     let started = false;
     const start = (shown: { worktree?: ThreadWorktree; inPlace?: string }) => {
       started = true;
-      options.emit(thread.id, { type: "thread-start", ...task, ...shown, ...(runtime ? { runtime: runtime.name } : {}), ...(earlier ? { from: earlier.from, fromThread: earlier.id } : {}) });
+      options.emit(thread.id, { type: "thread-start", ...task, ...shown, ...(runtime ? { runtime: runtime.name } : {}), ...(label ? { model: label } : {}), ...(earlier ? { from: earlier.from, fromThread: earlier.id } : {}) });
       // It no longer waits, so it is not carried on a second time.
       if (earlier) store.finishThread(earlier.id, "moved", earlier.result);
     };
@@ -390,19 +396,41 @@ function threadTool(
   }
 
   /** One task, carried on by another agent when the first runs out and the user allowed that. */
-  async function delegate(task: PlanTask, signal: AbortSignal): Promise<string> {
-    const first = await runThread(task, signal, runtime);
-    const next = first.status === "held" && runtime && !signal.aborted ? options.switchTo?.(runtime.name) : undefined;
+  async function delegate(task: PlanTask, signal: AbortSignal, target?: Contender): Promise<string> {
+    const on = target?.runtime?.() ?? runtime;
+    const first = await runThread(task, signal, on, undefined, target?.provider ? { model: target.provider(), label: target.name } : {});
+    const next = first.status === "held" && on && !signal.aborted ? options.switchTo?.(on.name) : undefined;
     if (!next) return first.report;
     const second = await runThread(task, signal, next, handoff(store, sessionId, first.id));
     return `${first.report}\n\n${second.report}`;
   }
 
+  /** Who each task goes to under the user's routing. A runtime or model chosen for the message wins over it. */
+  async function route(tasks: PlanTask[]): Promise<{ target?: Contender; on?: string }[]> {
+    const { routing = {}, useFallback = true } = options.agents ?? defaultAgentSettings;
+    const rules = tasks.map((task) => routing[task.edits ? "code" : "research"]);
+    if (runtime || options.picked || !options.contenders || !rules.some(Boolean)) return [];
+    const all = await options.contenders(rules.flatMap((rule) => (rule ? [rule.to, rule.then ?? ""] : [])));
+    const find = (name: string | undefined) => all.find((each) => each.name === name);
+    return rules.map((rule) => {
+      if (!rule) return {};
+      const first = find(rule.to);
+      // Not there, or out of its plan window.
+      const low = !first || (first.runtime !== undefined && Boolean(options.held?.(first.name)));
+      const target = low && useFallback ? (find(rule.then) ?? first) : first;
+      return target ? { target, on: target.name } : { on: `the coordinator's model, as ${rule.to} is not available` };
+    });
+  }
+
   /** The threads the last waiting turn left, started again on the runtime of this turn. */
   async function resume(signal: AbortSignal) {
-    const held = store.threads(sessionId).filter((thread) => thread.status === "held");
-    const last = Math.max(...held.map((thread) => thread.originMessage));
-    const waiting = held.filter((thread) => thread.originMessage === last).map((thread) => handoff(store, sessionId, thread.id));
+    const held = store
+      .threads(sessionId)
+      .filter((thread) => thread.status === "held")
+      .map((thread) => ({ origin: thread.originMessage, ...handoff(store, sessionId, thread.id) }))
+      .filter((earlier) => !options.from || earlier.from === options.from);
+    const last = Math.max(...held.map((earlier) => earlier.origin));
+    const waiting = held.filter((earlier) => earlier.origin === last);
     const planId = randomUUID();
     options.emit(null, { type: "plan", planId, tasks: waiting.map((earlier) => earlier.task) });
     options.emit(null, { type: "plan-answer", planId, approved: true });
@@ -507,14 +535,16 @@ function threadTool(
       const tasks = planTasks(input);
       const { threads } = options.agents ?? defaultAgentSettings;
       const workers = tasks.some((task) => task.edits) ? 1 : threads;
-      if (!(await planned(tasks, workers))) return "The user rejected the plan. Nothing was started.";
+      const routed = await route(tasks);
+      const shown = tasks.map((task, index) => (routed[index]?.on ? { ...task, on: routed[index].on } : task));
+      if (!(await planned(shown, workers))) return "The user rejected the plan. Nothing was started.";
       signal.throwIfAborted();
       const reports: string[] = [];
       let next = 0;
       const worker = async () => {
         while (next < tasks.length && !signal.aborted) {
           const index = next++;
-          reports[index] = await delegate(tasks[index]!, signal);
+          reports[index] = await delegate(tasks[index]!, signal, routed[index]?.target);
         }
       };
       // shortcut: threads that edit run one at a time so they cannot clash; worktrees will let them run together.

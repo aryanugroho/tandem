@@ -21,7 +21,7 @@ Milestones here are a plan, not the PRD's contract.
 | S2v7Se | Project memory | M3 | done | "Add a fact" also on the filled tab. No "Edits in files stay live": the files are read on each request. |
 | EymOCM | Project settings, Folders | M3 | partial | No "Start from" or editable worktree folder and branch name |
 | mkbx9Z | Project settings, General | M3 | partial | No coordinator model, Quota guard, "After merge" or Tandem Bot yet (later milestones) |
-| a7W8lf | Settings, Agents | M4 | partial | Routing by task, fallback and compare (they come with quota and media) |
+| a7W8lf | Settings, Agents | M4 | partial | Routing and fallback for Code and Research; Images, Voice and Video come with media (M11). Compare is always on request only, so it has no toggle |
 | 31yDbz | Tools and MCP in chat | M4 | partial | Server logos, one-line arguments, approval inside the call row, "Always for a server", the "Using tools" pill. Lists from a server show as text |
 | iJBWlK | Settings, MCP servers | M4 | partial | "Sign in" for OAuth servers, server logos |
 | 73AgqY | Project settings, MCP servers | M4 | partial | Server logos, the tool names under "Tools that write" and choosing other than "Ask each time" for them |

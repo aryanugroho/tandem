@@ -27,8 +27,8 @@ type Props = {
   /** Goes on after a run stopped at the spend limit, and changes that limit. */
   /** `agent` names the outside agent the work was held on. */
   onContinue(text: string, agent?: string): void;
-  /** Carries the held threads on, on this outside agent's id or "" for Tandem's own. */
-  onSwitch(runtime: string): void;
+  /** Carries the threads held on `from` on, on this outside agent's id or "" for Tandem's own. */
+  onSwitch(runtime: string, from: string): void;
   runtimes: RuntimeChoice[];
   onLimit(): void;
 };
@@ -57,6 +57,7 @@ function Plan({ item, view, running, onAnswer, onOpenThread }: PlanProps) {
             <li key={index} className="flex min-h-[26px] items-center gap-space-2">
               <StateIcon state={thread?.needsYou ? "needsYou" : (thread?.status ?? "waiting")} />
               <span className={thread?.status === "completed" ? "text-ink-2 line-through" : ""}>{task.title}</span>
+              {task.on && <span className="shrink-0 text-ui-meta text-ink-2">on {task.on}</span>}
               {task.servers?.length ? (
                 <span className="shrink-0 rounded-radius-full border border-line px-space-2 text-ui-meta text-ink-2">Uses {task.servers.join(", ")}</span>
               ) : null}
@@ -211,7 +212,7 @@ export function Transcript(props: Props) {
         if (item.kind === "quota") {
           const current = !running && view.items.slice(index).every((later) => later.kind !== "user");
           const goOn = () => props.onContinue("Continue the work that was held back.", item.agent);
-          return <QuotaCard key={item.seq} {...props} onContinue={goOn} agent={item.agent} current={current} />;
+          return <QuotaCard key={item.seq} {...props} onContinue={goOn} onSwitch={(on) => props.onSwitch(on, item.agent)} agent={item.agent} current={current} />;
         }
         if (item.kind === "comparison") {
           const { seq, title, variants } = item;

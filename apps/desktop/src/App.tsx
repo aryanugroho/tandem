@@ -107,8 +107,8 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
     [client, settings],
   );
 
-  // `resume` carries the held threads on instead of sending a message.
-  const send = async (text: string, on = runtime, resume = false) => {
+  // `from` carries the threads held on that agent on, instead of sending a message.
+  const send = async (text: string, on = runtime, from?: string) => {
     setError("");
     try {
       let id = shown.current;
@@ -124,7 +124,7 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
         const onEvent = (event: StoredEvent) => {
           if (shown.current === id) setEvents((known) => merge(known, [event]));
         };
-        if (resume) await client.resume(id, onEvent, on || undefined, picked || undefined);
+        if (from) await client.resume(id, onEvent, on || undefined, picked || undefined, from);
         else await client.send(id, text, onEvent, on || undefined, picked || undefined);
       } finally {
         if (shown.current === id) {
@@ -289,9 +289,9 @@ export function App({ client, pickFolder }: { client: Client; pickFolder: PickFo
                   void send(text, on);
                 }}
                 runtimes={runtimes}
-                onSwitch={(on) => {
+                onSwitch={(on, from) => {
                   setRuntime(on);
-                  void send("", on, true);
+                  void send("", on, from);
                 }}
                 onLimit={() => setSettings({ projectId: null })}
                 onAnswer={(planId, approved) => void client.approve(planId, approved).catch(fail)}

@@ -133,7 +133,7 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
   };
 
   /** Runs one turn to the end. It keeps going if the client leaves; only cancel stops it. */
-  async function turn(sessionId: string, message: string, runtime: PreparedRuntime | undefined, chosenModel: string | undefined, write: (line: string) => void, resume = false): Promise<void> {
+  async function turn(sessionId: string, message: string, runtime: PreparedRuntime | undefined, chosenModel: string | undefined, write: (line: string) => void, resume = false, from?: string): Promise<void> {
     const controller = new AbortController();
     running.set(sessionId, controller);
     const emit = (threadId: string | null, event: AgentEvent) =>
@@ -164,6 +164,8 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
         switchTo,
         contenders,
         resume,
+        ...(from === undefined ? {} : { from }),
+        picked: chosenModel !== undefined,
         provider: permissions.guard(chosenModel ?? model(), provider(chosenModel)),
         signal: controller.signal,
         approve,
@@ -189,11 +191,12 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
   };
 
   /** Who one brief can go to side by side: installed outside agents, and the models of providers that are set up. */
-  async function contenders(): Promise<Contender[]> {
+  async function contenders(only?: string[]): Promise<Contender[]> {
     const agents = Object.entries(runtimes()).flatMap(([id, runtime]) =>
       findProgram(runtime.command[0]!) === null ? [] : [{ name: runtime.name, runtime: () => outsideAgent(id) }],
     );
-    const ready = providers.list().filter((each) => each.key !== null || each.local);
+    const wanted = (id: string) => !only || only.some((name) => name.startsWith(`${id}:`));
+    const ready = providers.list().filter((each) => (each.key !== null || each.local) && wanted(each.id));
     const models = await Promise.all(
       ready.map(async ({ id }) => (await providers.check(id as ProviderName)).models.map((model) => `${id}:${model.id}`)),
     );
@@ -467,6 +470,7 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
         // "continue" carries the held threads on, on the runtime chosen here.
         const resume = route.endsWith("continue");
         const message = resume ? "" : text(body["text"], "text");
+        const from = body["from"] === undefined ? undefined : text(body["from"], "from");
         const chosen = body["runtime"];
         const runtime = typeof chosen === "string" && Object.hasOwn(runtimes(), chosen) ? outsideAgent(chosen) : undefined;
         if (chosen !== undefined && !runtime) throw new HttpError(400, "unknown runtime");
@@ -475,7 +479,7 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
         if (running.has(id!)) throw new HttpError(409, "this conversation is already working");
         if (resume && !store.threads(id!).some((thread) => thread.status === "held")) throw new HttpError(409, "nothing is waiting here");
         response.writeHead(200, { "content-type": "application/x-ndjson" });
-        await turn(id!, message, runtime, chosenModel, (line) => void (response.destroyed || response.write(line)), resume);
+        await turn(id!, message, runtime, chosenModel, (line) => void (response.destroyed || response.write(line)), resume, from);
         response.end();
         return;
       }

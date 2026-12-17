@@ -2,12 +2,28 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { type AgentSettings, defaultAgentSettings, maxThreadsAtOnce } from "@tandem/core";
 import { isModelSpec } from "@tandem/providers";
 
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+const isName = (value: unknown) => typeof value === "string" && value !== "" && value.length <= 200;
+const isRoute = (value: unknown) => isObject(value) && isName(value["to"]) && (value["then"] === undefined || isName(value["then"]));
+
+// Only the two names a route holds are kept.
+const known = (routing: NonNullable<AgentSettings["routing"]>) =>
+  Object.fromEntries(Object.entries(routing).map(([kind, { to, then }]) => [kind, { to, ...(then === undefined ? {} : { then }) }]));
+
 /** The known settings, or null when a value is not allowed. */
 function checked(value: Record<string, unknown>): AgentSettings | null {
-  const { showPlan, threads, model } = value;
+  const { showPlan, threads, model, routing, useFallback } = value;
   if (typeof showPlan !== "boolean" || !Number.isInteger(threads) || (threads as number) < 1 || (threads as number) > maxThreadsAtOnce) return null;
   if (model !== undefined && !isModelSpec(model)) return null;
-  return { showPlan, threads: threads as number, ...(model === undefined ? {} : { model }) };
+  if (useFallback !== undefined && typeof useFallback !== "boolean") return null;
+  if (routing !== undefined && !(isObject(routing) && Object.entries(routing).every(([kind, route]) => (kind === "code" || kind === "research") && isRoute(route)))) return null;
+  return {
+    showPlan,
+    threads: threads as number,
+    ...(model === undefined ? {} : { model }),
+    ...(routing === undefined ? {} : { routing: known(routing as NonNullable<AgentSettings["routing"]>) }),
+    ...(useFallback === undefined ? {} : { useFallback }),
+  };
 }
 
 export function loadAgentSettings(file: string): AgentSettings {

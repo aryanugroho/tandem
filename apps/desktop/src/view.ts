@@ -19,6 +19,8 @@ export type ThreadView = {
   worktree?: ThreadWorktree;
   /** The outside agent it runs on, when not the native loop. */
   runtime?: string;
+  /** The model it was routed to. */
+  model?: string;
   /** Who it took over from. */
   from?: string;
   /** Why a writing thread works in the project folder itself. */
@@ -86,8 +88,8 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
     }
     if (event.type === "thread-start") {
       const id = threadId!;
-      const { title, brief, edits = false, worktree, inPlace, runtime, from, fromThread } = event;
-      const place = { ...(worktree ? { worktree } : {}), ...(inPlace ? { inPlace } : {}), ...(runtime ? { runtime } : {}), ...(from ? { from } : {}) };
+      const { title, brief, edits = false, worktree, inPlace, runtime, model, from, fromThread } = event;
+      const place = { ...(worktree ? { worktree } : {}), ...(inPlace ? { inPlace } : {}), ...(runtime ? { runtime } : {}), ...(model ? { model } : {}), ...(from ? { from } : {}) };
       if (fromThread) {
         threads.get(fromThread)!.status = "moved";
         // Its card has nothing left to offer.

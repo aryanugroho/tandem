@@ -272,6 +272,14 @@ describe("the desktop UI, end to end", () => {
     await page.getByText("I'd use the first").waitFor();
     await shot("compare");
 
+    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("button", { name: "Agents", exact: true }).click();
+    await page.getByRole("combobox", { name: "Research", exact: true }).selectOption("Fake Agent");
+    await page.getByRole("combobox", { name: "Research, then" }).selectOption("anthropic:claude-opus-5-5");
+    await shot("routing");
+    await page.getByRole("combobox", { name: "Research", exact: true }).selectOption("");
+    await page.getByRole("button", { name: /^Back/ }).click();
+
     // The plan runs out: the thread waits, and another agent takes it over.
     await page.getByRole("textbox", { name: "Message" }).fill("Run it out");
     await page.keyboard.press("Enter");

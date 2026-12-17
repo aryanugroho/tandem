@@ -1,10 +1,12 @@
 import { type AgentSettings, maxThreadsAtOnce } from "@tandem/core";
 import { useEffect, useState } from "react";
-import type { Client } from "./api.ts";
+import type { Client, RuntimeChoice } from "./api.ts";
 import { BrandMark, Toggle } from "./parts.tsx";
 import { useProviders } from "./useProviders.ts";
 
 const row = "flex min-h-[52px] items-center gap-space-3 px-space-3 py-space-2 [&+&]:border-t [&+&]:border-line";
+
+const kinds = [["code", "Code"], ["research", "Research"]] as const;
 
 /** How the coordinator plans and hands work to threads. */
 export function Agents({ client, onError }: { client: Client; onError(cause: unknown): void }) {
@@ -15,6 +17,13 @@ export function Agents({ client, onError }: { client: Client; onError(cause: unk
     client.model().then((found) => setModel(found.model), onError);
   }, [client, onError]);
   const [providers] = useProviders(client, onError);
+  const [runtimes, setRuntimes] = useState<RuntimeChoice[]>([]);
+  useEffect(() => void client.runtimes().then(setRuntimes, onError), [client, onError]);
+  const installed = runtimes.filter((each) => each.installed);
+  const names = [
+    ...installed.map((each) => each.name),
+    ...providers.flatMap((provider) => provider.check?.models.map((each) => `${provider.id}:${each.id}`) ?? []),
+  ];
   const save = (change: Partial<AgentSettings>) =>
     client.saveAgents(change).then((saved) => {
       setSettings(saved);
@@ -67,6 +76,52 @@ export function Agents({ client, onError }: { client: Client; onError(cause: unk
         </label>
       </div>
       <p className="text-ui-meta text-ink-2">Threads that change files still run one at a time.</p>
+      <h3 className="mt-space-3 text-ui-label text-ink-2">Routing by task</h3>
+      <div className="flex flex-col rounded-radius-ml border border-line">
+        {kinds.map(([kind, label]) => {
+          const rule = settings.routing?.[kind];
+          const set = (to: string, then: string) => {
+            const routing = { ...settings.routing };
+            if (to) routing[kind] = { to, ...(then ? { then } : {}) };
+            else delete routing[kind];
+            void save({ routing });
+          };
+          const choice = (name: string, value: string, none: string, onChoose: (value: string) => void, disabled = false) => (
+            <select aria-label={name} value={value} disabled={disabled} onChange={(event) => onChoose(event.target.value)} className="max-w-[200px] min-w-0 rounded-radius-md border border-line bg-surface px-space-2 disabled:text-ink-2">
+              <option value="">{none}</option>
+              {/* A saved choice stays listed while its provider cannot be asked. */}
+              {value && !names.includes(value) && <option value={value}>{value}</option>}
+              <optgroup label="Agents">
+                {installed.map((each) => (
+                  <option key={each.id}>{each.name}</option>
+                ))}
+              </optgroup>
+              {providers.map((provider) => (
+                <optgroup key={provider.id} label={provider.name}>
+                  {provider.check?.models.map((each) => (
+                    <option key={each.id} value={`${provider.id}:${each.id}`}>
+                      {each.name}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+          );
+          return (
+            <div key={kind} className={row}>
+              <span className="mr-auto">{label}</span>
+              {choice(label, rule?.to ?? "", "Coordinator's model", (to) => set(to, rule?.then ?? ""))}
+              <span className="text-ui-meta text-ink-2">then</span>
+              {choice(`${label}, then`, rule?.then ?? "", "None", (then) => set(rule!.to, then), !rule)}
+            </div>
+          );
+        })}
+        <div className={row}>
+          <span className="mr-auto">Use the fallback when quota runs low</span>
+          <Toggle label="Use the fallback when quota runs low" on={settings.useFallback !== false} onChange={(useFallback) => void save({ useFallback })} />
+        </div>
+      </div>
+      <p className="text-ui-meta text-ink-2">A runtime or model chosen under a message wins over routing. Providers are compared only when you ask.</p>
     </div>
   );
 }
