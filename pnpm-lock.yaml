@@ -228,6 +228,9 @@ importers:
       '@ai-sdk/openai-compatible':
         specifier: ^3.0.107
         version: 3.0.107(zod@4.6.7)
+      '@tandem/core':
+        specifier: workspace:*
+        version: link:../core
       ai:
         specifier: 7.1.10
         version: 7.1.10(zod@4.6.7)
