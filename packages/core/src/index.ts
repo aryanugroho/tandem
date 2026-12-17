@@ -78,3 +78,15 @@ export type CheckpointFile = {
 
 /** `safe` touches nothing when any file was changed again since; `keep` skips those; `discard` overwrites them. */
 export type UndoMode = "safe" | "keep" | "discard";
+
+/** The reply languages a project can ask for. None means "answer in the language of the message". */
+export const replyLanguages = ["English", "Bahasa Indonesia", "Bahasa Indonesia, casual"] as const;
+
+export type ProjectSettings = {
+  language: (typeof replyLanguages)[number] | null;
+  /** Writing threads get their own git worktree. */
+  worktrees: boolean;
+  /** Files and folders you pinned: read into every chat, or named so they are read when a task needs them. */
+  context: { path: string; mode: "always" | "relevant" }[];
+};
+

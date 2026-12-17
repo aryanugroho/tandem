@@ -1,13 +1,16 @@
+import { existsSync, statSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
 import { homedir } from "node:os";
 import path from "node:path";
-import { runTurn } from "@tandem/agent";
-import type { AgentEvent, Answer, ModelProvider, UndoMode } from "@tandem/core";
-import type { Store } from "@tandem/store";
+import { findInstructions, runTurn } from "@tandem/agent";
+import { type AgentEvent, type Answer, type ModelProvider, type ProjectSettings, replyLanguages, type UndoMode } from "@tandem/core";
+import { addMemory, editMemory, listMemory, removeMemory, type Store } from "@tandem/store";
 import {
   canonicalPath,
   describeChanges,
   type Folder,
+  isInside,
+  isNeverRead,
   perFile,
   redact,
   redoChanges,
@@ -55,18 +58,24 @@ function text(value: unknown, name: string): string {
 }
 
 // A project folder grants agents read access, so the whole disk or home directory is refused.
-function projectFolder(value: unknown): Folder {
+/** `own` are Tandem's folders: a project folder may not be, hold or sit inside any of them. */
+function projectFolder(value: unknown, own: string[]): Folder {
   const input = (value ?? {}) as Record<string, unknown>;
   const given = text(input["path"], "path");
   if (!path.isAbsolute(given)) throw new HttpError(400, "folder paths must be absolute");
   let real: string;
   try {
     real = canonicalPath(given);
+    if (!statSync(real).isDirectory()) throw new Error("not a folder");
   } catch {
     throw new HttpError(400, "the folder cannot be resolved");
   }
-  if (real === path.parse(real).root || real === canonicalPath(homedir())) {
+  // Also refuses the root and anything else that holds the home directory.
+  if (isInside(real, canonicalPath(homedir()))) {
     throw new HttpError(400, "pick a project folder, not the whole disk or your home directory");
+  }
+  if (own.some((folder) => isInside(folder, real) || isInside(real, folder))) {
+    throw new HttpError(400, "Tandem's own folders cannot be a project folder");
   }
   return { path: real, access: input["access"] === "ro" ? "ro" : "rw", trusted: input["trusted"] === true };
 }
@@ -131,6 +140,59 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
     }
   }
 
+  function projectNamed(id: string): string {
+    const project = store.project(id);
+    if (!project) throw new HttpError(404, "unknown project");
+    return project.name;
+  }
+
+  const own = () => [storageRoot, ...denied].map((folder) => canonicalPath(folder));
+
+  /** One project with everything its settings show. */
+  function described(id: string) {
+    const project = store.project(id)!;
+    const main = project.folders[0];
+    return {
+      ...project,
+      settings: store.projectSettings(id),
+      instructions: project.folders.flatMap((folder) => (existsSync(folder.path) ? findInstructions(folder.path) : [])),
+      memories: listMemory(storageRoot, project.name).length,
+      git: main !== undefined && existsSync(path.join(main.path, ".git")),
+    };
+  }
+
+  /** The settings in the body, checked, over the ones saved now. */
+  function changedSettings(id: string, body: Record<string, unknown>): ProjectSettings {
+    const next = store.projectSettings(id);
+    const folders = store.project(id)!.folders;
+    // Pins in a folder that was removed go with it.
+    next.context = next.context.filter((pin) => folders.some((folder) => isInside(folder.path, pin.path)));
+    if (body["language"] !== undefined) {
+      const language = replyLanguages.find((known) => known === body["language"]) ?? null;
+      if (language === null && body["language"] !== null) throw new HttpError(400, "unknown language");
+      next.language = language;
+    }
+    if (body["worktrees"] !== undefined) next.worktrees = body["worktrees"] === true;
+    if (body["context"] !== undefined) {
+      if (!Array.isArray(body["context"]) || body["context"].length > 50) throw new HttpError(400, "context must be a short list");
+      next.context = body["context"].map((value) => {
+        const input = (value ?? {}) as Record<string, unknown>;
+        const given = text(input["path"], "path");
+        let real: string;
+        try {
+          real = canonicalPath(path.resolve(folders[0]?.path ?? "/", given));
+          statSync(real);
+        } catch {
+          throw new HttpError(400, `${given} does not exist`);
+        }
+        if (!folders.some((folder) => isInside(folder.path, real))) throw new HttpError(400, `${given} is not in a project folder`);
+        if (isNeverRead(real)) throw new HttpError(400, `${given} is never read`);
+        return { path: real, mode: input["mode"] === "relevant" || statSync(real).isDirectory() ? "relevant" : "always" };
+      });
+    }
+    return next;
+  }
+
   return async (request, response) => {
     const url = new URL(request.url!, "http://localhost");
     const [first, id, action] = url.pathname.split("/").filter(Boolean);
@@ -146,11 +208,54 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
       case "POST projects": {
         const body = await readBody(request);
         const name = text(body["name"], "name");
-        const folders = Array.isArray(body["folders"]) ? body["folders"].map(projectFolder) : [];
+        const folders = Array.isArray(body["folders"]) ? body["folders"].map((folder) => projectFolder(folder, own())) : [];
         try {
           return sendJson(response, 201, store.createProject(name, folders));
         } catch (error) {
           throw new HttpError(400, (error as Error).message);
+        }
+      }
+      case "GET projects/:id":
+        projectNamed(id!);
+        return sendJson(response, 200, described(id!));
+      case "POST projects/:id": {
+        projectNamed(id!);
+        const body = await readBody(request);
+        // Folders first: pinned files must be inside what the project has afterwards.
+        if (body["folders"] !== undefined) {
+          // A running turn read the old folders and would keep using them.
+          if ([...running.keys()].some((sessionId) => store.session(sessionId)!.projectId === id)) {
+            throw new HttpError(409, "change folders after this project stops working");
+          }
+          if (!Array.isArray(body["folders"]) || body["folders"].length === 0) throw new HttpError(400, "a project needs a folder");
+          const folders = body["folders"].map((folder) => projectFolder(folder, own()));
+          if (new Set(folders.map((folder) => folder.path)).size !== folders.length) throw new HttpError(400, "a folder is listed twice");
+          store.setFolders(id!, folders);
+        }
+        store.saveProjectSettings(id!, changedSettings(id!, body));
+        return sendJson(response, 200, described(id!));
+      }
+      case "GET projects/:id/memory":
+        return sendJson(response, 200, listMemory(storageRoot, projectNamed(id!)));
+      // One entry is added, or the entry named in the body is changed or removed.
+      case "POST projects/:id/memory": {
+        const project = projectNamed(id!);
+        const body = await readBody(request);
+        const entry = body["entry"] === undefined ? null : text(body["entry"], "entry");
+        try {
+          if (entry !== null && body["remove"] === true) {
+            if (!removeMemory(storageRoot, project, entry)) throw new HttpError(404, "unknown memory");
+            return sendJson(response, 200, {});
+          }
+          const written = text(body["text"], "text");
+          if (redact(written) !== written) throw new HttpError(400, "this looks like it holds a secret, which is never saved to memory");
+          if (entry === null) {
+            return sendJson(response, 201, addMemory(storageRoot, project, { kind: "fact", source: "you", text: written }));
+          }
+          if (!editMemory(storageRoot, project, entry, written)) throw new HttpError(404, "unknown memory");
+          return sendJson(response, 200, {});
+        } catch (error) {
+          throw error instanceof HttpError ? error : new HttpError(400, (error as Error).message);
         }
       }
       case "GET sessions":

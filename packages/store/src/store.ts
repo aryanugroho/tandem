@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
-import type { AgentEvent, Message } from "@tandem/core";
+import type { AgentEvent, Message, ProjectSettings } from "@tandem/core";
 import { type Worktree, canonicalPath, type Change, type Folder } from "@tandem/tools";
 
 export type Project = { id: string; name: string; folders: Folder[] };
@@ -57,6 +57,7 @@ const migrations = [
      argv TEXT NOT NULL, origin TEXT NOT NULL, created_at INTEGER NOT NULL, uses INTEGER NOT NULL DEFAULT 0, used_at INTEGER,
      revision INTEGER NOT NULL, UNIQUE (project_id, argv));`,
   `ALTER TABLE threads ADD COLUMN worktree TEXT;`,
+  `ALTER TABLE projects ADD COLUMN settings TEXT NOT NULL DEFAULT '{}';`,
 ];
 
 /** "Allow this exact command" in one project. Stale once files changed after it was last approved. */
@@ -91,6 +92,18 @@ export function openStore(file: string) {
       "SELECT path, access, trusted FROM project_folders WHERE project_id = ? ORDER BY rowid",
       projectId,
     ).map((row) => ({ path: row.path, access: row.access, trusted: row.trusted === 1 }));
+
+  const addFolders = (projectId: string, folders: Folder[]) => {
+    for (const folder of folders) {
+      run(
+        "INSERT INTO project_folders (project_id, path, access, trusted) VALUES (?, ?, ?, ?)",
+        projectId,
+        folder.path,
+        folder.access,
+        folder.trusted ? 1 : 0,
+      );
+    }
+  };
 
   const projects = (): Project[] =>
     all<{ id: string; name: string }>("SELECT id, name FROM projects ORDER BY name").map((row) => ({
@@ -148,23 +161,37 @@ export function openStore(file: string) {
     projects,
     project: (id: string): Project | undefined => projects().find((project) => project.id === id),
 
+    projectSettings(projectId: string): ProjectSettings {
+      const [row] = all<{ settings: string }>("SELECT settings FROM projects WHERE id = ?", projectId);
+      return { language: null, worktrees: true, context: [], ...(JSON.parse(row?.settings ?? "{}") as Partial<ProjectSettings>) };
+    },
+    saveProjectSettings: (projectId: string, settings: ProjectSettings): void =>
+      void run("UPDATE projects SET settings = ? WHERE id = ?", JSON.stringify(settings), projectId),
+    /** Replaces a project's folders. Saved rules ask again: they were allowed for what was there before. */
+    setFolders(projectId: string, folders: Folder[]): void {
+      database.exec("BEGIN");
+      try {
+        run("DELETE FROM project_folders WHERE project_id = ?", projectId);
+        addFolders(projectId, folders);
+        run("UPDATE projects SET revision = revision + 1 WHERE id = ?", projectId);
+        database.exec("COMMIT");
+      } catch (error) {
+        database.exec("ROLLBACK");
+        throw error;
+      }
+    },
+
     createProject(name: string, folders: Folder[]): Project {
       if (!/^[\p{L}\p{N}][\p{L}\p{N} _.-]{0,63}$/u.test(name)) throw new Error("invalid project name");
+      // Names also name folders under ~/Tandem, where macOS ignores case.
+      if (projects().some((project) => project.name !== name && project.name.toLowerCase() === name.toLowerCase())) throw new Error("a project has this name");
       const id = randomUUID();
       // Folders are stored by their real location, so a later link swap cannot widen them.
       const canonical = folders.map((folder) => ({ ...folder, path: canonicalPath(folder.path) }));
       database.exec("BEGIN");
       try {
         run("INSERT INTO projects (id, name) VALUES (?, ?)", id, name);
-        for (const folder of canonical) {
-          run(
-            "INSERT INTO project_folders (project_id, path, access, trusted) VALUES (?, ?, ?, ?)",
-            id,
-            folder.path,
-            folder.access,
-            folder.trusted ? 1 : 0,
-          );
-        }
+        addFolders(id, canonical);
         database.exec("COMMIT");
       } catch (error) {
         database.exec("ROLLBACK");

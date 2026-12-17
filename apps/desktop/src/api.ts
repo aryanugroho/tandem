@@ -1,5 +1,7 @@
-import type { Answer, CheckpointFile, UndoMode } from "@tandem/core";
-import type { Project, Rule, Session, SessionSummary, StoredEvent } from "@tandem/store";
+import type { Answer, CheckpointFile, ProjectSettings, UndoMode } from "@tandem/core";
+import type { Memory, Project, Rule, Session, SessionSummary, StoredEvent } from "@tandem/store";
+
+export type ProjectDetails = Project & { settings: ProjectSettings; instructions: string[]; memories: number; git: boolean };
 
 export type Connection = { port: number; token: string };
 
@@ -32,6 +34,13 @@ export function createClient({ port, token }: Connection, fetcher: typeof fetch 
       json(`/approvals/${id}`, { approved: approved === "once" ? true : approved === "deny" ? false : approved }),
     openWorktree: (threadId: string, app: string) => json(`/threads/${threadId}/open`, { app }),
     removeWorktree: (threadId: string) => json(`/threads/${threadId}/remove`, {}),
+    project: (projectId: string) => json<ProjectDetails>(`/projects/${projectId}`),
+    updateProject: (projectId: string, change: Partial<ProjectSettings> & { folders?: Project["folders"] }) =>
+      json<ProjectDetails>(`/projects/${projectId}`, change),
+    memory: (projectId: string) => json<Memory[]>(`/projects/${projectId}/memory`),
+    addMemory: (projectId: string, text: string) => json<Memory>(`/projects/${projectId}/memory`, { text }),
+    editMemory: (projectId: string, entry: string, text: string) => json(`/projects/${projectId}/memory`, { entry, text }),
+    removeMemory: (projectId: string, entry: string) => json(`/projects/${projectId}/memory`, { entry, remove: true }),
     rules: () => json<Rule[]>("/rules"),
     saveRule: (sessionId: string, approvalId: string) => json<Rule>("/rules", { sessionId, approvalId }),
     revokeRule: (id: number) => json(`/rules/${id}/revoke`, {}),

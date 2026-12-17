@@ -10,7 +10,7 @@ Milestones here are a plan, not the PRD's contract.
 | m8ytFR | Thread detail | M1 | partial | Message a thread, Open in editor, cost |
 | uatn0d | Decision card from a thread | M2 | partial | Only its style, for plan approval; thread decisions not built |
 | X5En1Z | Thread needs you | M2 | partial | Ask why, ⌘↵, the pill above the composer, "Needs you" group in the panel |
-| NWbdTr | Open a thread worktree in your editor | M2 | partial | Diff size and Review diff on the card, pausing the thread while you edit, keyboard shortcuts, worktree settings, parallel writers |
+| NWbdTr | Open a thread worktree in your editor | M2 | partial | Diff size and Review diff on the card, pausing the thread while you edit, keyboard shortcuts, worktree settings, parallel writers. Failed and cancelled threads are committed too, so their work can be reviewed |
 | vyPCkF | Changes, review diff | M2 | partial | Open in, per-file diff in the panel only for one checkpoint at a time |
 | bbBCYr | Undo, a file changed since | M2 | partial | Who changed it and which lines, the banner in the panel |
 | BUpqp6 | Undo done, redo | M2 | built |  |
@@ -18,9 +18,9 @@ Milestones here are a plan, not the PRD's contract.
 | 7EUauw | Message hover actions | M2 | partial | Reactions, edit, forward, the more menu |
 | 1q0hy6 | Scrolled up, jump to latest | M2 | partial | Day and time separators |
 | DMPnAm | Attachments become mentions | M2 | todo |  |
-| S2v7Se | Project memory | M3 | todo |  |
-| EymOCM | Project settings, Folders | M3 | todo |  |
-| mkbx9Z | Project settings, General | M3 | todo |  |
+| S2v7Se | Project memory | M3 | done | "Add a fact" also on the filled tab. No "Edits in files stay live": the files are read on each request. |
+| EymOCM | Project settings, Folders | M3 | partial | No "Start from" or editable worktree folder and branch name; no MCP tab yet |
+| mkbx9Z | Project settings, General | M3 | partial | No coordinator model, Quota guard, "After merge" or Tandem Bot yet (later milestones) |
 | a7W8lf | Settings, Agents | M4 | todo |  |
 | 31yDbz | Tools and MCP in chat | M4 | todo |  |
 | iJBWlK | Settings, MCP servers | M4 | todo |  |

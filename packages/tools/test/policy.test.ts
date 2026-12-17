@@ -32,7 +32,10 @@ const command = (argv: string[], cwd = at("project")) => kind({ type: "command",
 describe("files", () => {
   it("asks before writing into a guarded folder, also one that does not exist yet", () => {
     const guarded = { ...policy, guarded: [at("project", "memory")] };
-    expect(decide("executor", { type: "write", path: at("project", "memory", "a.md") }, guarded).kind).toBe("ask");
+    expect(decide("executor", { type: "write", path: at("project", "memory", "a.md") }, guarded).kind).toBe("deny");
+    const projects = { ...policy, guarded: [at("project", "projects")] };
+    expect(decide("executor", { type: "write", path: at("project", "Projects", "x", "Memory", "a.md") }, projects).kind).toBe("deny");
+    expect(decide("executor", { type: "write", path: at("project", "projects", "x", "out.md") }, projects).kind).toBe("ask");
     expect(decide("executor", { type: "write", path: at("project", "a.md") }, guarded).kind).toBe("allow");
   });
   it("asks before changing a file that tells agents how to behave", () => {

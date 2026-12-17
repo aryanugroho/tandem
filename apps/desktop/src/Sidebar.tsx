@@ -10,7 +10,6 @@ type Props = {
   onAddProject(): void;
   onNewChat(projectId: string | null): void;
   onOpen(session: SessionSummary): void;
-  settings: boolean;
   onSettings(): void;
 };
 
@@ -27,7 +26,7 @@ function Row({ current, onClick, children }: { current: boolean; onClick(): void
   );
 }
 
-export function Sidebar({ projects, sessions, projectId, sessionId, onAddProject, onNewChat, onOpen, settings, onSettings }: Props) {
+export function Sidebar({ projects, sessions, projectId, sessionId, onAddProject, onNewChat, onOpen, onSettings }: Props) {
   const chats = (id: string | null) => sessions.filter((session) => session.projectId === id);
   const chatRow = (session: SessionSummary) => (
     <Row key={session.id} current={session.id === sessionId} onClick={() => onOpen(session)}>
@@ -62,7 +61,7 @@ export function Sidebar({ projects, sessions, projectId, sessionId, onAddProject
       <p className="mt-space-4 px-space-2 text-ui-label text-ink-2">Chats</p>
       {chats(null).map(chatRow)}
       <div className="mt-auto pt-space-4">
-        <Row current={settings} onClick={onSettings}>
+        <Row current={false} onClick={onSettings}>
           <Settings size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
           Settings
         </Row>

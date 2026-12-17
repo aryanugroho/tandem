@@ -19,7 +19,8 @@ const outcomes = { once: "Allowed", turn: "Allowed for this plan", deny: "Denied
 export function Approval({ item, who, running, onAnswer, project, onSaveRule }: Props) {
   const [saved, setSaved] = useState(false);
   const command = item.tool === "run_command";
-  const action = command ? "run a command in" : item.tool === "write_file" ? "write" : "edit";
+  const memory = item.tool === "remember";
+  const action = command ? "run a command in" : memory ? "save this to memory in" : item.tool === "write_file" ? "write" : "edit";
   if (item.answer || !running) {
     return (
       <p className="flex flex-wrap items-center gap-space-2 pl-[22px] text-ui-meta text-ink-2">
@@ -49,7 +50,7 @@ export function Approval({ item, who, running, onAnswer, project, onSaveRule }: 
       <p>
         I want to {action} {tilde(item.path)}. Allow it?
       </p>
-      <pre className="selectable max-h-[160px] overflow-auto rounded-radius-md border border-line bg-surface p-space-3 font-mono text-ui-small whitespace-pre-wrap">
+      <pre className={`selectable overflow-auto rounded-radius-md border border-line bg-surface p-space-3 font-mono text-ui-small whitespace-pre-wrap ${item.tool === "remember" ? "" : "max-h-[160px]"}`}>
         {item.preview}
       </pre>
       <p className="flex items-center gap-space-1 text-ui-meta text-ink-2">
@@ -60,9 +61,12 @@ export function Approval({ item, who, running, onAnswer, project, onSaveRule }: 
         <button type="button" onClick={() => onAnswer(item.approvalId, "once")} className="h-[26px] rounded-radius-md bg-accent px-space-3 text-ui-strong text-surface">
           Allow once
         </button>
-        <button type="button" onClick={() => onAnswer(item.approvalId, "turn")} className="h-[26px] rounded-radius-md border border-line bg-surface px-space-3">
-          Allow for this plan
-        </button>
+        {/* Every memory is asked about on its own. */}
+        {!memory && (
+          <button type="button" onClick={() => onAnswer(item.approvalId, "turn")} className="h-[26px] rounded-radius-md border border-line bg-surface px-space-3">
+            Allow for this plan
+          </button>
+        )}
         <button type="button" onClick={() => onAnswer(item.approvalId, "deny")} className="h-[26px] rounded-radius-md border border-line bg-surface px-space-3 text-danger">
           Deny
         </button>
