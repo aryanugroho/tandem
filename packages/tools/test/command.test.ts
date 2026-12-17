@@ -94,6 +94,12 @@ describe("run_command", () => {
     expect(output).toContain("[redacted]");
     expect(asked.at(-1)).toEqual({ tool: "run_command", path: at("project"), reason: "sh always needs approval", preview: expect.stringContaining('sh -c "pwd; echo') });
   });
+  it("refuses the network when it is turned off in Settings", async () => {
+    const off = { ...policy, asks: { trustedWrites: "allow" as const, outsideWrites: "ask" as const, commands: "ask" as const, network: "never" as const } };
+    const tool = commandTool("executor", off, at("project"), { approve: async () => true, sandbox: shim });
+    await expect(tool.run({ argv: ["echo", "hi"], network: true }, new AbortController().signal)).rejects.toThrow("turned off");
+  });
+
   it("runs a saved command without asking, except when it wants the network", async () => {
     const before = asked.length;
     await run({ argv: ["echo", "saved"] });

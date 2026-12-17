@@ -1,3 +1,4 @@
+import { defaultPermissions, heldBack } from "@tandem/core";
 import { buildContext } from "../src/context.ts";
 import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -6,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AgentEvent, ModelEvent, ModelProvider } from "@tandem/core";
 import { addMemory, ensureStorage, listMemory, openStore } from "@tandem/store";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { type McpSession, type PreparedRuntime, runTurn, type TurnOptions } from "../src/index.ts";
 import { callTool, fakeProvider, say } from "./fake.ts";
 
@@ -111,6 +112,26 @@ describe("runTurn", () => {
     await runTurn({ ...options, agents: { showPlan: false, threads: 1 }, approve: async () => "deny" });
     expect(peak).toBe(1);
     expect(events.find((entry) => entry.event.type === "plan-answer")!.event).toMatchObject({ approved: true });
+  });
+
+  it("asks before more than three threads run at once, also with plans off", async () => {
+    const asked = async (manyThreads: "ask" | "allow") => {
+      const fake = fakeProvider([plan(4), say("a"), say("b"), say("c"), say("d"), say("ok")]);
+      const { options } = setup(fake.provider);
+      const approve = vi.fn(async () => "deny" as const);
+      const agents = { showPlan: false, threads: 5 };
+      await runTurn({ ...options, agents, permissions: { ...defaultPermissions, manyThreads }, approve });
+      return approve.mock.calls.length;
+    };
+    expect(await asked("ask")).toBe(1);
+    expect(await asked("allow")).toBe(0);
+  });
+
+  it("marks a thread stopped by the spend limit as held back", async () => {
+    const fake = fakeProvider([plan(1), new Error(heldBack), say("ok")]);
+    const { store, session, options } = setup(fake.provider);
+    await runTurn(options);
+    expect(store.threads(session.id)[0]).toMatchObject({ status: "held", result: heldBack });
   });
 
   it("starts nothing when the plan is rejected or malformed", async () => {
@@ -255,12 +276,15 @@ describe("runTurn", () => {
   });
 
   it("says when it summarized a long conversation", async () => {
-    const fake = fakeProvider([say("one"), say("two"), say("the summary"), say("three")]);
+    const used = { type: "usage", inputTokens: 1, outputTokens: 1, cost: 0.5 } as const;
+    const fake = fakeProvider([say("one"), say("two"), [...say("the summary"), used], say("three")]);
     const { events, options } = setup(fake.provider);
     await runTurn(options);
     await runTurn(options);
     await runTurn({ ...options, compactAfter: 10 });
     expect(events.filter((entry) => entry.event.type === "compacted")).toHaveLength(1);
+    // The summary call costs money too.
+    expect(events.map((entry) => entry.event)).toContainEqual(used);
     expect(fake.requests.at(-1)!.messages[0]).toMatchObject({ text: expect.stringContaining("the summary") });
   });
 

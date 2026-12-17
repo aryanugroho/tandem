@@ -1,9 +1,10 @@
-import type { Answer } from "@tandem/core";
+import { type Answer, heldBack } from "@tandem/core";
 import { Copy, FileText, ListTodo, Lock, Plug, ScrollText, SquarePen } from "@wonderblok/icons/react";
 import { useState } from "react";
 import type { Client } from "./api.ts";
 import { Approval } from "./Approval.tsx";
 import { ChangesCard } from "./Changes.tsx";
+import { HeldCard } from "./HeldCard.tsx";
 import { BrandMark, mcpCall, StateIcon, StepRow, TandemMark } from "./parts.tsx";
 import { clock, compactCount, type Item, tilde, type ThreadView, type View } from "./view.ts";
 
@@ -21,6 +22,9 @@ type Props = {
   project: string | undefined;
   onSaveRule(approvalId: string): Promise<boolean>;
   onOpenThread(id: string): void;
+  /** Goes on after a run stopped at the spend limit, and changes that limit. */
+  onContinue(): void;
+  onLimit(): void;
 };
 
 type PlanProps = Pick<Props, "view" | "running" | "onAnswer" | "onOpenThread"> & { item: Extract<Item, { kind: "plan" }> };
@@ -197,6 +201,10 @@ export function Transcript(props: Props) {
               {thread.title} {thread.status === "completed" ? "finished" : thread.status} · {clock(item.at)}
             </p>
           );
+        }
+        if (item.kind === "notice" && item.text === heldBack) {
+          // Only the last one can still be acted on.
+          return <HeldCard key={item.seq} {...props} current={!running && index === view.items.length - 1} />;
         }
         if (item.kind === "notice") {
           return (

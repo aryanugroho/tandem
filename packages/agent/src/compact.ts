@@ -1,4 +1,4 @@
-import type { Message, ModelProvider } from "@tandem/core";
+import type { Message, ModelEvent, ModelProvider } from "@tandem/core";
 import type { Store } from "@tandem/store";
 import { redact, wrapUntrusted } from "@tandem/tools";
 
@@ -29,6 +29,8 @@ export type CompactOptions = {
   sessionId: string;
   signal: AbortSignal;
   limit?: number;
+  /** What the summary call used, so it is recorded and counts towards the spend limit. */
+  onUsage?(event: ModelEvent & { type: "usage" }): void;
 };
 
 /**
@@ -52,6 +54,7 @@ export async function history(options: CompactOptions): Promise<{ messages: Mess
     try {
       for await (const event of provider.stream({ system, messages: [{ role: "user", text: transcript.join("\n\n") }], tools: [], signal })) {
         if (event.type === "text") next += event.text;
+        if (event.type === "usage") options.onUsage?.(event);
       }
     } catch {
       // Without a summary the turn goes on with the full history.

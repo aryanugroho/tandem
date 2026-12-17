@@ -51,7 +51,7 @@ export type AgentEvent =
   | { type: "thread-start"; title: string; brief: string; edits?: boolean; servers?: string[]; worktree?: ThreadWorktree; inPlace?: string; runtime?: string }
   | { type: "worktree-removed"; branchKept: boolean }
   /** For a thread with its own checkout: the commit made of its changes, or why there is none. */
-  | { type: "thread-end"; status: "completed" | "failed" | "cancelled"; commit?: string; uncommitted?: string }
+  | { type: "thread-end"; status: "completed" | "failed" | "cancelled" | "held"; commit?: string; uncommitted?: string }
   | { type: "text"; text: string }
   | { type: "tool-start"; call: ToolCall }
   /** `output` is kept for commands and MCP tools, whose result the app shows. */
@@ -108,3 +108,21 @@ export type ModelInfo = { id: string; name: string };
 export type ProviderCheck = { status: "ok" | "rejected" | "no-credit" | "unreachable"; message?: string; models: ModelInfo[] };
 /** A provider as the app may see it: `key` is masked, never the key itself. */
 export type ProviderInfo = { id: string; name: string; local: boolean; key: string | null; fromEnv: boolean };
+
+/** What Tandem's own tools may do without asking. Each choice is as strict as the default or stricter, bar `manyThreads`. */
+export type Permissions = {
+  /** Writes in the storage folder and folders marked trusted. */
+  trustedWrites: "allow" | "ask";
+  outsideWrites: "ask" | "never";
+  commands: "ask" | "never";
+  /** A command reaching another machine. */
+  network: "ask" | "never";
+  /** More than three threads running at once, also when plans are not shown. */
+  manyThreads: "ask" | "allow";
+};
+export const defaultPermissions: Permissions = { trustedWrites: "allow", outsideWrites: "ask", commands: "ask", network: "ask", manyThreads: "ask" };
+export type PermissionSettings = Permissions & { limitSpend: boolean; dailyLimitUsd: number };
+/** Today's spend on priced API calls. `limitUsd` includes what was allowed on top for today. */
+export type Spend = { limited: boolean; limitUsd: number; spentUsd: number };
+/** Why a run stopped at the daily limit. */
+export const heldBack = "held back by the spend limit";

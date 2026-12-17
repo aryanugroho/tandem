@@ -16,6 +16,8 @@ export type Policy = {
   allowedHosts: string[];
   /** Tandem's own data: the launch token there would let an agent approve itself. */
   denied?: string[];
+  /** The user's stricter choices in Settings. */
+  asks?: { trustedWrites: "allow" | "ask"; outsideWrites: "ask" | "never"; commands: "ask" | "never"; network: "ask" | "never" };
   /** Folders where every write asks, such as saved memory. */
   guarded?: string[];
   /** Folders nobody reaches except through a project folder listed inside them: threads' worktrees. */
@@ -90,6 +92,7 @@ function decideCommand(argv: string[], cwd: string, policy: Policy): Decision {
     return { kind: "deny", reason: "working directory is outside the project folders" };
   }
   const ask = (reason: string): Decision => ({ kind: "ask", reason, path: directory });
+  if (policy.asks?.commands === "never") return { kind: "deny", reason: "running commands is turned off in Settings" };
   const never = whyNoRule(argv);
   if (never) return ask(never);
   const saved = policy.rules.some(
@@ -123,7 +126,10 @@ export function decide(role: Role, action: Action, policy: Policy): Decision {
   if (action.type === "read") {
     return folder ? { kind: "allow", path: target } : { kind: "deny", reason: "outside the project folders" };
   }
-  if (!folder) return { kind: "ask", reason: "writing outside the project folders", path: target };
+  if (!folder) {
+    if (policy.asks?.outsideWrites === "never") return { kind: "deny", reason: "writing outside the project folders is turned off in Settings" };
+    return { kind: "ask", reason: "writing outside the project folders", path: target };
+  }
   if (folder.access === "ro") return { kind: "deny", reason: "this folder is read-only" };
   // Case-folded: a folder that does not exist yet keeps the case it was asked for.
   const guarded = (policy.guarded ?? [])
@@ -147,5 +153,6 @@ export function decide(role: Role, action: Action, policy: Policy): Decision {
   if (action.type === "delete" && !action.checkpointed) {
     return { kind: "ask", reason: "deleting without a checkpoint", path: target };
   }
+  if (policy.asks?.trustedWrites === "ask") return { kind: "ask", reason: "you ask to approve every write", path: target };
   return { kind: "allow", path: target };
 }

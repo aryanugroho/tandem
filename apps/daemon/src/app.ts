@@ -22,6 +22,7 @@ import {
 import { loadAgentSettings, saveAgentSettings } from "./agents.ts";
 import type { McpService } from "./mcp.ts";
 import { isEditor, openWith } from "./open.ts";
+import type { PermissionService } from "./permissions.ts";
 import type { ProviderService } from "./providers.ts";
 import { type Handler, HttpError, sendJson } from "./server.ts";
 
@@ -42,6 +43,7 @@ export type AppOptions = {
   /** Where the coordinator settings are kept. */
   agentsFile: string;
   providers: ProviderService;
+  permissions: PermissionService;
 };
 
 const maxBodyBytes = 1024 * 1024;
@@ -98,7 +100,7 @@ function projectFolder(value: unknown, own: string[]): Folder {
   return { path: real, access: input["access"] === "ro" ? "ro" : "rw", trusted: input["trusted"] === true };
 }
 
-export function createApp({ store, storageRoot, denied, provider, model, open = openWith, runtimes = installable, agentHomes, mcp, agentsFile, providers }: AppOptions): Handler {
+export function createApp({ store, storageRoot, denied, provider, model, open = openWith, runtimes = installable, agentHomes, mcp, agentsFile, providers, permissions }: AppOptions): Handler {
   const running = new Map<string, AbortController>();
   // Keyed by plan or approval id. A client that reconnects finds what is still waiting on its session.
   const approvals = new Map<string, { sessionId: string; answer: (answer: Answer) => void }>();
@@ -151,7 +153,8 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
         ...(runtime ? { runtime } : {}),
         ...(servers ? { mcp: servers } : {}),
         agents: loadAgentSettings(agentsFile),
-        provider: provider(chosenModel),
+        permissions: permissions.choices(),
+        provider: permissions.guard(chosenModel ?? model(), provider(chosenModel)),
         signal: controller.signal,
         approve,
         emit,
@@ -234,6 +237,17 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
         if (!saved) throw new HttpError(400, "unknown coordinator setting");
         return sendJson(response, 200, saved);
       }
+      case "GET permissions":
+        return sendJson(response, 200, permissions.settings());
+      case "POST permissions": {
+        const saved = permissions.save(await readBody(request));
+        if (!saved) throw new HttpError(400, "unknown permission setting");
+        return sendJson(response, 200, saved);
+      }
+      case "GET spend":
+        return sendJson(response, 200, permissions.spend());
+      case "POST allowance":
+        return sendJson(response, 200, permissions.allow());
       case "GET providers":
         return sendJson(response, 200, providers.list());
       case "GET providers/:id/check":

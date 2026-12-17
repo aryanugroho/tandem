@@ -113,6 +113,7 @@ export function commandTool(role: Role, policy: Policy, cwd: string, options: Co
       const { argv, network } = argumentsOf(input);
       const decision = decide(role, { type: "command", argv, cwd }, policy);
       if (decision.kind === "deny") throw new Error(decision.reason);
+      if (network && policy.asks?.network === "never") throw new Error("network for commands is turned off in Settings");
       const shown = showCommand(argv);
       if (shown.length > maxShown) throw new Error("the command is too long to show for approval; put it in a script file");
       if (decision.kind === "ask" || network) {

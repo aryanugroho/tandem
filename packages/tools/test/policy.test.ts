@@ -112,6 +112,17 @@ describe("network", () => {
   });
 });
 
+describe("the user's stricter choices", () => {
+  const strict: Policy = { ...policy, asks: { trustedWrites: "ask", outsideWrites: "never", commands: "never", network: "never" } };
+  const write = (file: string) => decide("executor", { type: "write", path: file }, strict);
+
+  it("asks for every write in a trusted folder, and refuses writes outside and commands", () => {
+    expect(write(at("project", "a.ts"))).toMatchObject({ kind: "ask", reason: "you ask to approve every write" });
+    expect(write(at("elsewhere.ts"))).toMatchObject({ kind: "deny" });
+    expect(decide("executor", { type: "command", argv: ["pnpm", "test"], cwd: at("project") }, strict)).toMatchObject({ kind: "deny" });
+  });
+});
+
 describe("isNeverRead", () => {
   it.each([".env", ".ENV", "a/.env.local", "a/b.pem", "keys/x", "/h/.ssh/config", "id_ed25519", "a/.npmrc"])(
     "blocks %s",

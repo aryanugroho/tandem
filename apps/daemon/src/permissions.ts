@@ -1,0 +1,107 @@
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { defaultPermissions, heldBack, type ModelProvider, type Permissions, type PermissionSettings, type Spend } from "@tandem/core";
+import type { Store } from "@tandem/store";
+
+/** `limitSpend` is absent until the user touches the switch: the limit is then on once there is a key to spend with. */
+type Saved = Omit<PermissionSettings, "limitSpend"> & { limitSpend?: boolean; extra?: { day: string; usd: number } };
+
+const choices = {
+  trustedWrites: ["allow", "ask"],
+  outsideWrites: ["ask", "never"],
+  commands: ["ask", "never"],
+  network: ["ask", "never"],
+  manyThreads: ["ask", "allow"],
+} as const;
+const defaults: Saved = { ...defaultPermissions, dailyLimitUsd: 5 };
+const maxDailyLimit = 10_000;
+
+/** The known settings, or null when a value is not allowed. */
+function checked(value: Record<string, unknown>): Saved | null {
+  const result: Record<string, unknown> = {};
+  for (const [name, allowed] of Object.entries(choices)) {
+    if (!(allowed as readonly unknown[]).includes(value[name])) return null;
+    result[name] = value[name];
+  }
+  const { dailyLimitUsd: limit, limitSpend, extra } = value;
+  if (typeof limit !== "number" || !(limit >= 0 && limit <= maxDailyLimit)) return null;
+  if (limitSpend !== undefined && typeof limitSpend !== "boolean") return null;
+  const bonus = extra as Saved["extra"];
+  if (bonus !== undefined && !(typeof bonus?.day === "string" && Number.isFinite(bonus.usd))) return null;
+  return { ...(result as typeof defaultPermissions), dailyLimitUsd: limit, ...(limitSpend === undefined ? {} : { limitSpend }), ...(bonus ? { extra: bonus } : {}) };
+}
+
+export type PermissionOptions = { file: string; store: Store; hasKey(): boolean };
+
+/** What agents may do without asking, and the daily dollar limit on API keys. */
+export function createPermissions({ file, store, hasKey }: PermissionOptions) {
+  const load = (): Saved => {
+    if (!existsSync(file)) return defaults;
+    // A broken file is an error: defaults could be more permissive than what was saved.
+    let saved: Saved | null = null;
+    try {
+      saved = checked({ ...defaults, ...(JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>) });
+    } catch {
+      // Not JSON: the same error, so the file to fix is named.
+    }
+    if (!saved) throw new Error(`${file} holds a setting that is not allowed; fix or remove it`);
+    return saved;
+  };
+  const write = (next: Saved) => {
+    writeFileSync(`${file}.new`, JSON.stringify(next), { mode: 0o600 });
+    renameSync(`${file}.new`, file);
+  };
+  const settings = (): PermissionSettings => {
+    const { extra: _, limitSpend, ...saved } = load();
+    return { ...saved, limitSpend: limitSpend ?? hasKey() };
+  };
+  const today = () => new Date().toDateString();
+  const extraToday = (saved: Saved) => (saved.extra?.day === today() ? saved.extra.usd : 0);
+  const spentUsd = () => store.spentSince(new Date().setHours(0, 0, 0, 0));
+  const spend = (): Spend => {
+    const saved = load();
+    return { limited: settings().limitSpend, limitUsd: saved.dailyLimitUsd + extraToday(saved), spentUsd: spentUsd() };
+  };
+  // Read at each use, so a choice made stricter reaches a turn already running.
+  const live = Object.defineProperties(
+    {},
+    Object.fromEntries(Object.keys(defaultPermissions).map((name) => [name, { get: () => load()[name as keyof Permissions] }])),
+  ) as Permissions;
+  return {
+    settings,
+    spend,
+    /** What a turn needs: read from the file alone, without asking the Keychain for keys. */
+    choices(): Permissions {
+      load(); // A broken file stops the turn before it starts.
+      return live;
+    },
+    save(body: Record<string, unknown>): PermissionSettings | null {
+      const { extra: _, ...change } = body;
+      const next = checked({ ...load(), ...change });
+      if (!next) return null;
+      write(next);
+      return settings();
+    },
+    /** Room for one more dollar, for today only: spend can already be past the limit. */
+    allow(): Spend {
+      const saved = load();
+      const limit = Math.max(saved.dailyLimitUsd + extraToday(saved), spentUsd());
+      write({ ...saved, extra: { day: today(), usd: limit + 1 - saved.dailyLimitUsd } });
+      return spend();
+    },
+    /** A model whose calls are priced stops once the day's limit is reached. */
+    guard(model: string, provider: ModelProvider): ModelProvider {
+      // shortcut: only Claude prices are known, so only Claude calls are counted and held, and a call is held once
+      // the limit is reached rather than when it would cross it; estimate the next call when prices cover more.
+      if (!model.startsWith("anthropic:")) return provider;
+      return {
+        stream(request) {
+          const saved = load();
+          // A priced call means there is a key to spend with, so only an explicit "off" lifts the limit.
+          if (saved.limitSpend !== false && spentUsd() >= saved.dailyLimitUsd + extraToday(saved)) throw new Error(heldBack);
+          return provider.stream(request);
+        },
+      };
+    },
+  };
+}
+export type PermissionService = ReturnType<typeof createPermissions>;

@@ -32,7 +32,9 @@ describe("history", () => {
     const counted = { type: "usage", inputTokens: 1, outputTokens: 1 } as const;
     const fake = fakeProvider([[...say("we read sk-abcdefghijklmnopqrstuvwxyz"), counted], say("and more")]);
     const options = { ...session("one", "two", "three"), provider: fake.provider, limit: 10 };
-    const first = await history(options);
+    const used: unknown[] = [];
+    const first = await history({ ...options, onUsage: (event) => used.push(event) });
+    expect(used).toEqual([counted]);
     expect(first.compacted).toMatchObject({ count: 4, summary: "we read [redacted]" });
     expect(first.compacted!.tokensAfter).toBeLessThan(first.compacted!.tokensBefore);
     expect(first.messages.map((message) => message.role)).toEqual(["user", "user", "assistant", "tool", "assistant", "user", "assistant", "tool", "assistant"]);

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
-import { type AgentEvent, type AgentSettings, type Answer, defaultAgentSettings, type ModelProvider, type PlanTask, type ThreadWorktree, type Tool } from "@tandem/core";
+import { type AgentEvent, type AgentSettings, type Answer, defaultAgentSettings, defaultPermissions, heldBack, type Permissions, type ModelProvider, type PlanTask, type ThreadWorktree, type Tool } from "@tandem/core";
 import { addMemory, listMemory, maxMemoryText, memoryFolder, memoryKinds, type Project, type Store } from "@tandem/store";
 import {
   addWorktree,
@@ -42,6 +42,7 @@ export type TurnOptions = {
   /** The outside agent that runs this turn's threads, instead of the native loop. */
   runtime?: PreparedRuntime;
   agents?: AgentSettings;
+  permissions?: Permissions;
   /** Waits for the user's answer to a plan or an action. `deny` is also the answer after a cancel. */
   approve(id: string): Promise<Answer>;
   emit(threadId: string | null, event: AgentEvent): void;
@@ -245,7 +246,7 @@ function threadTool(
 
   async function runThread(task: PlanTask, signal: AbortSignal): Promise<string> {
     const thread = store.createThread({ sessionId, originMessage: origin, ...task });
-    let status: "completed" | "failed" | "cancelled" = "failed";
+    let status: "completed" | "failed" | "cancelled" | "held" = "failed";
     let result = "";
     let ending: { commit?: string; uncommitted?: string } = {};
     let started = false;
@@ -307,7 +308,10 @@ function threadTool(
       for await (const event of events) {
         options.emit(thread.id, event);
         if (event.type === "done") [status, result] = ["completed", event.text];
-        if (event.type === "failed") result = event.reason;
+        if (event.type === "failed") {
+          result = event.reason;
+          if (result === heldBack) status = "held";
+        }
         if (event.type === "cancelled") status = "cancelled";
       }
       if (runtime && task.servers?.length) result += `\n\nMCP servers are not available to ${runtime.name} yet, so it had none.`;
@@ -363,7 +367,9 @@ function threadTool(
       const planId = randomUUID();
       options.emit(null, { type: "plan", planId, tasks });
       const { showPlan, threads } = options.agents ?? defaultAgentSettings;
-      const approved = !showPlan || (await options.approve(planId)) !== "deny";
+      const workers = tasks.some((task) => task.edits) ? 1 : threads;
+      const many = (options.permissions ?? defaultPermissions).manyThreads === "ask" && Math.min(tasks.length, workers) > 3;
+      const approved = (!showPlan && !many) || (await options.approve(planId)) !== "deny";
       options.emit(null, { type: "plan-answer", planId, approved });
       if (!approved) return "The user rejected the plan. Nothing was started.";
       signal.throwIfAborted();
@@ -376,7 +382,6 @@ function threadTool(
         }
       };
       // shortcut: threads that edit run one at a time so they cannot clash; worktrees will let them run together.
-      const workers = tasks.some((task) => task.edits) ? 1 : threads;
       await Promise.all(Array.from({ length: workers }, worker));
       return reports.join("\n\n");
     },
@@ -412,6 +417,7 @@ export async function runTurn(options: TurnOptions): Promise<void> {
     },
     allowedHosts: [],
     denied: options.denied ?? [],
+    asks: options.permissions ?? defaultPermissions,
     guarded,
   };
   const cwd = policy.folders[0]!.path;
@@ -423,6 +429,7 @@ export async function runTurn(options: TurnOptions): Promise<void> {
     provider: options.provider,
     sessionId,
     signal: options.signal,
+    onUsage: (event) => emit(null, event),
     ...(options.compactAfter === undefined ? {} : { limit: options.compactAfter }),
   });
   if (compacted) emit(null, { type: "compacted", ...compacted });
