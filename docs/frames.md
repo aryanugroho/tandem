@@ -43,7 +43,7 @@ Milestones here are a plan, not the PRD's contract.
 | AHbBZU | Small window, Threads | M6 | partial | Threads tab at full width with Back to the chat. Missing: Artifacts and Browser tabs (M7, M10), Other work group, the ⌘1 hint (⌘1 opens the first project) |
 | uc7gAt | Links, sources and artifact in chat | M7 | todo |  |
 | KewX1Q | Artifacts from other tools | M7 | todo |  |
-| Sfbgke | Import into storage | M7 | todo |  |
+| Sfbgke | Import into storage | M7 | partial | Claude Code, Antigravity and Codex; copy, link or skip. Projects are matched by folder, not chosen per tool. No Move, no time estimate, no Cursor. Codex format unverified on a real install. |
 | 0RoTag | Settings, Storage | M7 | todo |  |
 | svhmuv | Onboarding 0, Welcome | M8 | todo |  |
 | Ns5u3u | Onboarding 1, Companion | M8 | todo |  |

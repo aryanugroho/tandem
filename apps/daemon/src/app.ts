@@ -2,6 +2,9 @@ import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
+import type { ImportMode } from "@tandem/core";
+import type { Roots } from "@tandem/importers";
+import { createImports } from "./imports.ts";
 import { type Contender, findInstructions, findProgram, type PreparedRuntime, type Runtime, runtimes as installable, runAcp, signInCommand, runTurn } from "@tandem/agent";
 import { type AgentEvent, type Answer, type ModelProvider, type ProjectSettings, replyLanguages, type UndoMode } from "@tandem/core";
 import { isModelSpec, type ProviderName, providerNames } from "@tandem/providers";
@@ -54,6 +57,8 @@ export type AppOptions = {
   providers: ProviderService;
   permissions: PermissionService;
   quota: QuotaService;
+  /** Where other tools keep their work. */
+  importRoots: Roots;
 };
 
 const maxBodyBytes = 1024 * 1024;
@@ -110,10 +115,11 @@ function projectFolder(value: unknown, own: string[]): Folder {
   return { path: real, access: input["access"] === "ro" ? "ro" : "rw", trusted: input["trusted"] === true };
 }
 
-export function createApp({ store, storageRoot, denied, provider, model, open = openWith, show = reveal, runtimes: builtIn = installable, customFile, secret, agentHomes, mcp, agentsFile, providers, permissions, quota }: AppOptions): Handler {
+export function createApp({ store, storageRoot, denied, provider, model, open = openWith, show = reveal, runtimes: builtIn = installable, customFile, secret, agentHomes, mcp, agentsFile, providers, permissions, quota, importRoots }: AppOptions): Handler {
   const running = new Map<string, AbortController>();
   // Keyed by plan or approval id. A client that reconnects finds what is still waiting on its session.
   const approvals = new Map<string, { sessionId: string; answer: (answer: Answer) => void }>();
+  const imports = createImports(store, storageRoot, importRoots);
   const activity = createActivity();
   const owner = firstName();
 
@@ -435,6 +441,17 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
       }
       case "GET home":
         return sendJson(response, 200, { ...activity.home(store), name: owner });
+      case "GET import":
+        return sendJson(response, 200, await imports.found());
+      // Which tools, and how: what is read comes from the scan, never from the request.
+      case "POST import": {
+        const choices = (await readBody(request))["choices"] ?? {};
+        try {
+          return sendJson(response, 200, await imports.run(choices as Record<string, ImportMode>));
+        } catch (error) {
+          throw new HttpError(409, (error as Error).message);
+        }
+      }
       // Reads only: what the user typed is matched as plain text.
       case "POST search": {
         const body = await readBody(request);

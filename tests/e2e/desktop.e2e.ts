@@ -15,6 +15,11 @@ const project = path.join(root, "restore-app");
 mkdirSync(project);
 writeFileSync(path.join(project, "restore.ts"), "export const restore = () => checkout();");
 const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: project });
+// What Claude Code would have left in this user's home; made up, and the only home the daemon looks in.
+const transcripts = path.join(root, ".claude", "projects", "restore-app");
+mkdirSync(transcripts, { recursive: true });
+const said = (role: string, content: string) => JSON.stringify({ type: role, cwd: project, message: { role, content } });
+writeFileSync(path.join(transcripts, "one.jsonl"), `${said("user", "Why does restore overwrite my changes?")}\n${said("assistant", "It runs checkout.")}\n`);
 git("init", "-q", "-b", "main");
 git("add", "restore.ts");
 git("commit", "-qm", "restore");
@@ -391,6 +396,12 @@ describe("the desktop UI, end to end", () => {
     await shot("mcp-calls");
 
     await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("button", { name: "Storage" }).click();
+    await page.getByText(/1 session · 1 project matched/).waitFor();
+    await shot("import");
+    await page.getByRole("button", { name: /Import 1 source/ }).click();
+    await page.getByRole("status", { name: "Import result" }).getByText("Brought in 1").waitFor();
+    await shot("imported");
     await page.getByRole("button", { name: "Agents" }).click();
     await page.getByRole("switch", { name: "Show a plan before starting threads" }).waitFor();
     await page.getByRole("combobox", { name: "Threads at once" }).selectOption("2");

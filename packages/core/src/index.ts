@@ -190,3 +190,28 @@ export type Home = {
   /** Finished threads, newest first. */
   threads: SearchResults["threads"];
 };
+
+/** What one other tool has on this machine, before anything is brought over. */
+export type ImportFound = {
+  tool: string;
+  name: string;
+  root: string;
+  sessions: number;
+  plans: number;
+  artifacts: number;
+  bytes: number;
+  /** Projects whose folder some of the work was done in. */
+  projects: string[];
+  /** Pieces already listed by Tandem. */
+  imported: number;
+  problems: string[];
+};
+export type ImportMode = "copy" | "link" | "skip";
+export type ImportResult = {
+  imported: number;
+  /** Already there with the same content. */
+  unchanged: number;
+  /** Where secrets were left out of what was read. */
+  secrets: { path: string; lines: number[] }[];
+  problems: string[];
+};

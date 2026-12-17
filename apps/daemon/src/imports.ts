@@ -1,0 +1,118 @@
+import { createHash } from "node:crypto";
+import { mkdir, rename, writeFile } from "node:fs/promises";
+import path from "node:path";
+import type { ImportFound, ImportMode, ImportResult } from "@tandem/core";
+import { type Item, read, type Roots, scan, type Tool, toolNames, tools } from "@tandem/importers";
+import type { Project, Store } from "@tandem/store";
+import { canonicalPath, isInside } from "@tandem/tools";
+
+/** The project whose folder the work was done in; the closest one when folders are nested. */
+function projectOf(projects: Project[], cwd: string | null): Project | undefined {
+  if (!cwd) return undefined;
+  let real: string;
+  try {
+    real = canonicalPath(cwd);
+  } catch {
+    // A folder that cannot be looked at belongs to no project.
+    return undefined;
+  }
+  return projects
+    .flatMap((project) => project.folders.map((folder) => ({ project, folder: folder.path })))
+    .filter(({ folder }) => isInside(folder, real))
+    .sort((a, b) => b.folder.length - a.folder.length)[0]?.project;
+}
+
+const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+
+export function createImports(store: Store, storageRoot: string, roots: Roots) {
+  let running = false;
+
+  const found = async () => {
+    const scans = [];
+    for (const tool of tools) {
+      const result = await scan(tool, roots);
+      if (result) scans.push(result);
+    }
+    return scans;
+  };
+
+  /** Where Tandem's copy of one item goes: with its project, or with the other artifacts. */
+  const copyPath = (item: Item, project: Project | undefined) => {
+    const home =
+      project && path.basename(project.name) === project.name && !/^\.\.?$/.test(project.name)
+        ? path.join(storageRoot, "projects", project.name)
+        : path.join(storageRoot, "artifacts");
+    const slug = item.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "untitled";
+    return path.join(home, "imports", item.tool, `${slug}-${sha(item.path).slice(0, 8)}.md`);
+  };
+
+  return {
+    /** The dry run: counts, sizes and matched projects. Nothing is written. */
+    async found(): Promise<ImportFound[]> {
+      const projects = store.projects();
+      const known = store.imports();
+      return (await found()).map(({ tool, root, items, problems }) => {
+        const count = (kind: Item["kind"]) => items.filter((item) => item.kind === kind).length;
+        return {
+          tool,
+          name: toolNames[tool],
+          root,
+          sessions: count("session"),
+          plans: count("plan"),
+          artifacts: count("artifact"),
+          bytes: items.reduce((sum, item) => sum + item.bytes, 0),
+          projects: [...new Set(items.flatMap((item) => projectOf(projects, item.cwd)?.name ?? []))].sort(),
+          imported: known.filter((entry) => entry.tool === tool).length,
+          problems,
+        };
+      });
+    },
+
+    async run(choices: Partial<Record<Tool, ImportMode>>): Promise<ImportResult> {
+      if (running) throw new Error("an import is already running");
+      running = true;
+      try {
+        const result: ImportResult = { imported: 0, unchanged: 0, secrets: [], problems: [] };
+        const projects = store.projects();
+        const known = new Map(store.imports().map((entry) => [entry.source, entry]));
+        const hashes = new Map([...known.values()].map((entry) => [entry.hash, entry.source]));
+        for (const { tool, items, problems } of await found()) {
+          const mode = choices[tool];
+          if (mode !== "copy" && mode !== "link") continue;
+          result.problems.push(...problems);
+          for (const item of items) {
+            try {
+              const content = await read(item);
+              const hash = sha(content.text);
+              const before = known.get(item.path);
+              // The same content under another name is the same work.
+              if ((before?.hash === hash && before.mode === mode) || (hashes.get(hash) ?? item.path) !== item.path) {
+                result.unchanged++;
+                continue;
+              }
+              const project = projectOf(projects, item.cwd);
+              let copy: string | null = null;
+              if (mode === "copy") {
+                copy = before?.copy ?? copyPath(item, project);
+                const about = [`From ${toolNames[tool]}`, new Date(item.at).toISOString().slice(0, 10), item.cwd].filter(Boolean).join(" · ");
+                await mkdir(path.dirname(copy), { recursive: true });
+                // Written beside and renamed, so that a copy is whole or not there.
+                await writeFile(`${copy}.part`, `# ${item.title}\n\n${about}\n\n${content.text}`);
+                await rename(`${copy}.part`, copy);
+              }
+              store.saveImport({ source: item.path, tool, kind: item.kind, mode, copy, hash, title: item.title, at: item.at, messages: content.messages, projectId: project?.id ?? null });
+              hashes.set(hash, item.path);
+              result.imported++;
+              if (content.secrets.length) result.secrets.push({ path: item.path, lines: content.secrets });
+            } catch (error) {
+              result.problems.push(`${item.path} could not be imported: ${(error as Error).message}`);
+            }
+          }
+        }
+        return result;
+      } finally {
+        running = false;
+      }
+    },
+  };
+}

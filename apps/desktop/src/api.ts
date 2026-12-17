@@ -1,4 +1,4 @@
-import type { Answer, CheckpointFile, ProjectSettings, UndoMode, AgentSettings, ProviderCheck, ProviderInfo, PermissionSettings, Spend, Quota, SearchResults, Home, Message } from "@tandem/core";
+import type { Answer, CheckpointFile, ProjectSettings, UndoMode, AgentSettings, ProviderCheck, ProviderInfo, PermissionSettings, Spend, Quota, SearchResults, Home, Message, ImportFound, ImportMode, ImportResult } from "@tandem/core";
 import type { Memory, Project, Rule, Session, SessionSummary, StoredEvent } from "@tandem/store";
 
 export type ProjectDetails = Project & { settings: ProjectSettings; instructions: string[]; memories: number; git: boolean };
@@ -68,6 +68,8 @@ export function createClient({ port, token }: Connection, fetcher: typeof fetch 
   return {
     model: () => json<{ model: string }>("/model"),
     home: () => json<Home>("/home"),
+    imports: () => json<ImportFound[]>("/import"),
+    runImport: (choices: Record<string, ImportMode>) => json<ImportResult>("/import", { choices }),
     search: (query: string, projectId: string | null, signal?: AbortSignal) => json<SearchResults>("/search", { query, projectId }, signal),
     revealFile: (projectId: string, path: string) => json(`/projects/${projectId}/reveal`, { path }),
     projects: () => json<Project[]>("/projects"),

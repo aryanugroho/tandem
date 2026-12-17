@@ -1,7 +1,8 @@
 import type { Project } from "@tandem/store";
-import { Bot, ChevronLeft, Folder, KeyRound, Lock, Plug } from "@wonderblok/icons/react";
+import { Bot, ChevronLeft, Folder, HardDrive, KeyRound, Lock, Plug } from "@wonderblok/icons/react";
 import { type ReactNode, useEffect, useState } from "react";
 import { Agents } from "./Agents.tsx";
+import { Import } from "./Import.tsx";
 import type { Client } from "./api.ts";
 import { McpServers } from "./Mcp.tsx";
 import { MemoryTab } from "./Memory.tsx";
@@ -11,7 +12,7 @@ import { ProjectTab } from "./ProjectTab.tsx";
 import { Rules } from "./Rules.tsx";
 
 /** Which settings page is open: one of the app's (saved rules unless `app` says otherwise), or one project. */
-export type SettingsPage = { projectId: string | null; app?: "mcp" | "agents" | "providers" | "rules"; tab?: "memory" };
+export type SettingsPage = { projectId: string | null; app?: "storage" | "mcp" | "agents" | "providers" | "rules"; tab?: "memory" };
 
 function Item({ current, onClick, children }: { current: boolean; onClick(): void; children: ReactNode }) {
   return (
@@ -37,6 +38,10 @@ export function SettingsNav({ projects, page, backTo, onPage, onBack }: NavProps
         {backTo ? `Back to ${backTo}` : "Back"}
       </Item>
       <p className="mt-space-4 px-space-2 text-ui-label text-ink-2">App</p>
+      <Item current={page.app === "storage"} onClick={() => onPage({ projectId: null, app: "storage" })}>
+        <HardDrive size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
+        Storage
+      </Item>
       <Item current={page.app === "agents"} onClick={() => onPage({ projectId: null, app: "agents" })}>
         <Bot size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
         Agents
@@ -114,6 +119,9 @@ export function SettingsScreen({ client, projects, page, pickFolder, onChanged, 
   if (!project && !page.app) {
     const rules = () => onPage({ projectId: null, app: "rules" });
     return appPage("Permissions and quota", "What agents can do without asking, and what happens when spend runs high.", <Permissions client={client} onRules={rules} onError={onError} />);
+  }
+  if (!project && page.app === "storage") {
+    return appPage("Import from other tools", "Bring work from other agents on this Mac into your storage folder, or just read it in place.", <Import client={client} onError={onError} />);
   }
   if (!project && page.app === "providers") {
     return appPage("Providers", "Who does the work and how they run.", <Providers client={client} onError={onError} />);

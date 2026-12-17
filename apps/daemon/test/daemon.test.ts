@@ -106,6 +106,18 @@ describe("access", () => {
     const answer = await call("/sessions", { headers: { origin: "tauri://localhost" } });
     expect(answer.status).toBe(200);
   });
+  it("shows and imports what other tools kept in the user's home", async () => {
+    expect((await call("/import")).body).toEqual([]);
+    expect((await call("/import", { body: {} })).body).toMatchObject({ imported: 0 });
+    const file = path.join(root, ".codex", "sessions", "2026", "12", "01", "one.jsonl");
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify({ type: "response_item", payload: { type: "message", role: "user", content: "Add a guard" } }));
+    expect((await call("/import")).body).toMatchObject([{ tool: "codex", sessions: 1 }]);
+    const both = await Promise.all([1, 2].map(() => call("/import", { body: { choices: { codex: "copy" } } })));
+    expect(both.map((answer) => answer.status).sort()).toEqual([200, 409]);
+    rmSync(path.join(root, ".codex"), { recursive: true });
+  });
+
   it("has default locations in the user's home", () => {
     expect(defaultPaths({}).storageRoot).toBe(path.join(homedir(), "Tandem"));
     expect(defaultPaths({}).dataDirectory).toContain("Application Support");
