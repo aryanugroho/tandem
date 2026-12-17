@@ -197,7 +197,15 @@ function handoff(store: Store, sessionId: string, threadId: string) {
   const calls = new Set(events.flatMap((event) => (event.type === "tool-start" ? [event.call.name] : [])));
   const task: PlanTask = { title, brief, ...(edits ? { edits } : {}), ...(servers ? { servers } : {}) };
   const left = [calls.size ? `Tools it used: ${[...calls].slice(-40).join(", ")}` : "", notes].filter(Boolean).join("\n\n");
-  return { task, from: runtime ?? tandem, left, branch: worktree?.branch };
+  // A waiting thread has both: why it waited, and its end.
+  const end = events.find((event) => event.type === "thread-end")!;
+  const { reason } = events.find((event) => event.type === "failed")!;
+  const changes = end.commit
+    ? " Its changes are already in your checkout."
+    : end.uncommitted
+      ? " Some of its changes could not be committed and are not in your checkout."
+      : "";
+  return { task, id: threadId, result: reason, from: runtime ?? tandem, left, changes, branch: worktree?.branch };
 }
 type Handoff = ReturnType<typeof handoff>;
 
@@ -274,7 +282,9 @@ function threadTool(
     let started = false;
     const start = (shown: { worktree?: ThreadWorktree; inPlace?: string }) => {
       started = true;
-      options.emit(thread.id, { type: "thread-start", ...task, ...shown, ...(runtime ? { runtime: runtime.name } : {}), ...(earlier ? { from: earlier.from } : {}) });
+      options.emit(thread.id, { type: "thread-start", ...task, ...shown, ...(runtime ? { runtime: runtime.name } : {}), ...(earlier ? { from: earlier.from, fromThread: earlier.id } : {}) });
+      // It no longer waits, so it is not carried on a second time.
+      if (earlier) store.finishThread(earlier.id, "moved", earlier.result);
     };
     try {
       // Writing threads get their own checkout in a git project; otherwise they edit in place.
@@ -313,7 +323,7 @@ function threadTool(
       const told = [system, ...sections].join("\n\n");
       const brief = earlier
         ? `${task.brief}\n\nAn earlier thread on ${earlier.from} stopped before it finished; go on from what it left.` +
-          (isolated && earlier.branch ? " Its changes are already in your checkout." : "") +
+          (isolated ? earlier.changes : "") +
           (earlier.left ? `\n${wrapUntrusted("the earlier thread's notes", earlier.left)}` : "")
         : task.brief;
       const native = () => runAgent({
@@ -370,7 +380,7 @@ function threadTool(
   /** One task, carried on by another agent when the first runs out and the user allowed that. */
   async function delegate(task: PlanTask, signal: AbortSignal): Promise<string> {
     const first = await runThread(task, signal, runtime);
-    const next = first.status === "held" && runtime ? options.switchTo?.(runtime.name) : undefined;
+    const next = first.status === "held" && runtime && !signal.aborted ? options.switchTo?.(runtime.name) : undefined;
     if (!next) return first.report;
     const second = await runThread(task, signal, next, handoff(store, sessionId, first.id));
     return `${first.report}\n\n${second.report}`;
@@ -385,7 +395,10 @@ function threadTool(
     options.emit(null, { type: "plan", planId, tasks: waiting.map((earlier) => earlier.task) });
     options.emit(null, { type: "plan-answer", planId, approved: true });
     const done = [];
-    for (const earlier of waiting) done.push({ title: earlier.task.title, ...(await runThread(earlier.task, signal, runtime, earlier)) });
+    for (const earlier of waiting) {
+      if (signal.aborted) break;
+      done.push({ title: earlier.task.title, ...(await runThread(earlier.task, signal, runtime, earlier)) });
+    }
     return done;
   }
 

@@ -48,7 +48,7 @@ export type AgentEvent =
   | { type: "changed"; checkpoint: number; path: string }
   | { type: "undone"; checkpoint: number; restored: string[]; kept: string[] }
   | { type: "redone"; checkpoint: number; restored: string[] }
-  | { type: "thread-start"; title: string; brief: string; edits?: boolean; servers?: string[]; worktree?: ThreadWorktree; inPlace?: string; runtime?: string; /** Who stopped, when this thread takes over from one. */ from?: string }
+  | { type: "thread-start"; title: string; brief: string; edits?: boolean; servers?: string[]; worktree?: ThreadWorktree; inPlace?: string; runtime?: string; /** Who stopped, and in which thread, when this one takes over. */ from?: string; fromThread?: string }
   | { type: "worktree-removed"; branchKept: boolean }
   /** For a thread with its own checkout: the commit made of its changes, or why there is none. */
   | { type: "thread-end"; status: "completed" | "failed" | "cancelled" | "held"; commit?: string; uncommitted?: string }

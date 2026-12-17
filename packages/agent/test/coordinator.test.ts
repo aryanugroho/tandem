@@ -482,18 +482,45 @@ describe("writing threads in a git project", () => {
     expect(second).toMatchObject({ runtime: "Other", from: "Fake", brief: first!.brief });
     // The next one starts with the first one's edits.
     expect(readFileSync(path.join(second!.worktree!.path, "half.txt"), "utf8")).toBe("x");
-    expect(auto.store.threads(auto.session.id).map((thread) => thread.status)).toEqual(["held", "held"]);
+    // Only the one still waiting can be carried on again.
+    expect(auto.store.threads(auto.session.id).map((thread) => thread.status)).toEqual(["moved", "held"]);
+    expect(second!.fromThread).toBe(auto.store.threads(auto.session.id)[0]!.id);
 
     const asked = app();
     await runTurn({ ...asked.options, switchTo: () => null });
     expect(starts(asked.events)).toHaveLength(1);
     const { runtime, ...own } = asked.options;
-    await runTurn({ ...own, resume: true, provider: fakeProvider([say("Finished it.")]).provider });
+    const taking = fakeProvider([say("Finished it.")]);
+    await runTurn({ ...own, resume: true, provider: taking.provider });
+    expect(JSON.stringify(taking.requests[0]!.messages)).toContain("already in your checkout");
     expect(starts(asked.events)[1]).toMatchObject({ from: "Fake" });
     expect(starts(asked.events)[1]!.runtime).toBeUndefined();
-    expect(asked.store.threads(asked.session.id).map((thread) => thread.status)).toEqual(["held", "completed"]);
+    expect(asked.store.threads(asked.session.id).map((thread) => thread.status)).toEqual(["moved", "completed"]);
     expect(asked.events.at(-1)!.event).toEqual({ type: "text", text: 'Carried on: "Outside" completed.' });
     expect(asked.store.messages(asked.session.id).at(-1)).toMatchObject({ role: "assistant", text: expect.stringContaining("Finished it.") });
+
+    // What could not be committed stayed behind, and the next one is told.
+    execFileSync("git", ["config", "user.name", ""], { cwd: repo });
+    const stuck = app();
+    await runTurn(stuck.options);
+    const told = fakeProvider([say("Again.")]);
+    const { runtime: _, ...rest } = stuck.options;
+    await runTurn({ ...rest, resume: true, provider: told.provider });
+    expect(JSON.stringify(told.requests[0]!.messages)).toContain("could not be committed");
+  });
+
+  it("stop carrying held work on when cancelled", async () => {
+    const tasks = ["a", "b"].map((title) => ({ title, brief: "b" }));
+    const made = setup(fakeProvider([callTool("start_threads", { tasks }), new Error(heldBack), new Error(heldBack), say("ok")]).provider);
+    const emit: TurnOptions["emit"] = (threadId, event) => (made.store.addEvent(made.session.id, threadId, event), made.options.emit(threadId, event));
+    await runTurn({ ...made.options, emit, agents: { showPlan: false, threads: 1 } });
+    const stop = new AbortController();
+    const stopping: TurnOptions["emit"] = (threadId, event) => {
+      emit(threadId, event);
+      if (event.type === "thread-start") stop.abort();
+    };
+    await runTurn({ ...made.options, emit: stopping, signal: stop.signal, resume: true });
+    expect(made.store.threads(made.session.id).map((thread) => thread.status)).toEqual(["moved", "held", "cancelled"]);
   });
 
   it("can be asked to carry on a thread of Tandem's own", async () => {

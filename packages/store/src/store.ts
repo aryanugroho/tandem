@@ -5,7 +5,7 @@ import { type Worktree, canonicalPath, type Change, type Folder } from "@tandem/
 
 export type Project = { id: string; name: string; folders: Folder[] };
 export type Session = { id: string; projectId: string | null };
-export type ThreadStatus = "running" | "completed" | "failed" | "cancelled" | "interrupted" | "held";
+export type ThreadStatus = "running" | "completed" | "failed" | "cancelled" | "interrupted" | "held" | "moved";
 export type Thread = {
   id: string;
   sessionId: string;

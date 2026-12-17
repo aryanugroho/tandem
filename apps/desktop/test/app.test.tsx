@@ -664,9 +664,12 @@ describe("plan windows", () => {
       stored({ type: "user", text: "Continue the held work." }),
       stored({ type: "thread-start", title: "Trace", brief: "b", from: "Claude Code" }, "t2"),
       stored({ type: "plan", planId: "p2", tasks: [{ title: "Again", brief: "b" }] }),
-      stored({ type: "thread-start", title: "Again", brief: "b", from: "Tandem's own agent", runtime: "Codex CLI" }, "t3"),
+      stored({ type: "thread-start", title: "Again", brief: "b", from: "Tandem's own agent", fromThread: "t2", runtime: "Codex CLI" }, "t3"),
     );
-    await me.click(await screen.findByRole("button", { name: "Open thread" }));
+    // The thread that was taken over loses its card.
+    await fake.emit(stored({ type: "thread-start", title: "Trace", brief: "b", from: "Claude Code", fromThread: "t1", runtime: "Gemini" }, "t4"));
+    expect(screen.queryByRole("region", { name: "Quota guard" })).toBeNull();
+    await me.click((await screen.findAllByRole("button", { name: "Open thread" })).at(-1)!);
     expect(screen.getByText(/Took over from Tandem's own agent's thread/)).toBeTruthy();
     expect(await screen.findByText(/Continued on Tandem's own agent\. It got the brief and the notes of Claude Code's thread/)).toBeTruthy();
     expect(screen.getByText(/Continued on Codex CLI/)).toBeTruthy();
