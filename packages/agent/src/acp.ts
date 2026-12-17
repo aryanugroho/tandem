@@ -4,8 +4,9 @@ import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { Readable, Writable } from "node:stream";
 import { client, ndJsonStream, PROTOCOL_VERSION, type RequestPermissionRequest, type RequestPermissionResponse } from "@agentclientprotocol/sdk";
-import type { Answer, AgentEvent } from "@tandem/core";
+import type { Answer, AgentEvent, Tool } from "@tandem/core";
 import { agentProfile, commandEnvironment, isDenied, isNeverRead, type Policy, redact } from "@tandem/tools";
+import { serveTools } from "./mcp-proxy.ts";
 import { killTree, visible } from "./process.ts";
 import { quotaWindows } from "./quota.ts";
 
@@ -129,6 +130,10 @@ export type AcpOptions = {
   /** False for research: requests to change files are refused without asking. */
   edits: boolean;
   signal: AbortSignal;
+  /** The MCP tools of its task, offered through Tandem. */
+  tools?: Tool[];
+  /** Told when the agent cannot take them. */
+  unreachable?(): void;
   /** Asks the user about one action the agent wants to take. Without it every action is refused. */
   approve?(request: AcpRequest): Promise<Answer>;
   /** Why a thread on this agent waits for its plan window, or null. */
@@ -186,7 +191,9 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
   }
   // The folders around locked files exist first, so the agent never needs to make or move them.
   for (const name of runtime.locked) mkdirSync(path.join(own, path.dirname(name)), { recursive: true });
-  const hidden = (text: string) => redact(text, runtime.secrets);
+  // The proxy's token joins them once there is one.
+  const secrets = [...(runtime.secrets ?? [])];
+  const hidden = (text: string) => redact(text, secrets);
   const environment: NodeJS.ProcessEnv = { ...commandEnvironment(env, temporary), ...runtime.env };
   environment["PATH"] = `${environment["PATH"]}:${path.join(env["HOME"] ?? homedir(), ".local/bin")}`;
   const installed = runtime.cli && findProgram(runtime.cli.command, env);
@@ -222,7 +229,7 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
     const files = (toolCall.locations ?? []).map((location) => path.resolve(cwd, location.path));
     if (files.some((file) => isNeverRead(file) || isDenied(policy, file))) return answer("reject_once");
     if (!options.edits && changing.has(toolCall.kind ?? "")) return answer("reject_once");
-    const preview = describe(toolCall, runtime.secrets);
+    const preview = describe(toolCall, secrets);
     if (preview.length > maxPreview) return answer("reject_once");
     const key = JSON.stringify([toolCall.kind, files, preview]);
     if (!allowed.has(key)) {
@@ -235,11 +242,19 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
 
   const app = client({ name: "tandem" }).onRequest("session/request_permission", ({ params }) => permission(params));
   const connection = app.connect(ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>));
+  let proxy: Awaited<ReturnType<typeof serveTools>> | undefined;
   try {
     signal.throwIfAborted();
     const agent = connection.agent;
-    await agent.request("initialize", { protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} });
-    const session = await agent.buildSession({ cwd, mcpServers: [], ...(runtime.meta ? { _meta: runtime.meta } : {}) }).start();
+    const { agentCapabilities } = await agent.request("initialize", { protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} });
+    if (options.tools?.length) {
+      if (agentCapabilities?.mcpCapabilities?.http) proxy = await serveTools(options.tools, signal);
+      else options.unreachable?.();
+    }
+    // In the request, not its environment or arguments, which other processes can read.
+    const mcpServers = proxy ? [{ type: "http" as const, name: "tandem", url: proxy.url, headers: [{ name: "Authorization", value: `Bearer ${proxy.token}` }] }] : [];
+    if (proxy) secrets.push(proxy.token);
+    const session = await agent.buildSession({ cwd, mcpServers, ...(runtime.meta ? { _meta: runtime.meta } : {}) }).start();
 
     const offered = session.modes?.availableModes.map((mode) => mode.id) ?? [];
     const mode = runtime.modes.find((id) => offered.includes(id));
@@ -252,7 +267,7 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
 
     let text = "";
     // The end of what was said waits for what follows, so a value cut in two is still hidden.
-    const tail = Math.max(0, ...(runtime.secrets ?? []).map((value) => value.length - 1));
+    const tail = Math.max(0, ...secrets.map((value) => value.length - 1));
     let waiting = "";
     function* rest(): Generator<AgentEvent> {
       if (!waiting) return;
@@ -279,7 +294,7 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
       }
       if (update.sessionUpdate === "agent_message_chunk" && update.content.type === "text") {
         waiting += update.content.text;
-        if (runtime.secrets?.length) waiting = hidden(waiting);
+        if (secrets.length) waiting = hidden(waiting);
         const delta = waiting.slice(0, Math.max(0, waiting.length - tail));
         waiting = waiting.slice(delta.length);
         text += delta;
@@ -324,6 +339,7 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
     yield signal.aborted ? { type: "cancelled" } : { type: "failed", reason: reason + hint, ...limited };
   } finally {
     signal.removeEventListener("abort", stop);
+    proxy?.close();
     connection.close();
     stop();
     await exited;

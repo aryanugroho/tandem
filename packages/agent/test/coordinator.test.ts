@@ -428,14 +428,6 @@ describe("writing threads in a git project", () => {
     expect(store.rules()[0]).toMatchObject({ stale: true });
   });
 
-  it("says an outside agent had none of the servers its task named", async () => {
-    const task = { title: "t", brief: `@@${JSON.stringify([{ say: "ok" }])}`, servers: ["linear"] };
-    const fake = fakeProvider([callTool("start_threads", { tasks: [task] }), say("summary")]);
-    const { options, store, session } = setup(fake.provider);
-    await runTurn({ ...options, runtime: outside });
-    expect(toolOutputs(store, session.id)[0]).toContain("MCP servers are not available to Fake yet, so it had none.");
-  });
-
   it("hold an outside agent whose plan window is used up, before a checkout or between steps", async () => {
     const waiting = fakeProvider([brief([{ say: "no" }], true), say("summary")]);
     const first = setup(waiting.provider);
@@ -912,6 +904,36 @@ describe("MCP servers in a turn", () => {
     const { options } = setup(fake.provider);
     await runTurn({ ...options, mcp: { session: session(asked), coordinator: false, askAll: true } });
     expect(asked[0]).toEqual({ only: expect.any(Array), readsOnly: true, askAll: true });
+  });
+
+  it("gives an outside agent the servers its task names through Tandem, or says it had none", async () => {
+    const task = { title: "t", brief: `@@${JSON.stringify([{ mcp: { tool: "linear__comment", args: { text: "hi" } } }])}`, servers: ["linear"] };
+    const agent = (...more: string[]): PreparedRuntime => ({
+      name: "Fake",
+      command: [process.execPath, fileURLToPath(new URL("./fake-acp.ts", import.meta.url)), "default default", ...more],
+      install: "add it",
+      modes: ["default"],
+      moveWith: { variable: "FAKE_HOME" },
+      signIn: "fake login",
+      securityTool: false,
+      locked: [],
+      profile: path.join(root, "agents", "fake-mcp"),
+    });
+    const run = async (runtime: PreparedRuntime) => {
+      const asked: unknown[] = [];
+      const fake = fakeProvider([threadsWith(task), say("summary")]);
+      const { options, events, store, session: chat } = setup(fake.provider);
+      await runTurn({ ...options, runtime, approve: async () => "once", mcp: { session: session(asked), coordinator: false, askAll: false } });
+      return { asked, events, result: toolOutputs(store, chat.id)[0], thread: store.threads(chat.id)[0]!.id };
+    };
+    const through = await run(agent());
+    // A thread that does not edit gets the tools that only read, and its approval sits on the thread.
+    expect(through.asked).toEqual([{ only: ["linear"], readsOnly: true, askAll: false }]);
+    expect(through.events.find((entry) => entry.event.type === "approval")).toMatchObject({ threadId: through.thread, event: { tool: "mcp", path: "linear · comment" } });
+    expect(through.result).toContain("sent");
+    expect(through.result).not.toContain("not available");
+
+    expect((await run(agent("no-mcp"))).result).toContain("MCP servers are not available to Fake, so it had none.");
   });
 
   it("saves the server when the answer is always, under who asked", async () => {

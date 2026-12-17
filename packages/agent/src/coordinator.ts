@@ -260,7 +260,7 @@ function threadTool(
   const servers = mcp?.session.servers ?? [];
 
   /** A thread on an outside agent: its own tools, held to the thread's checkout by the sandbox. */
-  function outside(agent: PreparedRuntime, scope: Policy, own: boolean, thread: string, edits: boolean, prompt: string, signal: AbortSignal) {
+  function outside(agent: PreparedRuntime, scope: Policy, own: boolean, thread: string, edits: boolean, prompt: string, signal: AbortSignal, offered: Tool[], unreachable: () => void) {
     // Only its own checkout is writable, not the rest of what a native thread may write.
     // A folder around the checkout (Tandem's own storage) is left out: making it read-only would close the checkout too.
     const around = (folder: Folder) => own && isInside(folder.path, scope.folders[0]!.path);
@@ -274,6 +274,8 @@ function threadTool(
       prompt,
       edits,
       signal,
+      tools: offered,
+      unreachable,
       held: () => options.held?.(agent.name) ?? null,
       async approve({ path: at, preview }) {
         const approvalId = randomUUID();
@@ -342,6 +344,9 @@ function threadTool(
           (isolated ? earlier.changes : "") +
           (earlier.left ? `\n${wrapUntrusted("the earlier thread's notes", earlier.left)}` : "")
         : task.brief;
+      // A research thread gets the tools that only read.
+      const fromServers = () => mcp?.session.tools(asker(thread.id), { only: task.servers ?? [], readsOnly: !task.edits, askAll: mcp.askAll }) ?? [];
+      let withoutServers = false;
       const native = () => runAgent({
         provider: model,
         system: told,
@@ -350,8 +355,7 @@ function threadTool(
         tools: [
           ...(task.edits ? tools("executor", thread.id, isolated?.policy) : readTools("researcher", policy, policy.folders[0]!.path)),
           ...(project && task.edits ? [rememberTool(options, project, thread.id, task.title)] : []),
-          // A research thread gets the tools that only read.
-          ...(mcp?.session.tools(asker(thread.id), { only: task.servers ?? [], readsOnly: !task.edits, askAll: mcp.askAll }) ?? []),
+          ...fromServers(),
         ],
         signal,
       });
@@ -360,7 +364,7 @@ function threadTool(
         : blocked
         ? [{ type: "failed", reason: blocked }]
         : runtime
-          ? outside(runtime, own, isolated !== null, thread.id, task.edits === true, `${told}\n\nYour brief:\n${brief}`, signal)
+          ? outside(runtime, own, isolated !== null, thread.id, task.edits === true, `${told}\n\nYour brief:\n${brief}`, signal, fromServers(), () => (withoutServers = true))
           : native();
       for await (const event of events) {
         // Carrying on would not keep its model or its own checkout, so a compared thread that stops has failed.
@@ -373,7 +377,7 @@ function threadTool(
         }
         if (event.type === "cancelled") status = "cancelled";
       }
-      if (runtime && task.servers?.length) result += `\n\nMCP servers are not available to ${runtime.name} yet, so it had none.`;
+      if (withoutServers) result += `\n\nMCP servers are not available to ${runtime!.name}, so it had none.`;
       // It may have changed things without asking, so saved rules ask again.
       if (runtime && isolated) store.touch([isolated.worktree.path], project!.id);
       if (isolated) {

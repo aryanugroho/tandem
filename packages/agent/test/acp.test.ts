@@ -2,9 +2,11 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, sy
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { AgentEvent } from "@tandem/core";
+import { request } from "node:http";
+import type { AgentEvent, Tool } from "@tandem/core";
 import type { Policy } from "@tandem/tools";
 import { afterAll, describe, expect, it } from "vitest";
+import { serveTools } from "../src/mcp-proxy.ts";
 import { type AcpOptions, type AcpRequest, findProgram, type PreparedRuntime, runAcp, runtimes, signInCommand } from "../src/acp.ts";
 
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "tandem-acp-")));
@@ -293,5 +295,62 @@ describe("runtimes", () => {
     writeFileSync(at("home", ".local", "bin", "mine"), "");
     chmodSync(at("home", ".local", "bin", "mine"), 0o755);
     expect(findProgram("mine", { HOME: at("home") })).toBe(at("home", ".local", "bin", "mine"));
+  });
+});
+
+describe("the MCP tools of a task", () => {
+  const tool = (name: string, run: Tool["run"]): Tool => ({ name, description: name, parameters: { type: "object" }, run });
+  const tools = [
+    tool("mcp__linear__echo", async (input) => `echoed ${JSON.stringify(input)}`),
+    tool("mcp__linear__fail", async () => {
+      throw new Error("not allowed");
+    }),
+  ];
+
+  it("reach the agent through Tandem, behind a token it never shows, until the thread ends", async () => {
+    const steps = [{ mcp: {} }, { mcp: { tool: "linear__echo", args: { a: 1 } } }, { mcp: { tool: "linear__fail" } }, { mcp: { tool: "nope" } }, { mcp: { token: "Bearer wrong" } }];
+    const { said } = await run(steps, { tools });
+    expect(said).toContain("linear__echo,linear__fail ");
+    expect(said).toContain('echoed {"a":1} ');
+    expect(said).toContain("error not allowed ");
+    expect(said).toContain("error no such tool ");
+    expect(said).toContain("401 ");
+    expect(said).toContain("given Bearer [redacted] ");
+  });
+
+  it("are left out for an agent that cannot take them", async () => {
+    let told = 0;
+    const agent = runtime("default,yolo yolo", { command: [process.execPath, fake, "default,yolo yolo", "no-mcp"] });
+    const { said } = await run([{ mcp: {} }], { tools, runtime: agent, unreachable: () => told++ });
+    expect([said, told]).toEqual(["no servers ", 1]);
+    expect((await run([{ mcp: {} }], { runtime: agent, unreachable: () => told++ })).said).toBe("no servers ");
+    expect(told).toBe(1);
+  });
+
+  it("are served only to the token, and not run for a caller that has left", async () => {
+    let waiting!: (signal: AbortSignal) => void;
+    const called = new Promise<AbortSignal>((resolve) => (waiting = resolve));
+    const slow = tool("mcp__s__wait", (_input, signal) => new Promise<string>((resolve) => (waiting(signal), signal.addEventListener("abort", () => resolve("left")))));
+    const proxy = await serveTools([slow], new AbortController().signal);
+    const headers = { authorization: `Bearer ${proxy.token}`, "content-type": "application/json", accept: "application/json, text/event-stream" };
+    const call = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "s__wait" } });
+
+    expect((await fetch(proxy.url, { method: "POST" })).status).toBe(401);
+    // Nothing to say and nothing to read: whatever the protocol answers, the server holds.
+    await (await fetch(proxy.url, { headers })).body?.cancel();
+    const big = await fetch(proxy.url, { method: "POST", headers, body: "x".repeat(4_000_001) }).then((response) => response.status, () => 413);
+    expect(big).toBe(413);
+    // A method no web request can carry ends the connection, not the daemon.
+    await new Promise<void>((resolve) => request(proxy.url, { method: "TRACE", headers }).on("error", () => resolve()).end());
+
+    const leaving = new AbortController();
+    const pending = fetch(proxy.url, { method: "POST", headers, body: call, signal: leaving.signal }).then((response) => response.text()).catch(() => "gone");
+    const signal = await called;
+    expect(signal.aborted).toBe(false);
+    leaving.abort();
+    await pending;
+    await new Promise((resolve) => signal.aborted ? resolve(null) : signal.addEventListener("abort", resolve));
+    proxy.close();
+    await expect(fetch(proxy.url, { headers })).rejects.toThrow();
   });
 });
