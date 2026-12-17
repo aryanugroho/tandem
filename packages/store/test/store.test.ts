@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -83,5 +83,37 @@ describe("store", () => {
     expect(() => store.createProject("b", [folder, folder])).toThrow("UNIQUE");
     expect(store.projects().map((project) => project.name)).toEqual(["a"]);
     store.close();
+  });
+});
+
+describe("saved rules", () => {
+  it("go stale when files under their project may have changed", () => {
+    const store = openStore(":memory:");
+    const base = realpathSync(mkdtempSync(path.join(tmpdir(), "tandem-rules-")));
+    const folder = (name: string) => [{ path: base + "/" + name, access: "rw" as const, trusted: true }];
+    mkdirSync(path.join(base, "a"));
+    mkdirSync(path.join(base, "ab"));
+    const a = store.createProject("a", folder("a"));
+    const b = store.createProject("ab", folder("ab"));
+    store.saveRule(a.id, ["pnpm", "test"], "the coordinator", store.revision(a.id));
+    store.saveRule(b.id, ["pnpm", "test"], "Tests", store.revision(b.id));
+    const stale = () => store.rules().map((rule) => rule.stale);
+
+    // A sibling whose name only starts the same way is left alone.
+    store.touch([base + "/a/src/x.ts"]);
+    expect(stale()).toEqual([true, false]);
+    // A folder above both covers both.
+    store.touch([base]);
+    expect(stale()).toEqual([true, true]);
+    store.renewRule(a.id, ["pnpm", "test"]);
+    store.ruleUsed(a.id, ["pnpm", "test"]);
+    expect(store.rules()[0]).toMatchObject({ project: "a", stale: false, uses: 1, usedAt: expect.any(Number) });
+    // Saving again keeps one rule, as approved now or as long ago as that approval.
+    expect(store.saveRule(a.id, ["pnpm", "test"], "other", 0)).toMatchObject({ stale: true, origin: "the coordinator" });
+    expect(store.rules()).toHaveLength(2);
+    expect(store.removeRule(store.rules()[0]!.id)).toBe(true);
+    expect(store.removeRule(999)).toBe(false);
+    store.close();
+    rmSync(base, { recursive: true, force: true });
   });
 });

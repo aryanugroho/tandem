@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Tool } from "@tandem/core";
 import { canonicalPath } from "./paths.ts";
-import { decide, type Policy, type Role } from "./policy.ts";
+import { decide, type Policy, type Role, whyNoRule } from "./policy.ts";
 import { redact } from "./redact.ts";
 import { sandboxProfile } from "./sandbox.ts";
 import { wrapUntrusted } from "./untrusted.ts";
@@ -14,6 +14,8 @@ export type CommandOptions = {
   /** Resolves false when the user says no. */
   approve(request: ApprovalRequest): Promise<boolean>;
   timeoutMs?: number;
+  /** A saved rule let this command run without asking. */
+  used?(argv: string[]): void;
   /** The program that applies the profile. Only tests replace it. */
   sandbox?: string;
 };
@@ -117,9 +119,11 @@ export function commandTool(role: Role, policy: Policy, cwd: string, options: Co
         const reason = network ? "it needs the network" : (decision as { reason: string }).reason;
         // The preview is what gets approved, so it says whether the network is included.
         const preview = `${redact(shown)}${network ? "\n(with network access)" : ""}`;
-        const request = { tool: "run_command", path: decision.path!, reason, preview };
+        // A rule keeps the arguments as they are, so it is not offered for a command that carries a secret.
+        const rule = !network && !whyNoRule(argv) && redact(shown) === shown ? { argv } : {};
+        const request = { tool: "run_command", path: decision.path!, reason, preview, ...rule };
         if (!(await approve(request))) throw new Error("the user did not allow this command");
-      }
+      } else options.used?.(argv);
       const temporary = canonicalPath(mkdtempSync(path.join(tmpdir(), "tandem-command-")));
       try {
         const profile = sandboxProfile(policy, temporary, network);

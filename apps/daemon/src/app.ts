@@ -12,6 +12,7 @@ import {
   redact,
   redoChanges,
   undoChanges,
+  whyNoRule,
 } from "@tandem/tools";
 import { type Handler, HttpError, sendJson } from "./server.ts";
 
@@ -173,6 +174,30 @@ export function createApp({ store, storageRoot, denied, provider, model }: AppOp
         session(id!);
         running.get(id!)?.abort();
         return sendJson(response, 200, { ok: true });
+      case "GET rules":
+        return sendJson(response, 200, store.rules());
+      // A rule is made only from a command the user was shown and allowed, never from free text.
+      case "POST rules": {
+        const body = await readBody(request);
+        const sessionId = text(body["sessionId"], "sessionId");
+        const approvalId = text(body["approvalId"], "approvalId");
+        const { projectId } = session(sessionId);
+        const events = store.events(sessionId);
+        const asked = events.find(({ event }) => event.type === "approval" && event.approvalId === approvalId);
+        const answered = events.find(({ event }) => event.type === "approval-answer" && event.approvalId === approvalId);
+        if (!asked || !answered) throw new HttpError(404, "no such approval");
+        const { argv } = asked.event as Extract<AgentEvent, { type: "approval" }>;
+        const { answer, revision } = answered.event as Extract<AgentEvent, { type: "approval-answer" }>;
+        if (!projectId) throw new HttpError(400, "rules belong to a project, and this conversation has none");
+        if (answer === "deny" || !argv || revision === undefined || whyNoRule(argv)) {
+          throw new HttpError(400, "this command cannot be saved as a rule");
+        }
+        const thread = store.threads(sessionId).find((candidate) => candidate.id === asked.threadId);
+        return sendJson(response, 201, store.saveRule(projectId, argv, thread?.title ?? "the coordinator", revision));
+      }
+      case "POST rules/:id/revoke":
+        if (!store.removeRule(Number(id))) throw new HttpError(404, "no such rule");
+        return sendJson(response, 200, { ok: true });
       case "GET checkpoints/:id":
         return sendJson(response, 200, { checkpoint: Number(id), files: describeChanges(changesOf(Number(id)).changes) });
       case "POST checkpoints/:id/undo": {
@@ -188,6 +213,7 @@ export function createApp({ store, storageRoot, denied, provider, model }: AppOp
           throw new HttpError(409, `changed again since, nothing was undone: ${conflicts.join(", ")}`);
         }
         store.markUndone(checkpoint, restored);
+        store.touch(restored.map((file) => file.path));
         const paths = restored.map((file) => file.path);
         store.addEvent(sessionId, null, { type: "undone", checkpoint, restored: paths, kept: conflicts });
         return sendJson(response, 200, { restored: paths, kept: conflicts });
@@ -201,6 +227,7 @@ export function createApp({ store, storageRoot, denied, provider, model }: AppOp
         const conflicts = redoChanges(undone);
         if (conflicts.length) throw new HttpError(409, `changed since the undo, nothing was redone: ${conflicts.join(", ")}`);
         store.markRedone(checkpoint);
+        store.touch(undone.map((file) => file.path));
         const restored = undone.map((file) => file.path);
         store.addEvent(sessionId, null, { type: "redone", checkpoint, restored });
         return sendJson(response, 200, { restored });

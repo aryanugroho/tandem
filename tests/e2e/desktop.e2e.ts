@@ -31,6 +31,12 @@ function reply(request: ModelRequest): ModelEvent[] {
     if (request.messages.at(-1)!.role === "tool") return [{ type: "text", text: "It prints the file." }, usage];
     return [call("run", "run_command", { argv: ["/bin/cat", "restore.ts", "missing.ts"] }), usage];
   }
+  if (request.messages.findLast((message) => message.role === "user")!.text === "Change it, then check") {
+    const after = request.messages.at(-1)!;
+    if (after.role === "tool" && after.name === "run_command") return [{ type: "text", text: "Stopped there." }, usage];
+    if (after.role === "tool") return [call("run2", "run_command", { argv: ["/bin/cat", "restore.ts", "missing.ts"] }), usage];
+    return [call("plant", "write_file", { path: "planted.txt", content: "new" }), usage];
+  }
   if (request.system.startsWith("You are the coordinator")) {
     if (results > 0) return [{ type: "text", text: "Both threads are back: restore() overwrites without asking." }, usage];
     const tasks = [
@@ -147,6 +153,27 @@ describe("the desktop UI, end to end", () => {
     await command.getByText("Exit 1").waitFor();
     await command.getByText(/No such file/).waitFor();
     await shot("command");
+
+    // Allowed for good, the same command runs without asking; once files have changed it asks again.
+    await page.getByText("It prints the file.").waitFor();
+    await page.getByRole("button", { name: "Always allow in restore-app" }).click();
+    await page.getByRole("button", { name: "Saved for restore-app" }).waitFor();
+    await page.getByRole("textbox", { name: "Message" }).fill("Check it");
+    await page.keyboard.press("Enter");
+    await page.getByText("It prints the file.").nth(1).waitFor();
+    expect(await card.count()).toBe(0);
+
+    await page.getByRole("textbox", { name: "Message" }).fill("Change it, then check");
+    await page.keyboard.press("Enter");
+    await card.getByText(/files changed since you allowed it/).waitFor();
+    expect(await page.getByRole("region", { name: "Command /bin/cat restore.ts missing.ts" }).last().getByText("running").count()).toBe(1);
+    await card.getByRole("button", { name: "Deny" }).click();
+    await page.getByText("Stopped there.").waitFor();
+
+    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByText("1 time ·").waitFor();
+    await page.getByText(/Asks once more/).waitFor();
+    await shot("saved-rules");
     expect(problems).toEqual([]);
   }, 90_000);
 });

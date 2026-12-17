@@ -69,6 +69,7 @@ Milestones here are a plan, not the PRD's contract.
 | vWRl7T | Terminal output block | M2 | partial | Panel with Find and Open in Terminal, live output and Stop, Run again, saved rule line, working directory |
 | z2cI0b | Plan marks threads that edit | M2 | partial | Where each step writes, Reading and Will edit files groups in the panel, worktrees |
 | l1ETM0 | Compaction notice | M2 | partial | Time range, share of the model window, originals collapsed with Show originals, token readout in the header |
+| IuaQ2K | Settings, saved rules | M2 | partial | Add rule, MCP tool rules, saved network hosts, the rest of Settings |
 
 The notice that older messages were summarized is a plain line until it has a design.
 

@@ -18,6 +18,8 @@ type Props = {
   running: boolean;
   onAnswer(planId: string, approved: boolean): void;
   onDecide(approvalId: string, answer: Answer): void;
+  project: string | undefined;
+  onSaveRule(approvalId: string): Promise<boolean>;
   onOpenThread(id: string): void;
 };
 
@@ -136,7 +138,7 @@ export function Transcript(props: Props) {
         if (item.kind === "step") return <StepRow key={item.seq} step={item.step} />;
         if (item.kind === "approval") {
           const who = item.threadId ? view.threads.get(item.threadId)!.title : "Coordinator";
-          return <Approval key={item.seq} item={item} who={who} running={running} onAnswer={props.onDecide} />;
+          return <Approval key={item.seq} item={item} who={who} running={running} onAnswer={props.onDecide} project={props.project} onSaveRule={props.onSaveRule} />;
         }
         if (item.kind === "compaction") return <Compaction key={item.seq} item={item} />;
         if (item.kind === "changes") {

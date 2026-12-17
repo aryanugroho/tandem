@@ -199,6 +199,77 @@ describe("turns", () => {
     expect((await eventsOf(id)).at(-1)!.event.type).toBe("undone");
     expect((await call(`/checkpoints/${checkpoint}/undo`, { method: "POST" })).status).toBe(404);
   });
+  it("saves only an allowed command as a rule, and asks again once files have changed", async () => {
+    const folder = path.join(root, "ruled");
+    mkdirSync(folder);
+    const created = (await call("/projects", { body: { name: "ruled", folders: [{ path: folder, trusted: true }] } })).body;
+    const id = await newSession(created.id);
+    const run = (argv: string[], network = false) => ({ type: "tool-call" as const, call: { id: argv.join(), name: "run_command", input: { argv, network } } });
+    const write = { type: "tool-call" as const, call: { id: "w", name: "write_file", input: { path: "note.txt", content: "x" } } };
+
+    /** One turn; answers each approval in order and reports what was asked. */
+    async function turn(session: string, answers: (boolean | "turn")[], ...calls: ModelEvent[]) {
+      reply(calls);
+      const done = call(`/sessions/${session}/messages`, { body: { text: "go" } });
+      const asked: string[] = [];
+      for (const approved of answers) {
+        let pending: string[] = [];
+        await until(async () => (pending = (await call(`/sessions/${session}`)).body.pending).length === 1);
+        asked.push(pending[0]!);
+        expect((await call("/rules", { body: { sessionId: session, approvalId: pending[0] } })).status).toBe(404);
+        await call(`/approvals/${pending[0]}`, { body: { approved } });
+        await until(async () => !(await call(`/sessions/${session}`)).body.pending.includes(pending[0]));
+      }
+      const events = (await done).body as any[];
+      return { asked, approvals: events.filter((entry) => entry.event.type === "approval").map((entry) => entry.event) };
+    }
+    const save = (approvalId: string, sessionId = id) => call("/rules", { body: { sessionId, approvalId } });
+    const rules = async () => (await call("/rules")).body as { id: number; uses: number; stale: boolean; origin: string }[];
+
+    const first = await turn(id, [true, false, true], run(["/usr/bin/true"]), run(["/bin/echo", "no"]), run(["/usr/bin/true"], true));
+    expect(first.approvals.map((event) => event.argv)).toEqual([["/usr/bin/true"], ["/bin/echo", "no"], undefined]);
+    // Allowed once, but a later command ran unruled, so saving it now would be saving something unseen.
+    const saved = await save(first.asked[0]!);
+    expect([saved.status, saved.body.stale, saved.body.origin]).toEqual([201, true, "the coordinator"]);
+    expect((await save(first.asked[1]!)).status).toBe(400);
+    expect((await save(first.asked[2]!)).status).toBe(400);
+
+    const again = await turn(id, [true], run(["/usr/bin/true"]));
+    expect(again.approvals[0].reason).toBe("files changed since you allowed it for good");
+    expect((await rules())[0]).toMatchObject({ stale: false, uses: 0 });
+
+    const quiet = await turn(id, [], run(["/usr/bin/true"]));
+    expect(quiet.approvals).toEqual([]);
+    expect((await rules())[0]).toMatchObject({ stale: false, uses: 1 });
+
+    const changed = await turn(id, [true], write, run(["/usr/bin/true"]));
+    expect(changed.approvals).toHaveLength(1);
+
+    // A rule saved from a thread says which one.
+    const plan = { type: "tool-call" as const, call: { id: "p", name: "start_threads", input: { tasks: [{ title: "Lint", brief: "b", edits: true }] } } };
+    reply([plan], [run(["/bin/echo", "lint"])]);
+    const threaded = call(`/sessions/${id}/messages`, { body: { text: "threads" } });
+    const answered: string[] = [];
+    for (const approved of [true, true]) {
+      let pending: string[] = [];
+      await until(async () => (pending = (await call(`/sessions/${id}`)).body.pending.filter((entry: string) => !answered.includes(entry))).length === 1);
+      answered.push(pending[0]!);
+      await call(`/approvals/${pending[0]}`, { body: { approved } });
+    }
+    await threaded;
+    expect((await save(answered[1]!)).body.origin).toBe("Lint");
+
+    const loose = await newSession();
+    const outside = await turn(loose, [true], run(["/usr/bin/true"]));
+    const refused = await save(outside.asked[0]!, loose);
+    expect([refused.status, refused.body.error]).toEqual([400, expect.stringContaining("project")]);
+
+    const [rule, other] = await rules();
+    expect((await call(`/rules/${rule!.id}/revoke`, { method: "POST" })).status).toBe(200);
+    expect((await call(`/rules/${rule!.id}/revoke`, { method: "POST" })).status).toBe(404);
+    expect((await call(`/rules/${other!.id}/revoke`, { method: "POST" })).status).toBe(200);
+    expect(await rules()).toEqual([]);
+  });
   it("finishes the turn when the client leaves", async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));

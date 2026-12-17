@@ -9,7 +9,8 @@ import { decide, type Policy, type Role } from "./policy.ts";
 import { redact } from "./redact.ts";
 
 /** Something the user is asked to allow. `preview` is what will be written or run. */
-export type ApprovalRequest = { tool: string; path: string; reason: string; preview: string };
+/** `argv` is set only on a command the user may also allow for good. */
+export type ApprovalRequest = { tool: string; path: string; reason: string; preview: string; argv?: string[] };
 
 /** One change to one file. `before` is null when the file did not exist; `after` fingerprints `written`. */
 export type Change = { path: string; before: string | null; after: string; written: string };

@@ -67,6 +67,11 @@ describe("the desktop client against a real daemon", () => {
     await spy.redo(7);
     expect(asked).toEqual(['GET /checkpoints/7', 'POST /checkpoints/7/undo {"mode":"keep","path":"/a"}', "POST /checkpoints/7/redo {}"]);
   });
+  it("lists, saves and revokes rules", async () => {
+    expect(await client.rules()).toEqual([]);
+    await expect(client.saveRule("nope", "x")).rejects.toThrow("unknown session");
+    await expect(client.revokeRule(9)).rejects.toThrow("no such rule");
+  });
   it("adds a project from a folder", async () => {
     const added = await client.addProject("app", path.join(root, "app"));
     expect(added.folders).toEqual([{ path: path.join(root, "app"), access: "rw", trusted: true }]);
