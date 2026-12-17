@@ -222,6 +222,8 @@ export type McpRequest = {
   preview: string;
   reason: string;
   /** Saves "always for this server". Absent where no rule can be made. */
+  /** Aborted when the call is no longer waited for, which answers it. */
+  signal?: AbortSignal;
   remember?: (origin: string) => void;
 };
 
@@ -329,7 +331,7 @@ export async function openMcp(
                     const why = live.writes ? `${label} does not say this tool only reads` : "tools ask here, also those that only read";
                     const reason = server.scope === "repo" ? `${why}; this server comes from the project's own files` : why;
                     const remember = rules && ((origin: string) => rules.add(key, label, origin));
-                    if (!(await ask({ server: label, tool: visible(tool.name), args, preview, reason, ...(remember ? { remember } : {}) }))) {
+                    if (!(await ask({ server: label, tool: visible(tool.name), args, preview, reason, signal, ...(remember ? { remember } : {}) }))) {
                       throw new Error("the user did not allow this");
                     }
                     signal.throwIfAborted();

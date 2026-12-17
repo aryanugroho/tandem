@@ -936,6 +936,45 @@ describe("MCP servers in a turn", () => {
     expect((await run(agent("no-mcp"))).result).toContain("MCP servers are not available to Fake, so it had none.");
   });
 
+  it("answers no for a call the outside agent stopped waiting for", async () => {
+    const task = { title: "t", brief: `@@${JSON.stringify([{ mcp: { tool: "linear__comment", args: {}, giveUp: 300 } }])}`, servers: ["linear"] };
+    const runtime: PreparedRuntime = {
+      name: "Fake",
+      command: [process.execPath, fileURLToPath(new URL("./fake-acp.ts", import.meta.url)), "default default"],
+      install: "add it",
+      modes: ["default"],
+      moveWith: { variable: "FAKE_HOME" },
+      signIn: "fake login",
+      securityTool: false,
+      locked: [],
+      profile: path.join(root, "agents", "fake-gone"),
+    };
+    let ran = 0;
+    const held: McpSession = {
+      ...session([]),
+      tools: (ask) => [
+        {
+          name: "mcp__linear__comment",
+          description: "Comments.",
+          parameters: { type: "object" },
+          async run(_input, signal) {
+            if (await ask({ server: "linear", tool: "comment", args: "{}", preview: "{}", reason: "r", signal })) ran++;
+            return "done";
+          },
+        },
+      ],
+    };
+    const fake = fakeProvider([threadsWith(task), say("summary")]);
+    const { options, events, store, session: chat } = setup(fake.provider);
+    // The plan gets a yes; the call's question is never answered by the user.
+    const approve = (_id: string, signal?: AbortSignal) =>
+      new Promise<"once" | "deny">((resolve) => (signal ? signal.addEventListener("abort", () => resolve("deny")) : resolve("once")));
+    await runTurn({ ...options, runtime, approve, mcp: { session: held, coordinator: false, askAll: false } });
+    expect(toolOutputs(store, chat.id)[0]).toContain("gave up");
+    expect(events.find((entry) => entry.event.type === "approval-answer")!.event).toMatchObject({ answer: "deny" });
+    expect(ran).toBe(0);
+  });
+
   it("saves the server when the answer is always, under who asked", async () => {
     const saved: string[] = [];
     const rulable: McpSession = {

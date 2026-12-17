@@ -20,7 +20,7 @@ type Step = {
   crash?: string;
   hang?: boolean;
   /** Calls a tool of the MCP server it was given, or lists them; says what came back. */
-  mcp?: { tool?: string; args?: Record<string, unknown>; token?: string };
+  mcp?: { tool?: string; args?: Record<string, unknown>; token?: string; giveUp?: number };
   /** Leaves a process of its own group running and says its id; it may keep the pipes open. */
   orphan?: "ignore" | "inherit";
 };
@@ -30,14 +30,19 @@ let meta: unknown;
 let given: { url: string; headers: { name: string; value: string }[] }[] = [];
 const http = !process.argv.includes("no-mcp");
 
-async function viaMcp(server: (typeof given)[number], { tool, args, token }: { tool?: string; args?: Record<string, unknown>; token?: string }) {
+async function viaMcp(server: (typeof given)[number], { tool, args, token, giveUp }: { tool?: string; args?: Record<string, unknown>; token?: string; giveUp?: number }) {
   const headers = Object.fromEntries(server.headers.map((header) => [header.name, token ?? header.value]));
   if (token !== undefined) return `${(await fetch(server.url, { method: "POST", headers, body: "{}" })).status} `;
   const client = new Client({ name: "fake", version: "1" });
   await client.connect(new StreamableHTTPClientTransport(new URL(server.url), { requestInit: { headers } }));
   const said = tool
-    ? await client.callTool({ name: tool, arguments: args ?? {} }).then((result) => `${result.isError ? "error " : ""}${(result.content as { text: string }[])[0]!.text} `)
+    ? await client.callTool({ name: tool, arguments: args ?? {} }, giveUp ? { timeout: giveUp } : undefined).then(
+        (result) => `${result.isError ? "error " : ""}${(result.content as { text: string }[])[0]!.text} `,
+        () => "gave up ",
+      )
     : `${(await client.listTools()).tools.map((each) => each.name).join(",")} `;
+  // Long enough for what it said about giving up to arrive.
+  if (giveUp) await new Promise((resolve) => setTimeout(resolve, 300));
   await client.close();
   // What it was given, so a test can see that it is never shown back.
   return `${said}given ${server.headers[0]!.value} `;

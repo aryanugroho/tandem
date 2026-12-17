@@ -6,6 +6,15 @@ import type { Tool } from "@tandem/core";
 const maxRequest = 4_000_000;
 const digest = (text: string) => createHash("sha256").update(text).digest();
 
+type Message = { id?: unknown; method?: string; params?: { requestId?: unknown } } | null;
+function messagesIn(text: string): Message[] {
+  try {
+    return [JSON.parse(text) as Message | Message[]].flat();
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Offers a thread's MCP tools to an outside agent, on this machine only and for as long as the thread
  * runs. Each call goes through the tool Tandem's own threads use, so approvals and wrapping are the same.
@@ -13,8 +22,14 @@ const digest = (text: string) => createHash("sha256").update(text).digest();
 export async function serveTools(tools: Tool[], signal: AbortSignal) {
   const token = randomBytes(32).toString("base64url");
   const expected = digest(`Bearer ${token}`);
-  // The agent puts its own prefix in front of these.
-  const byName = new Map(tools.map((tool) => [tool.name.replace(/^mcp__/, ""), tool]));
+  // The agent puts "mcp__tandem__" in front of these, and a tool name may have 64 characters in all.
+  const byName = new Map<string, Tool>();
+  for (const [index, tool] of tools.entries()) {
+    const name = tool.name.replace(/^mcp__/, "").slice(0, 51);
+    byName.set(byName.has(name) ? `${name.slice(0, 47)}_${index}` : name, tool);
+  }
+  /** The tool calls under way, by the id the agent gave them. */
+  const calls = new Map<unknown, AbortController>();
 
   const serve = (gone: AbortSignal) => {
     const server = new Server({ name: "tandem", version: "1" }, { capabilities: { tools: {} } });
@@ -43,14 +58,26 @@ export async function serveTools(tools: Tool[], signal: AbortSignal) {
         if (size > maxRequest) return void response.writeHead(413).end();
         chunks.push(chunk as Buffer);
       }
-      const body = chunks.length ? { body: Buffer.concat(chunks).toString() } : {};
+      const text = Buffer.concat(chunks).toString();
+      // Giving up is said in a request of its own, which a server made per request would not connect to the call.
+      for (const message of messagesIn(text)) {
+        if (message?.method === "notifications/cancelled") calls.get(message.params?.requestId)?.abort();
+        if (message?.method === "tools/call") {
+          calls.set(message.id, left);
+          response.on("close", () => calls.delete(message.id));
+        }
+      }
+      const body = chunks.length ? { body: text } : {};
       const handler = createMcpHandler(() => serve(AbortSignal.any([signal, left.signal])));
       const headers = request.headers as Record<string, string>;
       const answer = await handler.fetch(new Request(`http://127.0.0.1${request.url}`, { method: request.method!, headers, ...body }));
-      response.writeHead(answer.status, Object.fromEntries(answer.headers));
-      if (answer.body) for await (const part of answer.body) response.write(part);
-      response.end();
-      await handler.close();
+      try {
+        response.writeHead(answer.status, Object.fromEntries(answer.headers));
+        if (answer.body) for await (const part of answer.body) response.write(part);
+        response.end();
+      } finally {
+        await handler.close();
+      }
     })().catch(() => response.destroy());
   });
   await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
@@ -59,6 +86,7 @@ export async function serveTools(tools: Tool[], signal: AbortSignal) {
     url: `http://127.0.0.1:${port}/mcp`,
     token,
     close() {
+      for (const call of calls.values()) call.abort();
       http.close();
       http.closeAllConnections();
     },

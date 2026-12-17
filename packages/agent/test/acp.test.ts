@@ -327,6 +327,37 @@ describe("the MCP tools of a task", () => {
     expect(told).toBe(1);
   });
 
+  it("keep names apart and short enough for the agent's prefix", async () => {
+    const long = `mcp__server__${"a".repeat(60)}`;
+    const { said } = await run([{ mcp: {} }], { tools: [tool(`${long}1`, async () => ""), tool(`${long}2`, async () => "")] });
+    const names = said.split(" ")[0]!.split(",");
+    expect(names.map((name) => name.length)).toEqual([51, 49]);
+    expect(new Set(names).size).toBe(2);
+  });
+
+  it("stop a call the agent cancels while its request is still open, and every call when the thread ends", async () => {
+    const seen: AbortSignal[] = [];
+    const slow = tool("mcp__s__wait", (_input, signal) => new Promise<string>((resolve) => (seen.push(signal), signal.addEventListener("abort", () => resolve("stopped")))));
+    const proxy = await serveTools([slow], new AbortController().signal);
+    const headers = { authorization: `Bearer ${proxy.token}`, "content-type": "application/json", accept: "application/json, text/event-stream" };
+    const send = (message: object) => fetch(proxy.url, { method: "POST", headers, body: JSON.stringify({ jsonrpc: "2.0", ...message }) }).then((response) => response.text()).catch(() => "gone");
+    const started = async (count: number) => {
+      while (seen.length < count) await new Promise((resolve) => setTimeout(resolve, 10));
+    };
+
+    const first = send({ id: 7, method: "tools/call", params: { name: "s__wait" } });
+    await started(1);
+    await send({ method: "notifications/cancelled", params: { requestId: 7 } });
+    expect(seen[0]!.aborted).toBe(true);
+    await first;
+
+    const second = send({ id: 8, method: "tools/call", params: { name: "s__wait" } });
+    await started(2);
+    proxy.close();
+    expect(seen[1]!.aborted).toBe(true);
+    await second;
+  });
+
   it("are served only to the token, and not run for a caller that has left", async () => {
     let waiting!: (signal: AbortSignal) => void;
     const called = new Promise<AbortSignal>((resolve) => (waiting = resolve));

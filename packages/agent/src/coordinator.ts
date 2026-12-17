@@ -60,7 +60,8 @@ export type TurnOptions = {
   /** The model was picked for this message, so routing stands aside. */
   picked?: boolean;
   /** Waits for the user's answer to a plan or an action. `deny` is also the answer after a cancel. */
-  approve(id: string): Promise<Answer>;
+  /** `signal` aborts when nobody waits for the answer any more; it then counts as a no. */
+  approve(id: string, signal?: AbortSignal): Promise<Answer>;
   emit(threadId: string | null, event: AgentEvent): void;
 };
 
@@ -185,12 +186,12 @@ function rememberTool(options: TurnOptions, project: Project, threadId: string |
 function mcpAsker(options: TurnOptions) {
   const allowed = new Set<string>();
   return (threadId: string | null) =>
-    async ({ server, tool, args, preview, reason, remember }: McpRequest) => {
+    async ({ server, tool, args, preview, reason, remember, signal }: McpRequest) => {
       const key = `${server}\n${tool}\n${args}`;
       if (allowed.has(key)) return true;
       const approvalId = randomUUID();
       options.emit(threadId, { type: "approval", approvalId, tool: "mcp", path: `${server} · ${tool}`, reason, preview, ...(remember ? { remember: true } : {}) });
-      const answer = await options.approve(approvalId);
+      const answer = await options.approve(approvalId, signal);
       options.emit(threadId, { type: "approval-answer", approvalId, answer });
       if (answer === "turn") allowed.add(key);
       if (answer === "always") remember?.(options.store.threads(options.sessionId).find((thread) => thread.id === threadId)?.title ?? "the coordinator");
