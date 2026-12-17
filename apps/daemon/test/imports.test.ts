@@ -59,7 +59,7 @@ describe("imports", () => {
 
     expect(await imports.run({ "claude-code": "copy" })).toMatchObject({ imported: 0, unchanged: 5 });
     // A conversation that went on replaces its own copy.
-    const source = store.imports().find((entry) => entry.projectId === project.id)!.source;
+    const source = store.imports().find((entry) => entry.copy === path.join(projectFolder, file!))!.source;
     writeFileSync(source, `${readFileSync(source, "utf8")}\n${JSON.stringify({ type: "assistant", message: { content: "Done." } })}`);
     expect(await imports.run({ "claude-code": "copy" })).toMatchObject({ imported: 1 });
     expect(readdirSync(projectFolder)).toHaveLength(2);
