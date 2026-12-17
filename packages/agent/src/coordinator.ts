@@ -2,7 +2,16 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import type { AgentEvent, Answer, ModelProvider, PlanTask, Tool } from "@tandem/core";
 import type { Store } from "@tandem/store";
-import { type Folder, type Policy, readTools, type Role, wrapUntrusted, writeTools } from "@tandem/tools";
+import {
+  type ApprovalRequest,
+  commandTool,
+  type Folder,
+  type Policy,
+  readTools,
+  type Role,
+  wrapUntrusted,
+  writeTools,
+} from "@tandem/tools";
 import { buildContext } from "./context.ts";
 import { runAgent } from "./loop.ts";
 
@@ -35,33 +44,46 @@ function planTasks(input: unknown): PlanTask[] {
   return tasks as PlanTask[];
 }
 
-/** The file tools of one agent. `checkpoint` is the user message that all its changes belong to. */
+/** The tools of one agent. `checkpoint` is the user message that all its file changes belong to. */
 type FileTools = (role: Role, threadId: string | null) => Tool[];
 
 function fileTools(options: TurnOptions, policy: Policy, cwd: string, checkpoint: number): FileTools {
-  // Files the user allowed for the rest of this run.
-  const allowed = new Set<string>();
-  return (role, threadId) => [
-    ...readTools(role, policy, cwd),
-    ...writeTools(role, policy, cwd, {
-      async approve(request) {
-        if (allowed.has(request.path)) return true;
-        const approvalId = randomUUID();
-        options.emit(threadId, { type: "approval", approvalId, ...request });
-        const answer = await options.approve(approvalId);
-        options.emit(threadId, { type: "approval-answer", approvalId, answer });
-        if (answer === "turn") allowed.add(request.path);
-        return answer !== "deny";
-      },
-      record(change) {
-        const seq = options.store.addChange(options.sessionId, checkpoint, change);
-        return (written) => {
-          if (written) options.emit(threadId, { type: "changed", checkpoint, path: change.path });
-          else options.store.removeChange(seq);
-        };
-      },
-    }),
-  ];
+  // What the user allowed for the rest of this run: a file, or one exact command with its network access.
+  // A command approval lasts only until something changes, since the same command then runs other code.
+  const files = new Set<string>();
+  const commands = new Set<string>();
+  return (role, threadId) => {
+    async function approve(request: ApprovalRequest) {
+      const command = request.tool === "run_command";
+      const allowed = command ? commands : files;
+      const key = command ? JSON.stringify([request.path, request.preview]) : request.path;
+      if (allowed.has(key)) return true;
+      const approvalId = randomUUID();
+      options.emit(threadId, { type: "approval", approvalId, ...request });
+      const answer = await options.approve(approvalId);
+      options.emit(threadId, { type: "approval-answer", approvalId, answer });
+      if (answer === "deny") return false;
+      // Any other command may have changed what an earlier one runs.
+      if (command) commands.clear();
+      if (answer === "turn") allowed.add(key);
+      return true;
+    }
+    return [
+      ...readTools(role, policy, cwd),
+      ...writeTools(role, policy, cwd, {
+        approve,
+        record(change) {
+          const seq = options.store.addChange(options.sessionId, checkpoint, change);
+          return (written) => {
+            commands.clear();
+            if (written) options.emit(threadId, { type: "changed", checkpoint, path: change.path });
+            else options.store.removeChange(seq);
+          };
+        },
+      }),
+      commandTool(role, policy, cwd, { approve }),
+    ];
+  };
 }
 
 function threadTool(options: TurnOptions, policy: Policy, tools: FileTools, origin: number): Tool {

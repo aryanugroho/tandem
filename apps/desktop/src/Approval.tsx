@@ -13,11 +13,12 @@ type Props = {
 const outcomes = { once: "Allowed", turn: "Allowed for this plan", deny: "Denied" };
 
 export function Approval({ item, who, running, onAnswer }: Props) {
-  const action = item.tool === "write_file" ? "write" : "edit";
+  const command = item.tool === "run_command";
+  const action = command ? "run a command in" : item.tool === "write_file" ? "write" : "edit";
   if (item.answer || !running) {
     return (
       <p className="pl-[22px] text-ui-meta text-ink-2">
-        {item.answer ? outcomes[item.answer] : "Not answered"}: {action} {tilde(item.path)}
+        {item.answer ? outcomes[item.answer] : "Not answered"}: {command ? `run ${item.preview}` : `${action} ${tilde(item.path)}`}
       </p>
     );
   }

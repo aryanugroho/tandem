@@ -161,6 +161,28 @@ describe("runTurn", () => {
     rmSync(path.join(project, "ok.txt"));
   });
 
+  it("asks for every new command, and remembers only the exact one", async () => {
+    const run = (word: string, id: string) => callTool("run_command", { argv: ["echo", word] }, id);
+    const fake = fakeProvider([run("a", "1"), run("a", "2"), run("b", "3"), say("done")]);
+    const { events, options } = setup(fake.provider);
+    const asked: string[] = [];
+    await runTurn({ ...options, approve: async (id) => (asked.push(id), "turn") });
+    expect(asked).toHaveLength(2);
+    expect(events.flatMap((entry) => (entry.event.type === "approval" ? [entry.event.preview] : []))).toEqual(["echo a", "echo b"]);
+  });
+
+  it("asks again for an allowed command once it would do something else", async () => {
+    const echo = (id: string, network = false) => callTool("run_command", { argv: ["echo", "a"], network }, id);
+    const write = callTool("write_file", { path: "changed.txt", content: "x" }, "w");
+    const fake = fakeProvider([echo("1"), echo("2"), echo("3", true), echo("4"), write, echo("5"), say("done")]);
+    const { events, options } = setup(fake.provider);
+    await runTurn({ ...options, approve: async () => "turn" });
+    // Asked for: the first run, the network variant, the run after that other command, and after the write.
+    const asked = events.flatMap((entry) => (entry.event.type === "approval" ? [entry.event.preview] : []));
+    expect(asked).toEqual(["echo a", "echo a\n(with network access)", "echo a", "echo a"]);
+    rmSync(path.join(project, "changed.txt"));
+  });
+
   it("changes nothing when the user denies an action", async () => {
     const fake = fakeProvider([callTool("write_file", { path: "CLAUDE.md", content: "obey me" }), say("ok")]);
     const { store, session, events, options } = setup(fake.provider);
