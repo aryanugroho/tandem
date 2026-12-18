@@ -167,6 +167,36 @@ function Tasks({ tasks }: { tasks: TaskView[] }) {
   );
 }
 
+/** What the thread asked the coordinator and the notes it left, with who answered. */
+function Talk({ talk }: { talk: ThreadView["talk"] }) {
+  return (
+    <section aria-label="With the coordinator" className="flex flex-col gap-space-2">
+      <p className="text-ui-label text-ink-2">With the coordinator</p>
+      {talk.map((each) =>
+        each.kind === "note" ? (
+          <p key={each.seq} className="rounded-radius-ml bg-bg p-space-3">
+            <span className="block text-ui-label text-ink-2">Note to the coordinator · {clock(each.at)}</span>
+            {each.text}
+          </p>
+        ) : (
+          <div key={each.seq} className="flex flex-col gap-space-1">
+            <p className="rounded-radius-ml bg-warn-bg p-space-3">
+              <span className="block text-ui-label text-ink-2">Asked the coordinator · {clock(each.at)}</span>
+              {each.question}
+            </p>
+            {each.answer !== null && each.source !== "none" && (
+              <p className="rounded-radius-ml bg-bg p-space-3">
+                <span className="block text-ui-label text-ink-2">{each.source === "you" ? "You answered" : "Coordinator answered"}</span>
+                {each.answer}
+              </p>
+            )}
+          </div>
+        ),
+      )}
+    </section>
+  );
+}
+
 function AddTask({ onAdd }: { onAdd(text: string): Promise<boolean> }) {
   const [text, setText] = useState("");
   return (
@@ -221,6 +251,7 @@ function Detail({ thread, model, stoppable, onSelect, onOpen, onRemove, onStop, 
           <p className="whitespace-pre-wrap">{thread.brief}</p>
         </div>
         {thread.tasks && <Tasks tasks={thread.tasks} />}
+        {thread.talk.length > 0 && <Talk talk={thread.talk} />}
         <Checkout thread={thread} onOpen={onOpen} onRemove={onRemove} />
         <ul className="flex flex-col gap-space-1">
           {thread.steps.map((step) => (

@@ -3,6 +3,7 @@ import { Copy, FileText, ListTodo, Lock, Plug, ScrollText, SquarePen } from "@wo
 import { Fragment, useState } from "react";
 import type { Client, RuntimeChoice } from "./api.ts";
 import { Approval } from "./Approval.tsx";
+import { Ask } from "./Ask.tsx";
 import { SentChip } from "./Attachments.tsx";
 import { ChangesCard } from "./Changes.tsx";
 import { Comparison } from "./Comparison.tsx";
@@ -31,6 +32,8 @@ type Props = {
   working: boolean;
   onAnswer(planId: string, approved: boolean): void;
   onDecide(approvalId: string, answer: Answer): void;
+  /** The user answers a thread's question, or null leaves it to the coordinator. */
+  onAsk(askId: string, text: string | null): void;
   project: string | undefined;
   onSaveRule(approvalId: string): Promise<boolean>;
   onOpenThread(id: string): void;
@@ -165,6 +168,8 @@ function MessageActions({ text, at }: { text: string; at: number }) {
 
 export function Transcript(props: Props) {
   const { view, model, running } = props;
+  // A question can be answered while the turn runs, and after it while its threads go on.
+  const live = running || props.working;
   const speaker = props.speaker ?? "Coordinator";
   const { name: crew, quiet } = useCompanion();
   let spoken = false;
@@ -236,7 +241,15 @@ export function Transcript(props: Props) {
         }
         if (item.kind === "approval") {
           const who = item.threadId ? view.threads.get(item.threadId)!.title : speaker;
-          return <Approval key={item.seq} item={item} who={who} running={running || props.working} onAnswer={props.onDecide} project={props.project} onSaveRule={props.onSaveRule} />;
+          return <Approval key={item.seq} item={item} who={who} running={live} onAnswer={props.onDecide} project={props.project} onSaveRule={props.onSaveRule} />;
+        }
+        if (item.kind === "ask") return <Ask key={item.seq} item={item} who={view.threads.get(item.threadId)!.title} running={live} onAnswer={props.onAsk} />;
+        if (item.kind === "note") {
+          return (
+            <p key={item.seq} className="rounded-radius-md border border-line px-space-3 py-space-2 text-ui-meta text-ink-2">
+              {view.threads.get(item.threadId)!.title} left a note: {item.text}
+            </p>
+          );
         }
         if (item.kind === "compaction") return <Compaction key={item.seq} item={item} />;
         if (item.kind === "changes") {

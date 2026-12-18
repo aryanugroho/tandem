@@ -94,7 +94,7 @@ const newSession = async (projectId: string | null = null) => (await call("/sess
 const until = async (check: () => Promise<boolean>) => {
   while (!(await check())) await new Promise((resolve) => setTimeout(resolve, 5));
 };
-const eventsOf = async (id: string) => (await call(`/sessions/${id}/events`)).body as { seq: number; event: { type: string; planId?: string } }[];
+const eventsOf = async (id: string) => (await call(`/sessions/${id}/events`)).body as { seq: number; event: { type: string; planId?: string; askId?: string } }[];
 
 describe("access", () => {
   it("writes an owner-only info file", () => {
@@ -492,7 +492,7 @@ describe("turns", () => {
 });
 
 /** Coordinator calls follow `lines`; a thread's call waits for `release` and then reports. */
-function scripted(lines: ModelEvent[][], threadFirst?: ModelEvent[]) {
+function scripted(lines: ModelEvent[][], threadFirst?: ModelEvent[], consulted = "ASK USER") {
   let coordinator = 0;
   let release!: () => void;
   let waiting = Promise.withResolvers<void>();
@@ -503,6 +503,11 @@ function scripted(lines: ModelEvent[][], threadFirst?: ModelEvent[]) {
       const index = coordinator++;
       await gate.coordinators[index]?.wait;
       yield* lines[index] ?? [{ type: "text", text: "done" }];
+      return;
+    }
+    // The coordinator answering a thread's question.
+    if ((request as { system: string }).system.startsWith("A thread of this conversation asks")) {
+      yield { type: "text", text: consulted };
       return;
     }
     gate.threads++;
@@ -700,6 +705,112 @@ describe("threads in the background", () => {
     // It has ended, so nothing more is taken.
     expect((await say({ text: "late" })).status).toBe(409);
     await until(async () => !(await call(`/sessions/${id}`)).body.working);
+  });
+
+  describe("a thread asks", () => {
+    const question: ModelEvent[] = [{ type: "tool-call", call: { id: "q", name: "ask_coordinator", input: { question: "Mark the two failing tests?" } } }];
+    const asking = async (consulted?: string, until_ = "thread-escalate") => {
+      const run = scripted([plan("Ask"), text("Started."), text("Both are in.")], question, consulted);
+      const id = await newSession();
+      await begin(id);
+      let askId = "";
+      await until(async () => (askId = (await eventsOf(id)).find((entry) => entry.event.type === until_)?.event.askId ?? "") !== "");
+      return { run, id, askId };
+    };
+    const answerOf = async (id: string) => (await eventsOf(id)).find((entry) => entry.event.type === "thread-answer")?.event;
+
+    it("asks the user what the coordinator cannot answer, through a route that answers asks only", async () => {
+      const { run, id, askId } = await asking();
+      expect((await call(`/sessions/${id}`)).body.pending).toEqual([askId]);
+      expect((await call("/home")).body.needs).toMatchObject([{ id: askId, title: "Ask asks you a question", command: "" }]);
+      // An ask is not an approval, and a plan or an approval is not an ask.
+      expect((await call(`/approvals/${askId}`, { body: { approved: true } })).status).toBe(404);
+      expect((await call(`/asks/${(await eventsOf(id)).find((entry) => entry.event.type === "plan")!.event.planId}`, { body: { text: "x" } })).status).toBe(404);
+      expect((await call(`/asks/${askId}`, { body: {} })).status).toBe(400);
+      expect((await call(`/asks/${askId}`, { body: { text: "y".repeat(2001) } })).status).toBe(400);
+      expect((await call(`/asks/${askId}`, { body: { text: "Mark them as known failures." } })).status).toBe(200);
+      // Answered once.
+      expect((await call(`/asks/${askId}`, { body: { text: "again" } })).status).toBe(404);
+      expect(await answerOf(id)).toMatchObject({ answer: "Mark them as known failures.", source: "you" });
+      expect((await call("/home")).body.needs).toEqual([]);
+      run.release();
+      await until(async () => (await types(id)).includes("reports"));
+      await until(async () => !(await call(`/sessions/${id}`)).body.working);
+    });
+
+    it("answers a question itself when the coordinator can", async () => {
+      const { run, id } = await asking("ANSWER Take the safer one.", "thread-answer");
+      expect(await answerOf(id)).toMatchObject({ source: "coordinator", answer: "Take the safer one." });
+      // The user was never asked.
+      expect((await types(id)).includes("thread-escalate")).toBe(false);
+      run.release();
+      await until(async () => !(await call(`/sessions/${id}`)).body.working);
+    });
+
+    it("lets the coordinator decide, and ends the wait when the thread is stopped or the conversation cancelled", async () => {
+      const decided = await asking();
+      expect((await call(`/asks/${decided.askId}`, { body: { decide: true } })).status).toBe(200);
+      expect(await answerOf(decided.id)).toMatchObject({ source: "coordinator", answer: expect.stringContaining("best judgment") });
+      decided.run.release();
+      await until(async () => !(await call(`/sessions/${decided.id}`)).body.working);
+
+      const stopped = await asking();
+      const [thread] = (await call(`/sessions/${stopped.id}`)).body.background.running[0].threads as string[];
+      expect((await call(`/threads/${thread}/stop`, { body: {} })).status).toBe(200);
+      await until(async () => (await call(`/sessions/${stopped.id}`)).body.pending.length === 0);
+      expect(await answerOf(stopped.id)).toMatchObject({ source: "none" });
+      expect((await call("/home")).body.needs).toEqual([]);
+      stopped.run.release();
+      await until(async () => !(await call(`/sessions/${stopped.id}`)).body.working);
+
+      const cancelled = await asking();
+      await call(`/sessions/${cancelled.id}/cancel`, { method: "POST" });
+      await until(async () => !(await call(`/sessions/${cancelled.id}`)).body.working);
+      expect(await answerOf(cancelled.id)).toMatchObject({ source: "none" });
+      cancelled.run.release();
+    });
+
+    it("leaves a question open when another thread, or another conversation, is stopped", async () => {
+      const run = scripted([plan("Ask", "Quiet"), text("Started."), plan("Other"), text("Started."), text("Done.")], question);
+      const id = await newSession();
+      await begin(id);
+      await until(async () => (await call(`/sessions/${id}`)).body.pending.length === 1);
+      const [asker, quiet] = (await call(`/sessions/${id}`)).body.background.running.map((job: { threads: string[] }) => job.threads[0]) as string[];
+      // Another thread of the same conversation stops; the question stays.
+      expect((await call(`/threads/${quiet}/stop`, { body: {} })).status).toBe(200);
+      await until(async () => (await call(`/sessions/${id}`)).body.threads.some((thread: { status: string }) => thread.status === "cancelled"));
+      expect((await call(`/sessions/${id}`)).body.pending).toHaveLength(1);
+      // So does another conversation being cancelled.
+      const other = await newSession();
+      const turn = call(`/sessions/${other}/messages`, { body: { text: "go", background: true } });
+      let planId: string | undefined;
+      await until(async () => (planId = (await eventsOf(other)).find((entry) => entry.event.type === "plan")?.event.planId) !== undefined);
+      await call(`/approvals/${planId}`, { body: { approved: true } });
+      await turn;
+      await call(`/sessions/${other}/cancel`, { method: "POST" });
+      await until(async () => !(await call(`/sessions/${other}`)).body.working);
+      expect((await call(`/sessions/${id}`)).body.pending).toHaveLength(1);
+      expect(asker).toBeTruthy();
+      await call(`/sessions/${id}/cancel`, { method: "POST" });
+      run.release();
+      await until(async () => !(await call(`/sessions/${id}`)).body.working);
+    });
+
+    it("stops the daemon while a thread waits for the user to answer it", async () => {
+      const run = scripted([plan("Ask"), text("Started.")], question);
+      const other = await start({ dataDirectory: path.join(root, "stopping-asks"), storageRoot: path.join(root, "Tandem"), userHome: root, provider, keychain: keychain.run, fetch: listing, env: {} });
+      const before = daemon;
+      daemon = other;
+      try {
+        const id = await newSession();
+        await begin(id);
+        await until(async () => (await call(`/sessions/${id}`)).body.pending.length === 1);
+        await other.stop();
+        expect(run.gate.threads).toBeGreaterThan(0);
+      } finally {
+        daemon = before;
+      }
+    });
   });
 
   it("will not take more tasks than a thread holds", async () => {

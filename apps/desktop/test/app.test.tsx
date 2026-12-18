@@ -83,6 +83,7 @@ function fakeClient(overrides: Partial<Client> = {}) {
     startWaiting: vi.fn(async () => ({})),
     addTask: vi.fn(async () => ({})),
     approve: vi.fn(async () => ({})),
+    answerAsk: vi.fn(async () => ({})),
     checkpoint: vi.fn(async (): Promise<{ files: CheckpointFile[] }> => ({ files: [] })),
     undo: vi.fn(async (): Promise<unknown> => ({})),
     redo: vi.fn(async (): Promise<unknown> => ({})),
@@ -405,6 +406,32 @@ describe("the app", () => {
     fake.emit(say("late"));
     await fake.finish();
     expect(screen.queryByText("late")).toBeNull();
+  });
+
+  it("shows a thread's question to the coordinator, and asks the user only when the coordinator could not answer", async () => {
+    const fake = fakeClient();
+    const me = userEvent.setup();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.type(message(), "check restore{Enter}");
+    await waitFor(() => expect(fake.client.send).toHaveBeenCalled());
+    fake.emit(
+      user("check restore"),
+      stored({ type: "thread-start", title: "Dirty-tree tests", brief: "b" }, "t1"),
+      stored({ type: "thread-ask", askId: "q1", question: "Mark the two failing tests?" }, "t1"),
+      stored({ type: "thread-note", text: "Tests live in packages/tools/test" }, "t1"),
+    );
+    expect(screen.getByText(/Dirty-tree tests asked me: Mark the two failing tests\?/)).toBeTruthy();
+    expect(screen.getByText(/Dirty-tree tests left a note: Tests live in packages/)).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Dirty-tree tests asks you" })).toBeNull();
+    fake.emit(stored({ type: "thread-escalate", askId: "q1" }, "t1"));
+    const card = within(screen.getByRole("region", { name: "Dirty-tree tests asks you" }));
+    await me.click(card.getByRole("button", { name: "Let the coordinator decide" }));
+    expect(fake.client.answerAsk).toHaveBeenCalledWith("q1", null);
+    await me.type(card.getByRole("textbox", { name: "Your answer" }), "Mark them{Enter}");
+    expect(fake.client.answerAsk).toHaveBeenCalledWith("q1", "Mark them");
+    fake.emit(stored({ type: "thread-answer", askId: "q1", answer: "Mark them", source: "you", waitedMs: 5 }, "t1"));
+    expect(screen.queryByRole("region", { name: "Dirty-tree tests asks you" })).toBeNull();
+    expect(screen.getByText(/answered · /)).toBeTruthy();
   });
 
   it("asks before a risky change and shows what was answered", async () => {

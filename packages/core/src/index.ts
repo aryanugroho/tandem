@@ -93,6 +93,14 @@ export type AgentEvent =
   /** The threads of a plan ended in the background and their reports were handed to the coordinator. */
   | { type: "reports"; planId: string }
   | { type: "task-added"; n: number; title: string; brief: string; edits: boolean }
+  /** A thread asks the coordinator. The question is the thread's, already redacted. */
+  | { type: "thread-ask"; askId: string; question: string }
+  /** The coordinator could not answer it, so the user is asked. */
+  | { type: "thread-escalate"; askId: string }
+  /** However the wait ended. `none`: nobody answered (stopped, cancelled, daemon stopping). */
+  | { type: "thread-answer"; askId: string; answer: string; source: "coordinator" | "you" | "none"; waitedMs: number }
+  /** A thread leaves a note; the coordinator reads it in the thread's report. */
+  | { type: "thread-note"; text: string }
   | { type: "task-start"; n: number }
   | { type: "task-end"; n: number; status: TaskStatus }
   | { type: "thread-end"; status: "completed" | "failed" | "cancelled" | "held"; commit?: string; uncommitted?: string }
