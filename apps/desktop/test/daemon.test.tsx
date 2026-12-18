@@ -122,8 +122,9 @@ describe("a daemon that stops answering", () => {
     for (const seconds of [1, 2, 3, 5, 8]) for (let second = 0; second < seconds; second++) await pass(1);
     health.mockResolvedValue({ ok: true });
     fireEvent.click(screen.getByRole("button", { name: "Restart" }));
+    fireEvent.click(screen.getByRole("button", { name: "Restart" }));
     await pass(0);
-    expect(helper.restart).toHaveBeenCalled();
+    expect(helper.restart).toHaveBeenCalledTimes(1);
     expect(screen.getByText("Back online")).toBeTruthy();
   });
 

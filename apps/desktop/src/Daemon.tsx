@@ -122,6 +122,19 @@ export function DaemonStatus({ client, shell, onBack }: { client: Client; shell:
     return () => clearTimeout(timer);
   }, [state.at]);
 
+  const restart = async (number: number) => {
+    if (trying.current) return;
+    trying.current = true;
+    try {
+      await shell.restart();
+      trying.current = false;
+      await attempt(number);
+    } catch (cause) {
+      trying.current = false;
+      setState({ at: "failed", error: String(cause) });
+    }
+  };
+
   if (state.at === "failed") {
     return (
       <DaemonFailed
@@ -150,7 +163,7 @@ export function DaemonStatus({ client, shell, onBack }: { client: Client; shell:
           Retry now
         </button>
         {state.busy && (
-          <button type="button" className={`${button} shrink-0 border border-line bg-surface`} onClick={() => void shell.restart().then(() => attempt(state.attempt), (cause) => setState({ at: "failed", error: String(cause) }))}>
+          <button type="button" className={`${button} shrink-0 border border-line bg-surface`} onClick={() => void restart(state.attempt)}>
             Restart
           </button>
         )}
