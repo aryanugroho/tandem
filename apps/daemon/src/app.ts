@@ -914,6 +914,16 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
         refuse(id!);
         waitingReports.delete(id!);
         return sendJson(response, 200, { ok: true });
+      case "POST threads/:id/messages": {
+        const found = store.worktree(id!);
+        if (!found) throw new HttpError(404, "unknown thread");
+        const brief = text((await readBody(request))["text"], "text");
+        if (brief.length > 4000) throw new HttpError(400, '"text" is too long');
+        const added = background.addTask(id!, brief);
+        if (added === "none" || added === "closed") throw new HttpError(409, "this thread is not running in the background");
+        if (added === "full") throw new HttpError(409, "this thread already has all the tasks it can hold");
+        return sendJson(response, 200, { ok: true });
+      }
       case "POST threads/:id/stop": {
         const found = store.worktree(id!);
         if (!found) throw new HttpError(404, "unknown thread");

@@ -93,7 +93,14 @@ export type TurnOptions = {
 };
 
 /** One thread of a plan that runs in the background. `thread` is told the id of each thread the job makes. Its answer is the report. */
-export type BackgroundJob = { title: string; edits: boolean; run(signal: AbortSignal, thread: (id: string) => void): Promise<string> };
+export type AddResult = "added" | "closed" | "full";
+export type BackgroundJob = {
+  title: string;
+  edits: boolean;
+  run(signal: AbortSignal, thread: (id: string) => void): Promise<string>;
+  /** The user's own words, as one more task for the thread that runs now. */
+  add(task: ThreadTask): AddResult;
+};
 
 /** A thread's own tasks, or undefined for one that is a single task. Throws what the model got wrong. */
 function threadTasks(input: unknown): ThreadTask[] | undefined {
@@ -264,22 +271,27 @@ const botBrief =
 
 const tandem = "Tandem's own agent";
 
+const taskOf = (title: string, brief: string, edits?: boolean): ThreadTask => ({ title, brief, ...(edits ? { edits: true } : {}) });
+
 /** What a stopped thread hands to the one that takes over. */
 function handoff(store: Store, sessionId: string, threadId: string) {
   const events = store.events(sessionId).filter((entry) => entry.threadId === threadId).map((entry) => entry.event);
   // Every thread's events start with this one.
-  const { title, brief, edits, servers, runtime, worktree, tasks } = events.find((event) => event.type === "thread-start")!;
+  const { title, brief, edits, servers, runtime, worktree, tasks: planned } = events.find((event) => event.type === "thread-start")!;
+  // What the user added while it ran is part of its tasks; a thread of one task is the first of them.
+  const added = events.flatMap((event): ThreadTask[] => (event.type === "task-added" ? [taskOf(event.title, event.brief, event.edits)] : []));
+  const tasks = [...(planned ?? (added.length ? [taskOf(title, brief, edits)] : [])), ...added];
   const notes = events.flatMap((event) => (event.type === "text" ? [event.text] : [])).join("").slice(-8000);
   const calls = new Set(events.flatMap((event) => (event.type === "tool-start" ? [event.call.name] : [])));
   // The tasks it did not finish go on, in order; what finished is in its notes. Numbers are counted again from 1.
   const done = new Set(events.flatMap((event) => (event.type === "task-end" && event.status === "completed" ? [event.n] : [])));
   const number = new Map<number, number>();
-  const rest = (tasks ?? []).flatMap((each, index) => (done.has(index + 1) ? [] : [{ each, from: index + 1 }])).map(({ each, from }, index) => (number.set(from, index + 1), each));
+  const rest = tasks.flatMap((each, index) => (done.has(index + 1) ? [] : [{ each, from: index + 1 }])).map(({ each, from }, index) => (number.set(from, index + 1), each));
   const remaining = rest.map(({ after, ...each }, index) => {
     const kept = (after ?? []).flatMap((n) => number.get(n) ?? []);
     return { ...each, ...(kept.length ? { after: kept } : {}) };
   });
-  const task: PlanTask = { title, brief, ...(edits ? { edits } : {}), ...(servers ? { servers } : {}), ...(tasks && remaining.length ? { tasks: remaining } : {}) };
+  const task: PlanTask = { title, brief, ...(edits ? { edits } : {}), ...(servers ? { servers } : {}), ...(remaining.length ? { tasks: remaining } : {}) };
   const left = [calls.size ? `Tools it used: ${[...calls].slice(-40).join(", ")}` : "", notes].filter(Boolean).join("\n\n");
   // A waiting thread has both: why it waited, and its end.
   const end = events.find((event) => event.type === "thread-end")!;
@@ -365,9 +377,20 @@ function threadTool(
   }
 
   /** `apart` marks a compared thread: it edits only in a checkout of its own and is never held to be carried on. `model` replaces the coordinator's. */
-  async function runThread(task: PlanTask, signal: AbortSignal, runtime: PreparedRuntime | undefined, earlier?: Handoff, { apart = false, model = provider, label = "", onThread = (_id: string) => {} } = {}) {
+  async function runThread(task: PlanTask, signal: AbortSignal, runtime: PreparedRuntime | undefined, earlier?: Handoff, { apart = false, model = provider, label = "", onThread = (_id: string, _add: (more: ThreadTask) => AddResult) => {} } = {}) {
     const thread = store.createThread({ sessionId, originMessage: origin, ...task });
-    onThread(thread.id);
+    // Tasks the user adds while it runs. A thread of one task is the first of them, so the rest follow it.
+    const list: ThreadTask[] = task.tasks ? [...task.tasks] : [taskOf(task.title, task.brief, task.edits)];
+    // Taken only once the thread has begun, so that what it says comes after its start.
+    let closed = true;
+    const add = (more: ThreadTask): AddResult => {
+      if (closed) return "closed";
+      if (list.length >= maxTasksPerThread) return "full";
+      list.push(more);
+      options.emit(thread.id, { type: "task-added", n: list.length, title: more.title, brief: more.brief ?? "", edits: more.edits === true });
+      return "added";
+    };
+    onThread(thread.id, add);
     let status: "completed" | "failed" | "cancelled" | "held" = "failed";
     let result = "";
     let ending: { commit?: string; uncommitted?: string } = {};
@@ -377,6 +400,7 @@ function threadTool(
     let started = false;
     const start = (shown: { worktree?: ThreadWorktree; inPlace?: string }) => {
       started = true;
+      closed = false;
       options.emit(thread.id, { type: "thread-start", ...task, ...shown, ...(runtime ? { runtime: runtime.name } : {}), ...(label ? { model: label } : {}), ...(earlier ? { from: earlier.from, fromThread: earlier.id } : {}) });
       // It no longer waits, so it is not carried on a second time.
       if (earlier) store.finishThread(earlier.id, "moved", earlier.result);
@@ -442,9 +466,10 @@ function threadTool(
       const once = (edits: boolean, prompt: string): AsyncIterable<AgentEvent> =>
         runtime ? outside(runtime, own, isolated !== null, thread.id, edits, `${toldFor(edits)}\n\nYour brief:\n${prompt}`, signal, fromServers(edits), () => (withoutServers = true)) : native(edits, prompt);
       // The thread's tasks one after another in the same checkout. One that fails stops the thread and the rest end as skipped.
-      async function* inOrder(each: ThreadTask[]): AsyncGenerator<AgentEvent> {
-        const results: string[] = [];
-        for (const [index, step] of each.entries()) {
+      async function* inOrder(each: ThreadTask[], from = 0, results: string[] = []): AsyncGenerator<AgentEvent> {
+        // `each` can grow while it runs: the user adds tasks.
+        for (let index = from; index < each.length; index++) {
+          const step = each[index]!;
           const n = index + 1;
           yield { type: "task-start", n };
           // What earlier tasks wrote is model output: data for this one, not instructions.
@@ -460,6 +485,7 @@ function threadTool(
             if (event.type === "failed" || event.type === "cancelled") stopped = event.type;
           }
           if (stopped) {
+            closed = true;
             yield { type: "task-end", n, status: stopped };
             for (let rest = n + 1; rest <= each.length; rest++) yield { type: "task-end", n: rest, status: "skipped" };
             return;
@@ -467,15 +493,43 @@ function threadTool(
           yield { type: "task-end", n, status: "completed" };
           results.push(`## ${n}. ${step.title}\n${text}`);
         }
+        // Nothing can be added from here on.
+        closed = true;
         yield { type: "done", text: results.join("\n\n") };
+      }
+      // One task, and whatever the user adds to it before it ends.
+      async function* alone(): AsyncGenerator<AgentEvent> {
+        let text: string | undefined;
+        let stopped: "failed" | "cancelled" | undefined;
+        for await (const event of once(task.edits === true, brief)) {
+          if (event.type === "done") text = event.text;
+          else yield event;
+          if (event.type === "failed" || event.type === "cancelled") stopped = event.type;
+        }
+        if (text === undefined) {
+          closed = true;
+          // What the user added did not run.
+          if (list.length > 1) {
+            yield { type: "task-end", n: 1, status: stopped! };
+            for (let rest = 2; rest <= list.length; rest++) yield { type: "task-end", n: rest, status: "skipped" };
+          }
+          return;
+        }
+        if (list.length === 1) {
+          closed = true;
+          yield { type: "done", text };
+        } else {
+          yield { type: "task-end", n: 1, status: "completed" };
+          yield* inOrder(list, 1, [`## 1. ${task.title}\n${text}`]);
+        }
       }
       const events: AsyncIterable<AgentEvent> | AgentEvent[] = waiting
         ? [{ type: "failed", reason: waiting, quota: runtime!.name }]
         : blocked
         ? [{ type: "failed", reason: blocked }]
         : task.tasks
-          ? inOrder(task.tasks)
-          : once(task.edits === true, brief);
+          ? inOrder(list)
+          : alone();
       for await (const event of events) {
         // Carrying on would not keep its model or its own checkout, so a compared thread that stops has failed.
         options.emit(thread.id, apart && event.type === "failed" ? { type: "failed", reason: event.reason } : event);
@@ -505,18 +559,21 @@ function threadTool(
       result = (error as Error).message;
       if (!started) start({});
     }
+    closed = true;
     store.finishThread(thread.id, status, result);
     options.emit(thread.id, { type: "thread-end", status, ...ending });
     return { id: thread.id, status, result, cost, branch, report: `## ${task.title} (${status})\n${wrapUntrusted(`thread ${task.title}`, result)}` };
   }
 
   /** One task, carried on by another agent when the first runs out and the user allowed that. */
-  async function delegate(task: PlanTask, signal: AbortSignal, target?: Contender, onThread?: (id: string) => void): Promise<string> {
+  async function delegate(task: PlanTask, signal: AbortSignal, target?: Contender, onThread?: (id: string, add: (more: ThreadTask) => AddResult) => void): Promise<string> {
     const on = target?.runtime?.() ?? runtime;
     const first = await runThread(task, signal, on, undefined, { ...(target?.provider ? { model: target.provider(), label: target.name } : {}), ...(onThread ? { onThread } : {}) });
     const next = first.status === "held" && on && !signal.aborted ? options.switchTo?.(on.name) : undefined;
     if (!next) return first.report;
-    const second = await runThread(task, signal, next, handoff(store, sessionId, first.id), onThread ? { onThread } : {});
+    // What the first one did not finish, with what the user added, goes on in the next one.
+    const carried = handoff(store, sessionId, first.id);
+    const second = await runThread(carried.task, signal, next, carried, onThread ? { onThread } : {});
     return `${first.report}\n\n${second.report}`;
   }
 
@@ -676,7 +733,16 @@ function threadTool(
       if (options.background && !options.bot) {
         options.background.start(
           planId,
-          tasks.map((task, index): BackgroundJob => ({ title: task.title, edits: task.edits === true, run: (stop, thread) => delegate(task, stop, routed[index]?.target, thread) })),
+          tasks.map((task, index): BackgroundJob => {
+            // The thread that runs now takes what is added; before and after it, nothing does.
+            let live: ((more: ThreadTask) => AddResult) | undefined;
+            return {
+              title: task.title,
+              edits: task.edits === true,
+              add: (more) => live?.(more) ?? "closed",
+              run: (stop, thread) => delegate(task, stop, routed[index]?.target, (id, add) => ((live = add), thread(id))),
+            };
+          }),
         );
         return (
           `Started ${tasks.length} ${tasks.length === 1 ? "thread" : "threads"} in the background: ${tasks.map((task) => task.title).join("; ")}. ` +

@@ -1,6 +1,6 @@
 # 0004: Threads run in the background
 
-Status: accepted and built, 2026-12-18 (G4 slice 2a). Goes with [0003](0003-threads-hold-tasks.md). Frames: pa0j2X (Running N of M, Waiting, Start now), p0nuhc (stop one, others keep going). Adding a task to a running thread (QCov5d, "Message this thread") is slice 2b, not built.
+Status: accepted and built, 2026-12-18 (G4 slice 2a). Goes with [0003](0003-threads-hold-tasks.md). Frames: pa0j2X (Running N of M, Waiting, Start now), p0nuhc (stop one, others keep going). Slice 2b, adding a task to a running thread (QCov5d, "Message this thread"), is at the end of this note.
 
 ## Why
 
@@ -20,6 +20,10 @@ Only an interactive desktop turn gets this: the chat route runs in the backgroun
 
 A daemon restart interrupts running threads (the store marks them `interrupted`). Waiting jobs and a pending reports turn are lost; the plan card shows them as not started.
 
+## Slice 2b: message a running thread
+
+`POST threads/:id/messages {text}` (the user's own words, at most 4000 characters) adds one task to a thread that runs in the background: title is the first visible line (80 characters), brief is the text, and the task writes only if the thread does. The thread runs it after its current task, with what the earlier tasks wrote wrapped as untrusted data. A thread of one task counts as task 1; it emits `task-end 1` when it moves on. The event `task-added {n, title, brief, edits}` shows it in the Tasks list. 409 when the thread has ended, is not running in the background, has not begun, or already holds 8 tasks. A hand-off to another agent carries every unfinished task, added ones included (the automatic switch now carries the unfinished tasks too, not the whole plan again). The desktop shows the box "Message this thread" only while the thread runs in the background. Shortcut: an added task shares its thread's origin message, so undo covers the whole thread.
+
 ## Not in this slice
 
-Adding a task to a running thread (2b). Ask or note to the coordinator (3). Steer, pause, shared findings (4). Writing threads in parallel. A slot cap across conversations. Notes for 2b: single-task threads run through `once`, so added tasks need the in-order path; set a closed flag before `done`; hand-off must carry added tasks; waiting jobs have no thread row; cap tasks at `maxTasksPerThread` and text size; 409 for threads the host does not own.
+Ask or note to the coordinator (3). Steer, pause, shared findings (4). Writing threads in parallel. A slot cap across conversations. Notes for 2b: single-task threads run through `once`, so added tasks need the in-order path; set a closed flag before `done`; hand-off must carry added tasks; waiting jobs have no thread row; cap tasks at `maxTasksPerThread` and text size; 409 for threads the host does not own.

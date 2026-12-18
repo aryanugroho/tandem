@@ -169,6 +169,7 @@ describe("the desktop client against a real daemon", () => {
   });
   it("stops a thread and starts a waiting one, and is told when there is none", async () => {
     await expect(client.stopThread("nope")).rejects.toThrow();
+    await expect(client.addTask("nope", "more")).rejects.toThrow();
     const { id } = await client.createSession(null);
     await expect(client.startWaiting(id, "plan", 0)).rejects.toThrow("nothing is waiting");
     await client.send(id, "background", () => {});

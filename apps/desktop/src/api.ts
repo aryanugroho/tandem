@@ -123,6 +123,7 @@ export function createClient(daemon: Connection, fetcher: typeof fetch = fetch) 
     cancel: (id: string) => json(`/sessions/${id}/cancel`, {}),
     /** Stops one thread that runs in the background. The others go on. */
     stopThread: (threadId: string) => json(`/threads/${threadId}/stop`, {}),
+    addTask: (threadId: string, text: string) => json(`/threads/${threadId}/messages`, { text }),
     /** Starts a thread that waits for a free place, now. */
     startWaiting: (id: string, planId: string, index: number) => json(`/sessions/${id}/start-waiting`, { planId, index }),
     /** Plans take yes or no; actions also take "turn". */

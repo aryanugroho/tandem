@@ -615,9 +615,16 @@ describe("writing threads in a git project", () => {
     const jobs: BackgroundJob[] = [];
     await runTurn({ ...later.options, switchTo: (agent) => (agent === "Fake" ? other : null), background: { start: (_, made) => void jobs.push(...made) } });
     const made: string[] = [];
-    await jobs[0]!.run(new AbortController().signal, (id) => made.push(id));
+    const going = jobs[0]!.run(new AbortController().signal, (id) => made.push(id));
+    // Added while it runs, it goes with the thread that takes over.
+    await vi.waitFor(() => expect(starts(later.events)).toHaveLength(1));
+    expect(jobs[0]!.add({ title: "Extra", brief: "One more thing." })).toBe("added");
+    expect(jobs[0]!.add({ title: "Fix", brief: "Fix it.", edits: true })).toBe("added");
+    await going;
     expect(made).toEqual(later.store.threads(later.session.id).map((thread) => thread.id));
     expect(made).toHaveLength(2);
+    const [, takeover] = starts(later.events);
+    expect(takeover!.tasks!.map((each) => [each.title, each.edits])).toEqual([[takeover!.title, true], ["Extra", undefined], ["Fix", true]]);
     expect(second!.fromThread).toBe(auto.store.threads(auto.session.id)[0]!.id);
 
     const asked = app();
@@ -1232,6 +1239,69 @@ describe("threads that run after the turn", () => {
     const report = await jobs[0]!.run(new AbortController().signal, (id) => made.push(id));
     expect(report).toContain("## t0 (completed)");
     expect(made).toEqual([store.threads(session.id)[0]!.id]);
+  });
+
+  const begun = (events: { event: AgentEvent }[]) => vi.waitFor(() => expect(events.some((entry) => entry.event.type === "thread-start")).toBe(true));
+  /** Starts one thread in the background and runs it, handing back its job and what it runs. */
+  async function running(turns: ModelEvent[][], tasks: unknown) {
+    const fake = fakeProvider([callTool("start_threads", { tasks: [tasks] }), say("Started."), ...turns]);
+    const made = setup(fake.provider);
+    const jobs: BackgroundJob[] = [];
+    await runTurn({ ...made.options, background: { start: (_, each) => void jobs.push(...each) } });
+    return { ...made, fake, job: jobs[0]! };
+  }
+
+  it("runs what the user adds to a thread of one task after it, with what it found so far", async () => {
+    const { job, events, fake } = await running([say("first result"), say("second result")], { title: "Look", brief: "Look around." });
+    const done = job.run(new AbortController().signal, () => {});
+    await begun(events);
+    expect(job.add({ title: "Also docs", brief: "Check the docs too.", edits: false })).toBe("added");
+    expect(await done).toContain("second result");
+    const prompt = JSON.stringify(fake.requests.at(-1)!.messages[0]);
+    expect(prompt).toContain("Your task 2 of 2: Also docs");
+    expect(prompt).toContain("Check the docs too.");
+    // What the first task wrote reaches the next one as data.
+    expect(prompt).toMatch(/untrusted[\s\S]*first result/);
+    expect(events.map((entry) => entry.event).filter((event) => event.type === "task-added" || event.type === "task-start" || event.type === "task-end")).toEqual([
+      { type: "task-added", n: 2, title: "Also docs", brief: "Check the docs too.", edits: false },
+      { type: "task-end", n: 1, status: "completed" },
+      { type: "task-start", n: 2 },
+      { type: "task-end", n: 2, status: "completed" },
+    ]);
+    // Once it has ended, nothing is taken.
+    expect(job.add({ title: "Late", brief: "b" })).toBe("closed");
+  });
+
+  it("appends to a thread that already has tasks, up to the most it holds, and skips what a stop leaves", async () => {
+    const tasks = Array.from({ length: 7 }, (_, index) => ({ title: `task ${index + 1}` }));
+    const { job, events } = await running([], { title: "Many", brief: "b", tasks });
+    const stop = new AbortController();
+    const done = job.run(stop.signal, () => {});
+    await begun(events);
+    expect(job.add({ title: "eighth" })).toBe("added");
+    expect(job.add({ title: "ninth", brief: "b" })).toBe("full");
+    stop.abort();
+    expect(await done).toContain("(cancelled)");
+    const ends = events.flatMap((entry) => (entry.event.type === "task-end" ? [[entry.event.n, entry.event.status]] : []));
+    expect(ends).toEqual([[1, "cancelled"], ...[2, 3, 4, 5, 6, 7, 8].map((n) => [n, "skipped"])]);
+    expect(job.add({ title: "late", brief: "b" })).toBe("closed");
+  });
+
+  it("ends the tasks added to a one-task thread when it fails", async () => {
+    const { job, events } = await running([], { title: "Look", brief: "b" });
+    const done = job.run(new AbortController().signal, () => {});
+    await begun(events);
+    expect(job.add({ title: "Also", brief: "b" })).toBe("added");
+    expect(job.add({ title: "And", brief: "b" })).toBe("added");
+    // The model has nothing to answer with, so the first task fails and what was added does not run.
+    await done;
+    const ends = events.flatMap((entry) => (entry.event.type === "task-end" ? [[entry.event.n, entry.event.status]] : []));
+    expect(ends).toEqual([[1, "failed"], [2, "skipped"], [3, "skipped"]]);
+  });
+
+  it("takes nothing before a job runs", async () => {
+    const { job } = await running([], { title: "Look", brief: "b" });
+    expect(job.add({ title: "early", brief: "b" })).toBe("closed");
   });
 
   it("says thread when it started one, and starts nothing when the plan is turned down", async () => {
