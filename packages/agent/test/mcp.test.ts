@@ -102,6 +102,8 @@ describe("a local server", () => {
     expect((await call("env", { name: "OPENAI_API_KEY" })).text).toBe("");
     expect((await call("echo", { text: "picture" })).text).toBe("[image not shown]");
     expect((await call("echo", { text: "data" })).text).toBe('{"n":1}');
+    // Text in parts and JSON beside it: both come back, so a watch can read the JSON.
+    expect(await call("echo", { text: "both" })).toMatchObject({ text: "[1,\n2]", structured: '{"items":[{"id":1}]}' });
     expect((await call("echo", { text: "nothing" })).text).toBe('""');
     expect((await connection.call("echo", undefined, signal())).text).toBe("echo: ");
     await expect(call("echo", { text: "broken" })).rejects.toThrow("it broke with [redacted]");

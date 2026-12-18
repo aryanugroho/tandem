@@ -305,7 +305,7 @@ export function createMcpService({ file, host, store, storageRoot, browse }: Opt
         if (gate(tool, info.writes, args) !== "allow") throw new Error(`Tandem Bot's rules would ask before "${tool}", so a watch will not call it`);
         const result = await connection.call(tool, args, signal);
         if (result.isError) throw new Error(result.text);
-        return result.text;
+        return result.structured ?? result.text;
       } finally {
         await connection.close();
       }

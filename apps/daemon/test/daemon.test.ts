@@ -1430,6 +1430,11 @@ describe("Tandem Bot watches", () => {
     // The first look is by itself, on the clock.
     await until(async () => (await looked()).error !== null);
     expect((await looked()).error).toContain("ENOENT");
+    // Prose is shown as the reason, never read as an event, and the watch is still not baselined.
+    writeFileSync(feed, "Build 12 failed at 10:41");
+    clockAt += 10 * 60_000;
+    await until(async () => ((await looked()).error ?? "").includes("not a JSON list"));
+    expect((await looked()).baselined).toBe(false);
     seeing([{ id: "old", number: 1, title: "old failure" }]);
     clockAt += 10 * 60_000;
     await until(async () => (await looked()).baselined === true);
