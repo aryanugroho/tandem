@@ -7,6 +7,7 @@ import { ChangesPanel } from "./Changes.tsx";
 import { Transcript } from "./Chat.tsx";
 import { Composer } from "./Composer.tsx";
 import { HomeScreen } from "./Home.tsx";
+import { Jobs } from "./Jobs.tsx";
 import { Palette } from "./Palette.tsx";
 import { type SettingsPage, SettingsNav, SettingsScreen } from "./Settings.tsx";
 import { QuotaMonitor } from "./QuotaMonitor.tsx";
@@ -71,6 +72,7 @@ export function App({ client, pickFolder, start, shell }: { client: Client; pick
   const [atHome, setAtHome] = useState(start === "home");
   // Tandem Bot's conversation is on screen; the daemon says which sessions are the bot's.
   const [atBot, setAtBot] = useState(false);
+  const [onJobs, setOnJobs] = useState(false);
   const compact = useSyncExternalStore(onResize, () => window.innerWidth < compactBelow);
   // In a small window: the sidebar slides over, and threads are a tab beside the chat.
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -119,6 +121,7 @@ export function App({ client, pickFolder, start, shell }: { client: Client; pick
     setSettings(null);
     setAtHome(false);
     setAtBot(false);
+    setOnJobs(false);
     setSessionId(id);
     setEvents([]);
     atEnd.current = true;
@@ -595,19 +598,26 @@ export function App({ client, pickFolder, start, shell }: { client: Client; pick
             </h1>
             {atBot && !settings ? (
               <>
-                <select
-                  aria-label="Scope"
-                  value={projectId ?? ""}
-                  onChange={(event) => openBot(event.target.value || null)}
-                  className="ml-space-2 h-[26px] rounded-radius-md border border-line bg-surface px-space-2"
-                >
-                  <option value="">All projects</option>
-                  {projects.map((candidate) => (
-                    <option key={candidate.id} value={candidate.id}>
-                      {candidate.name}
-                    </option>
-                  ))}
-                </select>
+                {!onJobs && (
+                  <select
+                    aria-label="Scope"
+                    value={projectId ?? ""}
+                    onChange={(event) => openBot(event.target.value || null)}
+                    className="ml-space-2 h-[26px] rounded-radius-md border border-line bg-surface px-space-2"
+                  >
+                    <option value="">All projects</option>
+                    {projects.map((candidate) => (
+                      <option key={candidate.id} value={candidate.id}>
+                        {candidate.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                {([["Chat", false], ["Jobs", true]] as const).map(([name, jobs]) => (
+                  <button key={name} type="button" aria-current={onJobs === jobs ? "page" : undefined} onClick={() => setOnJobs(jobs)} className={`h-[26px] rounded-radius-md px-space-2 ${onJobs === jobs ? "bg-bg text-ui-strong" : "text-ink-2"}`}>
+                    {name}
+                  </button>
+                ))}
                 <button type="button" onClick={() => setSettings({ projectId: null, app: "bot" })} className="h-[26px] rounded-radius-md px-space-2 text-ink-2">
                   Rules
                 </button>
@@ -617,7 +627,7 @@ export function App({ client, pickFolder, start, shell }: { client: Client; pick
               <p className="truncate text-ui-meta text-ink-2">{!settings && sessionId && project?.folders[0] && tilde(project.folders[0].path)}</p>
             )}
             <p className="ml-auto text-ui-meta text-ink-2">{!settings && view.tokens > 0 && `${spent(view.cost)} · ${compactCount(view.tokens)} tokens`}</p>
-            {!settings && !panel && (
+            {!settings && !panel && !(atBot && onJobs) && (
               <button type="button" aria-label="Show threads" onClick={() => setPanel(true)} className="flex size-[26px] items-center justify-center">
                 <PanelRight size={16} />
               </button>
@@ -686,6 +696,11 @@ export function App({ client, pickFolder, start, shell }: { client: Client; pick
               onError={fail}
               onPage={setSettings}
             />
+          </>
+        ) : atBot && onJobs ? (
+          <>
+            {alert && <div className="px-space-6">{alert}</div>}
+            <Jobs client={client} places={projects} onError={fail} />
           </>
         ) : sessionId ? (
           <>
@@ -833,7 +848,7 @@ export function App({ client, pickFolder, start, shell }: { client: Client; pick
           onError={fail}
         />
       )}
-      {!compact && !settings && sessionId && !review && (sourcesPanel ?? (panel && (tab === "artifacts" ? artifactsPanel : threadsPanel)))}
+      {!compact && !settings && sessionId && !review && !(atBot && onJobs) && (sourcesPanel ?? (panel && (tab === "artifacts" ? artifactsPanel : threadsPanel)))}
     </div>
   );
 }
