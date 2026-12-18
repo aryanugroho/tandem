@@ -22,7 +22,7 @@ type Props = {
   background?: Background | undefined;
   onStop(threadId: string): void;
   /** The user's own words, as one more task for a thread that still runs. */
-  onAdd(threadId: string, text: string): void;
+  onAdd(threadId: string, text: string): Promise<boolean>;
   onStartWaiting(planId: string, index: number): void;
 };
 
@@ -167,16 +167,16 @@ function Tasks({ tasks }: { tasks: TaskView[] }) {
   );
 }
 
-function AddTask({ onAdd }: { onAdd(text: string): void }) {
+function AddTask({ onAdd }: { onAdd(text: string): Promise<boolean> }) {
   const [text, setText] = useState("");
   return (
     <form
       className="flex shrink-0 items-center gap-space-2 border-t border-line px-space-3 py-space-2"
-      onSubmit={(event) => {
+      onSubmit={async (event) => {
         event.preventDefault();
         if (text.trim() === "") return;
-        onAdd(text);
-        setText("");
+        // What was typed stays when the thread could not take it.
+        if (await onAdd(text)) setText("");
       }}
     >
       <input value={text} onChange={(event) => setText(event.target.value)} aria-label="Message this thread" placeholder="Message this thread" className="min-w-0 flex-1 rounded-radius-full bg-bg px-space-3 py-space-1 text-ui-meta" />

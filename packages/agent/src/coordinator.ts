@@ -500,12 +500,19 @@ function threadTool(
       // One task, and whatever the user adds to it before it ends.
       async function* alone(): AsyncGenerator<AgentEvent> {
         let text: string | undefined;
+        let stopped: "failed" | "cancelled" | undefined;
         for await (const event of once(task.edits === true, brief)) {
           if (event.type === "done") text = event.text;
           else yield event;
+          if (event.type === "failed" || event.type === "cancelled") stopped = event.type;
         }
         if (text === undefined) {
           closed = true;
+          // What the user added did not run.
+          if (list.length > 1) {
+            yield { type: "task-end", n: 1, status: stopped! };
+            for (let rest = 2; rest <= list.length; rest++) yield { type: "task-end", n: rest, status: "skipped" };
+          }
           return;
         }
         if (list.length === 1) {

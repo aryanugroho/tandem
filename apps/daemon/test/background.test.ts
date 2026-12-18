@@ -111,6 +111,21 @@ describe("background threads", () => {
     expect(background.addTask("nobody", "more")).toBe("none");
   });
 
+  it("hands nothing to a thread that was handed over to another", async () => {
+    const { background } = setup();
+    const added: ThreadTask[] = [];
+    const moved: BackgroundJob = {
+      title: "moved",
+      edits: false,
+      add: (task) => (added.push(task), "added"),
+      run: async (_signal, thread) => (thread("first"), thread("second"), "report"),
+    };
+    background.start("s1", "plan", [moved]);
+    expect(background.addTask("first", "more")).toBe("none");
+    expect(background.addTask("second", "more")).toBe("added");
+    expect(added).toHaveLength(1);
+  });
+
   it("leaves an ended thread alone when its conversation is cancelled", async () => {
     const { background, ended } = setup(2);
     const [a, b] = [job("a"), job("b")];

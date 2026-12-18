@@ -338,6 +338,12 @@ describe("the app", () => {
     await me.click(within(panel).getByText("Trace"));
     await me.type(within(panel).getByRole("textbox", { name: "Message this thread" }), "and the docs{Enter}");
     expect(fake.client.addTask).toHaveBeenCalledWith("t1", "and the docs");
+    // A thread that cannot take it says so, and the words stay.
+    fake.client.addTask.mockRejectedValueOnce(new Error("this thread is not running in the background"));
+    await me.type(within(panel).getByRole("textbox", { name: "Message this thread" }), "too late{Enter}");
+    expect(await screen.findByText(/not running in the background/)).toBeTruthy();
+    expect(within(panel).getByRole("textbox", { name: "Message this thread" })).toHaveProperty("value", "too late");
+    await me.clear(within(panel).getByRole("textbox", { name: "Message this thread" }));
     await me.click(within(panel).getByRole("button", { name: "Stop this thread" }));
     expect(fake.client.stopThread).toHaveBeenCalledWith("t1");
 

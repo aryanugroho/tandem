@@ -1287,6 +1287,18 @@ describe("threads that run after the turn", () => {
     expect(job.add({ title: "late", brief: "b" })).toBe("closed");
   });
 
+  it("ends the tasks added to a one-task thread when it fails", async () => {
+    const { job, events } = await running([], { title: "Look", brief: "b" });
+    const done = job.run(new AbortController().signal, () => {});
+    await begun(events);
+    expect(job.add({ title: "Also", brief: "b" })).toBe("added");
+    expect(job.add({ title: "And", brief: "b" })).toBe("added");
+    // The model has nothing to answer with, so the first task fails and what was added does not run.
+    await done;
+    const ends = events.flatMap((entry) => (entry.event.type === "task-end" ? [[entry.event.n, entry.event.status]] : []));
+    expect(ends).toEqual([[1, "failed"], [2, "skipped"], [3, "skipped"]]);
+  });
+
   it("takes nothing before a job runs", async () => {
     const { job } = await running([], { title: "Look", brief: "b" });
     expect(job.add({ title: "early", brief: "b" })).toBe("closed");

@@ -118,7 +118,8 @@ export function createBackground({ slots, ended, idle }: BackgroundOptions) {
     /** The user's own words become one more task of this thread, if it still runs and has room. */
     addTask(threadId: string, brief: string): AddResult | "none" {
       const entry = owner.get(threadId);
-      if (!entry) return "none";
+      // After a hand-off the first thread is over, and the task would go to the one that took over.
+      if (!entry || entry.threads.at(-1) !== threadId) return "none";
       const title = brief.split("\n").map((line) => line.replace(/[\p{Cc}\p{Cf}]/gu, "").trim()).find(Boolean)?.slice(0, 80) ?? "More work";
       return entry.job.add({ title, brief, ...(entry.job.edits ? { edits: true } : {}) });
     },

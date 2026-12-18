@@ -15,7 +15,7 @@ const log = (...events: Entry[]): StoredEvent[] =>
 
 function open(...events: Entry[]) {
   const view = deriveView(log(...events), true);
-  render(<ThreadsPanel threads={[...view.threads.values()]} selected="t1" model="claude" now={5_000} full={false} tabs={null} onSelect={vi.fn()} onClose={vi.fn()} onOpen={vi.fn()} onRemove={vi.fn()} onStop={vi.fn()} onAdd={vi.fn()} onStartWaiting={vi.fn()} />);
+  render(<ThreadsPanel threads={[...view.threads.values()]} selected="t1" model="claude" now={5_000} full={false} tabs={null} onSelect={vi.fn()} onClose={vi.fn()} onOpen={vi.fn()} onRemove={vi.fn()} onStop={vi.fn()} onAdd={vi.fn(async () => true)} onStartWaiting={vi.fn()} />);
   return within(screen.getByRole("region", { name: "Tasks" }));
 }
 
@@ -63,7 +63,7 @@ describe("a thread's tasks", () => {
 
   it("lets the user message a thread that still runs, and nothing empty", async () => {
     const view = deriveView(log([{ type: "thread-start", title: "Look", brief: "b" }, "t1"]), true);
-    const onAdd = vi.fn();
+    const onAdd = vi.fn(async () => true);
     const background = { running: [{ planId: "p", index: 0, title: "Look", threads: ["t1"] }], waiting: [], slots: 3 };
     const render_ = () =>
       render(<ThreadsPanel threads={[...view.threads.values()]} selected="t1" model="claude" now={5_000} full={false} tabs={null} background={background} onSelect={vi.fn()} onClose={vi.fn()} onOpen={vi.fn()} onRemove={vi.fn()} onStop={vi.fn()} onAdd={onAdd} onStartWaiting={vi.fn()} />);
@@ -73,7 +73,12 @@ describe("a thread's tasks", () => {
     expect(onAdd).not.toHaveBeenCalled();
     await me.type(screen.getByRole("textbox", { name: "Message this thread" }), "and the docs{Enter}");
     expect(onAdd).toHaveBeenCalledWith("t1", "and the docs");
-    expect(screen.getByRole("textbox", { name: "Message this thread" })).toHaveProperty("value", "");
+    await vi.waitFor(() => expect(screen.getByRole("textbox", { name: "Message this thread" })).toHaveProperty("value", ""));
+    // When the thread cannot take it, the words stay.
+    onAdd.mockResolvedValueOnce(false);
+    await me.type(screen.getByRole("textbox", { name: "Message this thread" }), "too late{Enter}");
+    await vi.waitFor(() => expect(onAdd).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole("textbox", { name: "Message this thread" })).toHaveProperty("value", "too late");
     cleanup();
     // A thread that is not running in the background has no box.
     render(<ThreadsPanel threads={[...view.threads.values()]} selected="t1" model="claude" now={5_000} full={false} tabs={null} onSelect={vi.fn()} onClose={vi.fn()} onOpen={vi.fn()} onRemove={vi.fn()} onStop={vi.fn()} onAdd={onAdd} onStartWaiting={vi.fn()} />);

@@ -618,7 +618,12 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
       onRemove={(id) => void client.removeWorktree(id).then(reread, fail)}
       background={background}
       onStop={(id) => void client.stopThread(id).then(reread, fail)}
-      onAdd={(id, text) => void client.addTask(id, text).then(reread, fail)}
+      onAdd={(id, text) =>
+        client.addTask(id, text).then(
+          () => (reread(), true),
+          (cause) => (fail(cause), false),
+        )
+      }
       onStartWaiting={(planId, index) => void client.startWaiting(sessionId!, planId, index).then(reread, fail)}
     />
   );
