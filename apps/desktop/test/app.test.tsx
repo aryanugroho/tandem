@@ -781,6 +781,14 @@ describe("Tandem Bot", () => {
     fake.client.botPrefs.mockRejectedValueOnce(new Error("down"));
     await act(() => vi.advanceTimersByTimeAsync(pollMilliseconds * 15));
     expect(notify).toHaveBeenCalledTimes(2);
+    // A look still waiting is not started again, so cards are not taken for new twice.
+    let release!: () => void;
+    fake.client.botPrefs.mockImplementationOnce(() => new Promise((resolve) => (release = () => resolve({ ...defaultBotPrefs }))));
+    await act(() => vi.advanceTimersByTimeAsync(pollMilliseconds * 15));
+    await act(() => vi.advanceTimersByTimeAsync(pollMilliseconds * 15));
+    expect(fake.client.botPrefs).toHaveBeenCalledTimes(8);
+    release();
+    await act(() => vi.advanceTimersByTimeAsync(10));
     vi.useRealTimers();
   });
 

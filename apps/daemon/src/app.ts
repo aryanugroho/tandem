@@ -631,8 +631,11 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
       case "GET bot-prefs":
         return sendJson(response, 200, bot.prefs());
       case "POST bot-prefs": {
+        const wasOn = bot.prefs().on;
         const saved = bot.savePrefs(await readBody(request));
         if (!saved) throw new HttpError(400, "unknown preference");
+        // Turned on again, it does not run what came due while it was off (as with one job turned on).
+        if (saved.on && !wasOn) for (const job of store.jobs()) store.updateJob(job.id, { lastDue: lastRun(job.schedule, clock()) });
         return sendJson(response, 200, saved);
       }
       case "POST bot-session": {

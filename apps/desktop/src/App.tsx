@@ -343,9 +343,13 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
   // A card that needs the user is said out loud once, when the preferences allow it. What was there at the start is
   // not: Home shows it. The words are the card's template title, never what an event said.
   const told = useRef<Set<number> | null>(null);
+  const looking = useRef(false);
   useEffect(() => {
     if (!notify) return;
-    const look = () =>
+    // One look at a time, so that a second one never takes the cards of the first for new ones.
+    const look = () => {
+      if (looking.current) return;
+      looking.current = true;
       void Promise.all([client.inbox(), client.botPrefs()]).then(([cards, prefs]) => {
         const first = told.current === null;
         const seen = (told.current ??= new Set());
@@ -355,7 +359,8 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
           seen.add(card.id);
           if (!first && shouldTell(card.label, prefs, now.getHours(), now.getMinutes())) notify(card.hat && !quiet ? `${botName} from ${card.hat}` : "Tandem Bot", card.title);
         }
-      }, () => undefined);
+      }, () => undefined).finally(() => (looking.current = false));
+    };
     look();
     const timer = setInterval(look, pollMilliseconds * 15);
     return () => clearInterval(timer);

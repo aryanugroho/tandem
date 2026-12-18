@@ -1356,6 +1356,14 @@ describe("Tandem Bot jobs", () => {
     await change({ enabled: true });
     await new Promise((resolve) => setTimeout(resolve, 60));
     expect((await jobs())[0].runs).toHaveLength(before);
+    // The same for the whole bot: off over a due time, on again, nothing runs for what it missed.
+    await call("/bot-prefs", { body: { on: false } });
+    now = at(22, "09:00");
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect((await jobs())[0].runs).toHaveLength(before);
+    await call("/bot-prefs", { body: { on: true } });
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect((await jobs())[0].runs).toHaveLength(before);
     // Saying "on" again for a job that is on does not forget a run that came due.
     expect((await change({ enabled: true })).status).toBe(200);
     // A new time earlier today has passed already; it is not run for now.
