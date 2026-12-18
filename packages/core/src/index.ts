@@ -29,7 +29,15 @@ export type Tool = ToolSpec & { run(input: unknown, signal: AbortSignal): Promis
 
 /** `edits` lets the thread change files. `servers` are the MCP servers its task needs. */
 /** `on` names who it is routed to, when that is not the coordinator's model. */
-export type PlanTask = { title: string; brief: string; edits?: boolean; servers?: string[]; on?: string };
+export type PlanTask = { title: string; brief: string; edits?: boolean; servers?: string[]; on?: string; tasks?: ThreadTask[] };
+/**
+ * One piece of a thread's own work. Its role follows `edits`: false is a researcher that only reads, true an executor.
+ * `after` names earlier tasks of the same thread, counted from 1. Tasks run in the order given; one that fails stops the thread.
+ */
+export type ThreadTask = { title: string; brief?: string; edits?: boolean; after?: number[] };
+/** How many tasks one thread may hold. `maxTasksPerPlan` is about threads. */
+export const maxTasksPerThread = 8;
+export type TaskStatus = "completed" | "failed" | "cancelled" | "skipped";
 
 /** `turn` also allows later changes to the same file until the run ends. */
 export type Answer = "once" | "turn" | "always" | "deny";
@@ -78,9 +86,12 @@ export type AgentEvent =
   | { type: "changed"; checkpoint: number; path: string }
   | { type: "undone"; checkpoint: number; restored: string[]; kept: string[] }
   | { type: "redone"; checkpoint: number; restored: string[] }
-  | { type: "thread-start"; title: string; brief: string; edits?: boolean; servers?: string[]; worktree?: ThreadWorktree; inPlace?: string; runtime?: string; /** The model it was routed to, when not the coordinator's. */ model?: string; /** Who stopped, and in which thread, when this one takes over. */ from?: string; fromThread?: string }
+  | { type: "thread-start"; title: string; brief: string; edits?: boolean; servers?: string[]; tasks?: ThreadTask[]; worktree?: ThreadWorktree; inPlace?: string; runtime?: string; /** The model it was routed to, when not the coordinator's. */ model?: string; /** Who stopped, and in which thread, when this one takes over. */ from?: string; fromThread?: string }
   | { type: "worktree-removed"; branchKept: boolean }
   /** For a thread with its own checkout: the commit made of its changes, or why there is none. */
+  /** Task `n` (from 1) of the thread begins, or ends; the ones after a failure end as skipped without beginning. */
+  | { type: "task-start"; n: number }
+  | { type: "task-end"; n: number; status: TaskStatus }
   | { type: "thread-end"; status: "completed" | "failed" | "cancelled" | "held"; commit?: string; uncommitted?: string }
   /** The same brief done by more than one, side by side. */
   | { type: "comparison"; title: string; variants: Variant[] }

@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Check, ChevronLeft, CircleAlert, GitBranch, MessageCircle, X } from "@wonderblok/icons/react";
 import { useState } from "react";
 import { BrandMark, modelName, StateIcon, StepRow, stateLabel } from "./parts.tsx";
-import { clock, duration, type ThreadView, tilde } from "./view.ts";
+import { clock, duration, type TaskView, type ThreadView, tilde } from "./view.ts";
 
 type Props = {
   threads: ThreadView[];
@@ -128,6 +128,38 @@ function OutsideAgent({ thread, name }: { thread: ThreadView; name: string }) {
   );
 }
 
+/** The thread's own tasks, in the order they run. A task that failed stops the thread, so the ones after it are skipped. */
+function Tasks({ tasks }: { tasks: TaskView[] }) {
+  const done = tasks.filter((task) => task.status === "completed").length;
+  const now = tasks.findIndex((task) => task.status === "running");
+  const after = (task: TaskView) => (task.after.length ? ` · after ${task.after.length === 1 ? task.after[0] : `${task.after.slice(0, -1).join(", ")} and ${task.after.at(-1)}`}` : "");
+  return (
+    <section aria-label="Tasks" className="flex flex-col gap-space-1">
+      <p className="text-ui-label text-ink-2">
+        Tasks · {done} of {tasks.length} done
+      </p>
+      <ol className="flex flex-col gap-space-1">
+        {tasks.map((task, index) => (
+          <li key={index} aria-current={index === now ? "step" : undefined} className={`flex items-start gap-space-2 rounded-radius-md px-space-2 py-space-1 ${index === now ? "bg-accent-bg" : ""}`}>
+            <StateIcon state={task.status === "skipped" ? "cancelled" : task.status} />
+            <span className="flex flex-col">
+              <span className={task.status === "completed" ? "text-ink-2 line-through" : ""}>
+                {index + 1}. {task.title}
+              </span>
+              <span className="text-ui-meta text-ink-2">
+                {task.edits ? "Executor · writes, asks first" : "Researcher · read only"}
+                {after(task)}
+                {task.status === "skipped" && " · skipped"}
+              </span>
+            </span>
+          </li>
+        ))}
+      </ol>
+      {now >= 0 && <p className="text-ui-label text-ink-2">Now on task {now + 1}</p>}
+    </section>
+  );
+}
+
 function Detail({ thread, model, onSelect, onOpen, onRemove }: { thread: ThreadView } & Pick<Props, "model" | "onSelect" | "onOpen" | "onRemove">) {
   return (
     <>
@@ -153,9 +185,10 @@ function Detail({ thread, model, onSelect, onOpen, onRemove }: { thread: ThreadV
           {thread.from ? `Took over from ${thread.from}'s thread after your` : "Started by the coordinator from your"} {clock(thread.originAt)} message
         </p>
         <div className="rounded-radius-ml bg-bg p-space-3">
-          <p className="text-ui-label text-ink-2">Brief</p>
+          <p className="text-ui-label text-ink-2">Scope</p>
           <p className="whitespace-pre-wrap">{thread.brief}</p>
         </div>
+        {thread.tasks && <Tasks tasks={thread.tasks} />}
         <Checkout thread={thread} onOpen={onOpen} onRemove={onRemove} />
         <ul className="flex flex-col gap-space-1">
           {thread.steps.map((step) => (

@@ -74,9 +74,12 @@ Milestones here are a plan, not the PRD's contract.
 | z2cI0b | Plan marks threads that edit | M2 | partial | Where each step writes, Reading and Will edit files groups in the panel, worktrees |
 | l1ETM0 | Compaction notice | M2 | partial | Time range, share of the model window, originals collapsed with Show originals, token readout in the header |
 | IuaQ2K | Settings, saved rules | M2 | partial | Add rule, rules for one MCP tool, saved network hosts, the rest of Settings |
+| QCov5d | Thread holds tasks | G4 | partial | A thread has its own tasks in order (role, "after", current one, skipped after a failure), shown in the thread panel and as "N tasks" on the plan. Not built: a follow-up message adding a task to the running thread, "waits for a slot". See docs/decisions/0003-threads-hold-tasks.md |
+| wSOHEy | Thread asks the coordinator | G4 | todo | Slice 3 |
+| p0nuhc | Steer or stop one thread | G4 | todo | Slice 2 (stop one) and 4 (steer) |
+| pa0j2X | Threads in parallel, sharing findings | G4 | todo | Slices 2 and 4 |
 
 The notice that older messages were summarized is a plain line until it has a design.
-
 
 ## Screens the canvas does not have yet
 
