@@ -97,7 +97,7 @@ export function createClient(daemon: Connection, fetcher: typeof fetch = fetch) 
     /** A folder the user picked themselves, so agents may read and trust it. */
     addProject: (name: string, path: string) =>
       json<Project>("/projects", { name, folders: [{ path, access: "rw", trusted: true }] }),
-    session: (id: string) => json<{ running: boolean; messages: Message[]; bot: boolean }>(`/sessions/${id}`),
+    session: (id: string) => json<{ running: boolean; working?: boolean; background?: Background; messages: Message[]; bot: boolean }>(`/sessions/${id}`),
     botSession: (projectId: string | null) => json<Session>("/bot-session", { projectId }),
     watches: () => json<WatchView[]>("/watches"),
     createWatch: (watch: WatchDraft) => json<WatchView>("/watches", watch),
@@ -121,6 +121,10 @@ export function createClient(daemon: Connection, fetcher: typeof fetch = fetch) 
     events: (id: string, after = 0) => json<StoredEvent[]>(`/sessions/${id}/events?after=${after}`),
     createSession: (projectId: string | null) => json<Session>("/sessions", { projectId }),
     cancel: (id: string) => json(`/sessions/${id}/cancel`, {}),
+    /** Stops one thread that runs in the background. The others go on. */
+    stopThread: (threadId: string) => json(`/threads/${threadId}/stop`, {}),
+    /** Starts a thread that waits for a free place, now. */
+    startWaiting: (id: string, planId: string, index: number) => json(`/sessions/${id}/start-waiting`, { planId, index }),
     /** Plans take yes or no; actions also take "turn". */
     approve: (id: string, approved: boolean | Answer) =>
       json(`/approvals/${id}`, { approved: approved === "once" ? true : approved === "deny" ? false : approved }),
@@ -162,7 +166,8 @@ export function createClient(daemon: Connection, fetcher: typeof fetch = fetch) 
     removeKey: (id: string) => json<ProviderInfo[]>(`/providers/${id}/remove`, {}),
     /** Sends a message and reports each event of the turn until it ends. */
     send: (id: string, text: string, onEvent: (event: StoredEvent) => void, runtime?: string, model?: string, hat?: HatName, attachments?: string[]) =>
-      stream(`/sessions/${id}/messages`, { text, runtime, model, hat, attachments }, onEvent),
+      // The coordinator's threads go on after its turn, so the chat stays free while they work.
+      stream(`/sessions/${id}/messages`, { text, runtime, model, hat, attachments, background: true }, onEvent),
     /** Hands a file to the daemon, which checks and keeps it; the id goes with the message. */
     attach: async (file: File, type: string): Promise<Attachment> => {
       const response = await fetcher(`http://127.0.0.1:${daemon.port}/attachments`, {
@@ -185,6 +190,13 @@ export function createClient(daemon: Connection, fetcher: typeof fetch = fetch) 
       stream(`/sessions/${id}/continue`, { runtime, model, from }, onEvent),
   };
 }
+
+/** The threads of plans that run after their turn: who runs, who waits for a free place, and how many places there are. */
+export type Background = {
+  running: { planId: string; index: number; title: string; threads: string[] }[];
+  waiting: { planId: string; index: number; title: string }[];
+  slots: number;
+};
 
 /** How long pictures, recordings and clips stay in storage; 0 is for ever. */
 export type Housekeeping = { keepMediaDays: number };

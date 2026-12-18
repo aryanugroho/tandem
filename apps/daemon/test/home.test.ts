@@ -77,6 +77,29 @@ describe("activity", () => {
     activity.end(other.id);
     expect(activity.home(store)).toMatchObject({ running: [], needs: [] });
 
+    // A thread that goes on after its turn keeps its row and its question; they end with it, and nothing is left behind.
+    const later = store.createSession(project.id);
+    activity.begin(later.id);
+    activity.note(later.id, "bg", { type: "thread-start", title: "Background", brief: "" });
+    activity.note(later.id, "bg", approval("b1"));
+    activity.note(later.id, null, approval("c1"));
+    activity.note(later.id, "bg2", { type: "thread-start", title: "Second", brief: "" });
+    activity.note(later.id, "bg2", approval("b2"));
+    activity.end(later.id);
+    expect(activity.home(store).running.map((run) => run.title)).toEqual(["Background", "Second"]);
+    expect(activity.home(store).needs.map((need) => need.id)).toEqual(["b1", "b2"]);
+    activity.note(later.id, "bg", call("read_file", { path: "a.ts" }));
+    activity.begin(later.id);
+    expect(activity.home(store).running.map((run) => run.title)).toEqual(["Background", "Second"]);
+    activity.end(later.id);
+    // One thread ends: what it asked goes, what the other asked stays.
+    activity.note(later.id, "bg", { type: "thread-end", status: "cancelled" });
+    expect(activity.home(store).needs.map((need) => need.id)).toEqual(["b2"]);
+    activity.note(later.id, "bg2", { type: "thread-end", status: "cancelled" });
+    expect(activity.home(store)).toMatchObject({ running: [], needs: [] });
+    // A thread that speaks when nothing of its conversation is known is not a crash.
+    activity.note(later.id, "bg", call("read_file", { path: "a.ts" }));
+
     // A chat with nothing said yet, outside any project.
     const plain = store.createSession(null);
     activity.begin(plain.id);

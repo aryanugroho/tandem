@@ -14,7 +14,7 @@ const log = (...events: Entry[]): StoredEvent[] =>
 
 function open(...events: Entry[]) {
   const view = deriveView(log(...events), true);
-  render(<ThreadsPanel threads={[...view.threads.values()]} selected="t1" model="claude" now={5_000} full={false} tabs={null} onSelect={vi.fn()} onClose={vi.fn()} onOpen={vi.fn()} onRemove={vi.fn()} />);
+  render(<ThreadsPanel threads={[...view.threads.values()]} selected="t1" model="claude" now={5_000} full={false} tabs={null} onSelect={vi.fn()} onClose={vi.fn()} onOpen={vi.fn()} onRemove={vi.fn()} onStop={vi.fn()} onStartWaiting={vi.fn()} />);
   return within(screen.getByRole("region", { name: "Tasks" }));
 }
 

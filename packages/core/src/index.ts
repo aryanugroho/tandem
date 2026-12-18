@@ -90,6 +90,8 @@ export type AgentEvent =
   | { type: "worktree-removed"; branchKept: boolean }
   /** For a thread with its own checkout: the commit made of its changes, or why there is none. */
   /** Task `n` (from 1) of the thread begins, or ends; the ones after a failure end as skipped without beginning. */
+  /** The threads of a plan ended in the background and their reports were handed to the coordinator. */
+  | { type: "reports"; planId: string }
   | { type: "task-start"; n: number }
   | { type: "task-end"; n: number; status: TaskStatus }
   | { type: "thread-end"; status: "completed" | "failed" | "cancelled" | "held"; commit?: string; uncommitted?: string }

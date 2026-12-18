@@ -53,23 +53,36 @@ export function createActivity() {
   const asked = new Map<string, Asked>();
 
   return {
+    /** A turn begins. Threads of an earlier turn that still run in the background keep their rows. */
     begin(sessionId: string) {
-      sessions.set(sessionId, new Map([[null, { title: "", step: "thinking", at: Date.now() }]]));
+      const runs = sessions.get(sessionId) ?? new Map();
+      runs.set(null, { title: "", step: "thinking", at: Date.now() });
+      sessions.set(sessionId, runs);
     },
+    /** The turn ends. What a background thread waits to ask stays, and so does its row. */
     end(sessionId: string) {
-      sessions.delete(sessionId);
-      for (const [id, waiting] of asked) if (waiting.sessionId === sessionId) asked.delete(id);
+      const runs = sessions.get(sessionId);
+      runs?.delete(null);
+      if (!runs?.size) sessions.delete(sessionId);
+      for (const [id, waiting] of asked) if (waiting.sessionId === sessionId && waiting.threadId === null) asked.delete(id);
     },
     note(sessionId: string, threadId: string | null, event: AgentEvent) {
-      const runs = sessions.get(sessionId)!;
+      // A background thread may speak after the turn that started it has ended.
+      const runs = sessions.get(sessionId) ?? new Map();
       const run = runs.get(threadId);
       if (event.type === "thread-start") runs.set(threadId, { title: event.title, step: "starting", at: Date.now() });
-      else if (event.type === "thread-end") runs.delete(threadId);
-      else if (event.type === "tool-start" && run) run.step = stepOf(event.call);
+      else if (event.type === "thread-end") {
+        // What it still asked is moot.
+        for (const [id, waiting] of asked) if (waiting.sessionId === sessionId && waiting.threadId === threadId) asked.delete(id);
+        runs.delete(threadId);
+      } else if (event.type === "tool-start" && run) run.step = stepOf(event.call);
       else if (event.type === "approval") asked.set(event.approvalId, { sessionId, threadId, event, at: Date.now() });
       else if (event.type === "plan") asked.set(event.planId, { sessionId, threadId, event, at: Date.now() });
       else if (event.type === "approval-answer") asked.delete(event.approvalId);
       else if (event.type === "plan-answer") asked.delete(event.planId);
+      // Nothing is kept for a conversation with nothing running.
+      if (runs.size) sessions.set(sessionId, runs);
+      else sessions.delete(sessionId);
     },
     home(store: Store): Home {
       const listed = store.sessions();

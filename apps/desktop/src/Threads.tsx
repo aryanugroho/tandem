@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Check, ChevronLeft, CircleAlert, GitBranch, MessageCircle, X } from "@wonderblok/icons/react";
 import { useState } from "react";
+import type { Background } from "./api.ts";
 import { BrandMark, modelName, StateIcon, StepRow, stateLabel } from "./parts.tsx";
 import { clock, duration, type TaskView, type ThreadView, tilde } from "./view.ts";
 
@@ -17,6 +18,10 @@ type Props = {
   onRemove(threadId: string): void;
   /** The right panel's tabs, shown where its title goes. */
   tabs: ReactNode;
+  /** Threads that run after their turn: the places they have, and who waits for one. */
+  background?: Background | undefined;
+  onStop(threadId: string): void;
+  onStartWaiting(planId: string, index: number): void;
 };
 
 const activity = (thread: ThreadView, now: number) => {
@@ -160,7 +165,7 @@ function Tasks({ tasks }: { tasks: TaskView[] }) {
   );
 }
 
-function Detail({ thread, model, onSelect, onOpen, onRemove }: { thread: ThreadView } & Pick<Props, "model" | "onSelect" | "onOpen" | "onRemove">) {
+function Detail({ thread, model, stoppable, onSelect, onOpen, onRemove, onStop }: { thread: ThreadView; stoppable: boolean } & Pick<Props, "model" | "onSelect" | "onOpen" | "onRemove" | "onStop">) {
   return (
     <>
       <header className="flex h-[48px] shrink-0 items-center gap-space-2 px-space-3">
@@ -171,6 +176,11 @@ function Detail({ thread, model, onSelect, onOpen, onRemove }: { thread: ThreadV
         <span className={`ml-auto rounded-radius-full px-space-2 text-ui-meta ${thread.status === "running" ? "bg-accent-bg text-accent" : "bg-bg text-ink-2"}`}>
           {stateLabel(thread.status)}
         </span>
+        {stoppable && (
+          <button type="button" onClick={() => onStop(thread.id)} className="flex h-[26px] items-center rounded-radius-full bg-bg px-space-2 text-ui-meta">
+            Stop this thread
+          </button>
+        )}
       </header>
       <div className="selectable flex flex-col gap-space-3 overflow-y-auto px-space-4 pb-space-4">
         {thread.runtime ? (
@@ -203,14 +213,14 @@ function Detail({ thread, model, onSelect, onOpen, onRemove }: { thread: ThreadV
   );
 }
 
-export function ThreadsPanel({ threads, selected, model, now, full, tabs, onSelect, onClose, onOpen, onRemove }: Props) {
+export function ThreadsPanel({ threads, selected, model, now, full, tabs, background, onSelect, onClose, onOpen, onRemove, onStop, onStartWaiting }: Props) {
   const thread = threads.find((candidate) => candidate.id === selected);
   // Grouped by the message that started them, newest group first.
   const groups = [...Map.groupBy(threads, (entry) => entry.originAt)].reverse();
   return (
     <aside aria-label="Threads" className={full ? "flex min-h-0 flex-1 flex-col" : "flex w-[400px] shrink-0 flex-col border-l border-line"}>
       {thread ? (
-        <Detail thread={thread} model={model} onSelect={onSelect} onOpen={onOpen} onRemove={onRemove} />
+        <Detail thread={thread} model={model} stoppable={thread.status === "running" && Boolean(background?.running.some((each) => each.threads.includes(thread.id)))} onSelect={onSelect} onOpen={onOpen} onRemove={onRemove} onStop={onStop} />
       ) : (
         <>
           {/* In a small window the tab above already names the list. */}
@@ -223,7 +233,26 @@ export function ThreadsPanel({ threads, selected, model, now, full, tabs, onSele
             )}
           </header>
           <div className="flex flex-col gap-space-4 overflow-y-auto px-space-4 pt-space-1 pb-space-4">
-            {threads.length === 0 && <p className="text-ui-meta text-ink-2">Threads the coordinator starts show up here.</p>}
+            {threads.length === 0 && !background?.waiting.length && <p className="text-ui-meta text-ink-2">Threads the coordinator starts show up here.</p>}
+            {background && background.running.length + background.waiting.length > 0 && (
+              <p className="text-ui-label text-ink-2">
+                Running · {background.running.length} of {background.slots}
+              </p>
+            )}
+            {background && background.waiting.length > 0 && (
+              <section aria-label="Waiting" className="flex flex-col gap-space-1">
+                <h3 className="text-ui-label text-ink-2">Waiting · {background.waiting.length}</h3>
+                {background.waiting.map((each) => (
+                  <div key={`${each.planId}:${each.index}`} className="flex items-center gap-space-2 rounded-radius-md p-space-2">
+                    <StateIcon state="waiting" />
+                    <span className="min-w-0 flex-1 truncate text-ui-strong">{each.title}</span>
+                    <button type="button" aria-label={`Start ${each.title} now`} onClick={() => onStartWaiting(each.planId, each.index)} className="flex h-[26px] items-center rounded-radius-full bg-bg px-space-2 text-ui-meta">
+                      Start now
+                    </button>
+                  </div>
+                ))}
+              </section>
+            )}
             {groups.map(([originAt, members]) => (
               <section key={originAt} className="flex flex-col gap-space-1">
                 <h3 className="text-ui-label text-ink-2">

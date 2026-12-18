@@ -167,6 +167,13 @@ describe("the desktop client against a real daemon", () => {
     await expect(client.openWorktree("nope", "cursor")).rejects.toThrow("no worktree");
     await expect(client.removeWorktree("nope")).rejects.toThrow("no worktree");
   });
+  it("stops a thread and starts a waiting one, and is told when there is none", async () => {
+    await expect(client.stopThread("nope")).rejects.toThrow();
+    const { id } = await client.createSession(null);
+    await expect(client.startWaiting(id, "plan", 0)).rejects.toThrow("nothing is waiting");
+    await client.send(id, "background", () => {});
+    expect((await client.session(id)).background).toEqual({ running: [], waiting: [], slots: expect.any(Number) });
+  });
   it("adds a project from a folder", async () => {
     const added = await client.addProject("app", path.join(root, "app"));
     expect(added.folders).toEqual([{ path: path.join(root, "app"), access: "rw", trusted: true }]);

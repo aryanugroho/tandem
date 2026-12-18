@@ -30,6 +30,9 @@ const call = (id: string, name: string, input: unknown): ModelEvent => ({ type: 
 function reply(request: ModelRequest): ModelEvent[] {
   const results = request.messages.filter((message) => message.role === "tool").length;
   const usage: ModelEvent = { type: "usage", inputTokens: 900, outputTokens: 100 };
+  // Threads run on after the turn: the coordinator says so once, and the answer comes with their reports.
+  const last = request.messages.at(-1)!;
+  if (last.role === "tool" && last.name === "start_threads" && last.output.startsWith("Started ")) return [{ type: "text", text: "Started. I will report when they are back." }, usage];
   if (request.messages.findLast((message) => message.role === "user")!.text === "Write down the rule") {
     if (request.messages.at(-1)!.role === "tool") return [{ type: "text", text: "Left it as it was." }, usage];
     return [call("rule", "write_file", { path: "AGENTS.md", content: "Never restore over uncommitted changes." }), usage];

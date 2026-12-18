@@ -79,11 +79,21 @@ export type TurnOptions = {
   bot?: BotRules;
   /** The model was picked for this message, so routing stands aside. */
   picked?: boolean;
+  /**
+   * Set for an interactive chat turn. The threads of an approved plan then run after the turn has ended, and `start_threads`
+   * returns at once. Without it (jobs, the bot, the CLI, a resumed turn) the turn waits for its threads.
+   */
+  background?: { start(planId: string, jobs: BackgroundJob[]): void };
+  /** Set on the turn that hands the coordinator the reports of the threads of one plan, which ended in the background. */
+  reports?: { planId: string; text: string };
   /** Waits for the user's answer to a plan or an action. `deny` is also the answer after a cancel. */
   /** `signal` aborts when nobody waits for the answer any more; it then counts as a no. */
   approve(id: string, signal?: AbortSignal): Promise<Answer>;
   emit(threadId: string | null, event: AgentEvent): void;
 };
+
+/** One thread of a plan that runs in the background. `thread` is told the id of each thread the job makes. Its answer is the report. */
+export type BackgroundJob = { title: string; edits: boolean; run(signal: AbortSignal, thread: (id: string) => void): Promise<string> };
 
 /** A thread's own tasks, or undefined for one that is a single task. Throws what the model got wrong. */
 function threadTasks(input: unknown): ThreadTask[] | undefined {
@@ -355,8 +365,9 @@ function threadTool(
   }
 
   /** `apart` marks a compared thread: it edits only in a checkout of its own and is never held to be carried on. `model` replaces the coordinator's. */
-  async function runThread(task: PlanTask, signal: AbortSignal, runtime: PreparedRuntime | undefined, earlier?: Handoff, { apart = false, model = provider, label = "" } = {}) {
+  async function runThread(task: PlanTask, signal: AbortSignal, runtime: PreparedRuntime | undefined, earlier?: Handoff, { apart = false, model = provider, label = "", onThread = (_id: string) => {} } = {}) {
     const thread = store.createThread({ sessionId, originMessage: origin, ...task });
+    onThread(thread.id);
     let status: "completed" | "failed" | "cancelled" | "held" = "failed";
     let result = "";
     let ending: { commit?: string; uncommitted?: string } = {};
@@ -500,12 +511,12 @@ function threadTool(
   }
 
   /** One task, carried on by another agent when the first runs out and the user allowed that. */
-  async function delegate(task: PlanTask, signal: AbortSignal, target?: Contender): Promise<string> {
+  async function delegate(task: PlanTask, signal: AbortSignal, target?: Contender, onThread?: (id: string) => void): Promise<string> {
     const on = target?.runtime?.() ?? runtime;
-    const first = await runThread(task, signal, on, undefined, target?.provider ? { model: target.provider(), label: target.name } : {});
+    const first = await runThread(task, signal, on, undefined, { ...(target?.provider ? { model: target.provider(), label: target.name } : {}), ...(onThread ? { onThread } : {}) });
     const next = first.status === "held" && on && !signal.aborted ? options.switchTo?.(on.name) : undefined;
     if (!next) return first.report;
-    const second = await runThread(task, signal, next, handoff(store, sessionId, first.id));
+    const second = await runThread(task, signal, next, handoff(store, sessionId, first.id), onThread ? { onThread } : {});
     return `${first.report}\n\n${second.report}`;
   }
 
@@ -548,14 +559,14 @@ function threadTool(
   }
 
   /** Shows the plan and waits for the user's yes where one is wanted. */
-  async function planned(tasks: PlanTask[], workers: number, always = false) {
+  async function planned(tasks: PlanTask[], workers: number, always = false): Promise<string | undefined> {
     const planId = randomUUID();
     options.emit(null, { type: "plan", planId, tasks });
     const { showPlan } = options.agents ?? defaultAgentSettings;
     const many = (options.permissions ?? defaultPermissions).manyThreads === "ask" && Math.min(tasks.length, workers) > 3;
     const approved = (!showPlan && !many && !always) || (await options.approve(planId)) !== "deny";
     options.emit(null, { type: "plan-answer", planId, approved });
-    return approved;
+    return approved ? planId : undefined;
   }
 
   const compare: Tool = {
@@ -658,8 +669,20 @@ function threadTool(
       const workers = tasks.some((task) => task.edits) ? 1 : threads;
       const routed = await route(tasks);
       const shown = tasks.map((task, index) => (routed[index]?.on ? { ...task, on: routed[index].on } : task));
-      if (!(await planned(shown, workers))) return "The user rejected the plan. Nothing was started.";
+      // Text in a report can lead the coordinator to start more threads, so a plan made in a reports turn always asks.
+      const planId = await planned(shown, workers, options.reports !== undefined);
+      if (!planId) return "The user rejected the plan. Nothing was started.";
       signal.throwIfAborted();
+      if (options.background && !options.bot) {
+        options.background.start(
+          planId,
+          tasks.map((task, index): BackgroundJob => ({ title: task.title, edits: task.edits === true, run: (stop, thread) => delegate(task, stop, routed[index]?.target, thread) })),
+        );
+        return (
+          `Started ${tasks.length} ${tasks.length === 1 ? "thread" : "threads"} in the background: ${tasks.map((task) => task.title).join("; ")}. ` +
+          "Their reports come back to you when they have all ended. Tell the user in a sentence or two what you started, then stop. Do not wait for them or ask for them."
+        );
+      }
       const reports: string[] = [];
       let next = 0;
       const worker = async () => {
@@ -719,9 +742,18 @@ export async function runTurn(asked: TurnOptions): Promise<void> {
 
   const text = options.resume ? `Continue the held work on ${options.runtime?.name ?? tandem}.` : options.text;
   const attached = options.attachments ?? [];
-  // The model is told where each file is; the transcript keeps the user's own words and the list.
-  const origin = store.addMessage(sessionId, { role: "user", text: text + attachmentNote(attached) });
-  emit(null, { type: "user", text, ...(attached.length ? { attachments: attached.map((file) => file.attachment) } : {}) });
+  let origin: number;
+  if (options.reports) {
+    // What the threads wrote comes back as the answer to a tool call of the coordinator's own, never as something the user said.
+    const callId = randomUUID();
+    origin = store.addMessage(sessionId, { role: "assistant", text: "", toolCalls: [{ id: callId, name: "thread_reports", input: { planId: options.reports.planId } }] });
+    store.addMessage(sessionId, { role: "tool", callId, name: "thread_reports", output: options.reports.text, isError: false });
+    emit(null, { type: "reports", planId: options.reports.planId });
+  } else {
+    // The model is told where each file is; the transcript keeps the user's own words and the list.
+    origin = store.addMessage(sessionId, { role: "user", text: text + attachmentNote(attached) });
+    emit(null, { type: "user", text, ...(attached.length ? { attachments: attached.map((file) => file.attachment) } : {}) });
+  }
   const tools = fileTools(options, policy, cwd, origin, projectId);
   const asker = mcpAsker(options);
   // Another project's instruction files are read on demand, not obeyed by the bot that only looks across them.
