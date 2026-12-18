@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { execFileSync } from "node:child_process";
 import { homedir, tmpdir } from "node:os";
@@ -1608,6 +1608,11 @@ describe("attachments", () => {
     const back = await fetchBytes(`/attachments/${saved.body.id}`);
     expect(back.bytes).toEqual(png);
     expect(back.headers).toMatchObject({ "content-type": "image/png", "x-content-type-options": "nosniff", "content-security-policy": "sandbox" });
+    // Text is shown as UTF-8; the name travels in a header that is safe for any characters.
+    const note = (await send("not\u00e9s.md", "text/markdown", "# hi")).body;
+    expect((await fetchBytes(`/attachments/${note.id}`)).headers).toMatchObject({ "content-type": "text/markdown; charset=utf-8", "content-disposition": "inline; filename*=UTF-8''not%C3%A9s.md" });
+    const data = (await send("d.json", "application/json", "{}")).body;
+    expect((await fetchBytes(`/attachments/${data.id}`)).headers["content-type"]).toBe("application/json; charset=utf-8");
     // The name is made safe, and carries the extension of its type.
     expect((await send("../../etc/<b>x</b>\u0007", "text/plain", "hello")).body.name).toBe("b__.txt");
     expect((await send("notes.md", "text/markdown", "# hi")).body.name).toBe("notes.md");
@@ -1639,12 +1644,59 @@ describe("attachments", () => {
     expect((await call("/attachments", { body: Buffer.from("x"), headers: { "content-type": "text/plain" } })).status).toBe(400);
     expect((await call("/attachments", { body: Buffer.from("x"), headers: { "content-type": "text/plain", "x-file-name": "%E0%A4%A" } })).status).toBe(400);
     for (const id of ["nope", "../x", "00000000-0000-0000-0000-000000000000"]) expect((await call(`/attachments/${encodeURIComponent(id)}`)).status).toBe(404);
+    // What an agent put in a file's place is not served: a link, or a pipe that would never end.
+    const kept = (await send("kept.txt", "text/plain", "kept")).body;
+    const keptPath = path.join(root, "Tandem", "attachments", `${kept.id}-kept.txt`);
+    rmSync(keptPath);
+    symlinkSync(path.join(root, "Tandem", "attachments", "..", "..", "outside.txt"), keptPath);
+    expect((await call(`/attachments/${kept.id}`)).status).toBe(404);
+    rmSync(keptPath);
+    execFileSync("mkfifo", [keptPath]);
+    expect((await call(`/attachments/${kept.id}`)).status).toBe(404);
+    rmSync(keptPath);
     // A file put in the folder by hand, of a kind that is never stored, is not served.
     writeFileSync(path.join(root, "Tandem", "attachments", "11111111-1111-1111-1111-111111111111-tool.exe"), "MZ");
     expect((await call("/attachments/11111111-1111-1111-1111-111111111111")).status).toBe(404);
     // No type at all is a type that cannot be kept; and the store itself checks the size too.
     expect((await call("/attachments", { body: Buffer.from("x"), headers: { "x-file-name": "a.txt" } })).body.error).toContain("cannot be attached");
     expect(() => createAttachments(path.join(root, "direct")).save("big.txt", "text/plain", Buffer.alloc(10 * 1024 * 1024 + 1, "a"))).toThrow("larger than 10 MB");
+  });
+
+  it("removes old files that no message names, and only those", async () => {
+    const directory = path.join(root, "sweep");
+    const store = createAttachments(directory);
+    const old = store.save("old.txt", "text/plain", Buffer.from("old"));
+    const named = store.save("named.txt", "text/plain", Buffer.from("named"));
+    const fresh = store.save("fresh.txt", "text/plain", Buffer.from("fresh"));
+    const longAgo = new Date(Date.now() - 3 * 24 * 60 * 60_000);
+    for (const each of [old, named]) utimesSync(path.join(directory, "attachments", `${each.id}-${each.name}`), longAgo, longAgo);
+    writeFileSync(path.join(directory, "attachments", "stray.txt"), "not ours");
+    expect(store.sweep((id) => id === named.id, Date.now(), 24 * 60 * 60_000)).toBe(1);
+    expect([old, named, fresh].map((each) => store.find(each.id) !== null)).toEqual([false, true, true]);
+    expect(existsSync(path.join(directory, "attachments", "stray.txt"))).toBe(true);
+    expect(createAttachments(path.join(root, "nothing-yet")).sweep(() => false, Date.now(), 0)).toBe(0);
+  });
+
+  it("clears out old unsent files when the daemon starts, and keeps the ones a message names", async () => {
+    const storage = path.join(root, "Tandem6");
+    const folder = path.join(storage, "attachments");
+    mkdirSync(folder, { recursive: true });
+    const old = new Date(Date.now() - 3 * 24 * 60 * 60_000);
+    const stale = path.join(folder, "22222222-2222-2222-2222-222222222222-stale.txt");
+    const kept = path.join(folder, "33333333-3333-3333-3333-333333333333-kept.txt");
+    for (const file of [stale, kept]) {
+      writeFileSync(file, "x");
+      utimesSync(file, old, old);
+    }
+    const data = path.join(root, "data6");
+    mkdirSync(data, { recursive: true });
+    const store = openStore(path.join(data, "tandem.db"));
+    store.addMessage(store.createSession(null).id, { role: "user", text: "see 33333333-3333-3333-3333-333333333333-kept.txt" });
+    store.close();
+    // A message that names an id keeps its file, whatever its age.
+    const started = await start({ dataDirectory: data, storageRoot: storage, userHome: root, provider, env: {} });
+    expect([existsSync(stale), existsSync(kept)]).toEqual([false, true]);
+    await started.stop();
   });
 
   it("goes with a message: the model is told where it is, the transcript keeps the words", async () => {
@@ -1657,13 +1709,15 @@ describe("attachments", () => {
     expect(user.attachments).toEqual([saved]);
     const told = (await call(`/sessions/${id}`)).body.messages[0].text as string;
     expect(told).toContain("Keep the layout of hero-v1.png");
-    expect(told).toContain(`- hero-v1.png (image/png, 1 KB) at ${path.join(root, "Tandem", "attachments", `${saved.id}-hero-v1.png`)}`);
+    expect(told).toContain(`- "hero-v1.png" (image/png, 1 KB) at ${path.join(root, "Tandem", "attachments", `${saved.id}-hero-v1.png`)}`);
     // Only stored files, in a short list.
     const again = await newSession();
     for (const attachments of ["x", [1], ["nope"], Array.from({ length: 9 }, () => saved.id)]) {
       expect((await call(`/sessions/${again}/messages`, { body: { text: "hi", attachments } })).status).toBeGreaterThanOrEqual(400);
     }
     reply([{ type: "text", text: "ok" }]);
+    // A held thread is carried on without new files.
+    expect((await call(`/sessions/${again}/continue`, { body: { attachments: [saved.id] } })).status).toBe(400);
     const plain = (await call(`/sessions/${again}/messages`, { body: { text: "no files" } })).body as { event: { type: string; attachments?: unknown } }[];
     expect(plain.find(({ event }) => event.type === "user")!.event.attachments).toBeUndefined();
   });

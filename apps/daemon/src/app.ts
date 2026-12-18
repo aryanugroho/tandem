@@ -230,6 +230,7 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
   }
 
   const attachments = createAttachments(storageRoot);
+  attachments.sweep((id) => store.mentions(id), clock(), 24 * 60 * 60_000);
   /** The files a message names, checked: only ones that were stored, each once. */
   const attachedFiles = (ids: unknown): AttachedFile[] => {
     if (ids === undefined) return [];
@@ -603,7 +604,8 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
         const found = attachments.read(id!);
         if (!found) throw new HttpError(404, "unknown attachment");
         // Shown only by the app's own code, as it is: never run or sniffed as something else.
-        response.writeHead(200, { "content-type": found.attachment.mime, "content-length": found.bytes.length, "x-content-type-options": "nosniff", "content-security-policy": "sandbox", "cache-control": "private, max-age=3600" });
+        const type = found.attachment.mime.startsWith("text/") || found.attachment.mime === "application/json" ? `${found.attachment.mime}; charset=utf-8` : found.attachment.mime;
+        response.writeHead(200, { "content-type": type, "content-disposition": `inline; filename*=UTF-8''${encodeURIComponent(found.attachment.name)}`, "content-length": found.bytes.length, "x-content-type-options": "nosniff", "content-security-policy": "sandbox", "cache-control": "private, max-age=3600" });
         response.end(found.bytes);
         return;
       }
@@ -800,6 +802,7 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
         if (chosenModel !== undefined && !isModelSpec(chosenModel)) throw new HttpError(400, "unknown model");
         const hat = body["hat"];
         if (hat !== undefined && (!isHat(hat) || !store.isBot(id!))) throw new HttpError(400, "unknown hat");
+        if (resume && body["attachments"] !== undefined) throw new HttpError(400, "a held thread is carried on without new files");
         const attached = attachedFiles(body["attachments"]);
         if (running.has(id!)) throw new HttpError(409, "this conversation is already working");
         if (resume && !store.threads(id!).some((thread) => thread.status === "held")) throw new HttpError(409, "nothing is waiting here");

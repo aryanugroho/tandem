@@ -172,6 +172,7 @@ export function decide(role: Role, action: Action, policy: Policy): Decision {
     .map((memory) => canonicalPath(memory).toLowerCase())
     .find((memory) => isInside(memory, target.toLowerCase()));
   if (guarded !== undefined) {
+    if (path.basename(guarded) === "attachments") return { kind: "deny", reason: "attached files stay as they were attached" };
     // What is remembered is loaded as instructions, so it is added where all of it is shown.
     if (path.basename(guarded) === "memory" || path.relative(guarded, target.toLowerCase()).split(path.sep)[1] === "memory") {
       return { kind: "deny", reason: "memory is changed with the remember tool or in Settings" };

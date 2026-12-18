@@ -463,6 +463,8 @@ export function openStore(file: string) {
       const result = run("INSERT INTO messages (session_id, body) VALUES (?, ?)", sessionId, JSON.stringify(message));
       return Number(result.lastInsertRowid);
     },
+    /** Whether any message in any conversation contains this text. */
+    mentions: (needle: string): boolean => all("SELECT 1 FROM messages WHERE instr(body, ?) > 0 LIMIT 1", needle).length > 0,
     messages: (sessionId: string): Message[] =>
       all<{ body: string }>("SELECT body FROM messages WHERE session_id = ? ORDER BY seq", sessionId).map(
         (row) => JSON.parse(row.body) as Message,

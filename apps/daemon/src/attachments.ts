@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { type Attachment, attachmentTypes, maxAttachmentBytes } from "@tandem/core";
 
@@ -19,8 +19,10 @@ const textual = (bytes: Buffer) => !bytes.includes(0) && Buffer.from(bytes.toStr
 /** A name that is safe in a path and in a prompt: no folders, no control characters, no markup. */
 export function safeName(name: string): string {
   const base = name.split(/[\\/]/).pop()!;
-  const clean = base.replace(/[^\p{L}\p{N}._ ()+-]/gu, "_").replace(/^\.+/, "").trim().slice(0, 80);
-  return clean === "" ? "file" : clean;
+  const clean = base.replace(/[^\p{L}\p{N}._ ()+-]/gu, "_").replace(/^\.+/, "").trim();
+  // By characters, not code units, so that nothing is cut in half.
+  const short = [...clean].slice(0, 80).join("").trim();
+  return short === "" ? "file" : short;
 }
 
 /** Files the user attached, kept as `<storage>/attachments/<id>-<name>`, so the agents' own tools can read them. */
@@ -29,16 +31,34 @@ export function createAttachments(storageRoot: string) {
   const idPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
   const mimeOf = (file: string) => attachmentTypes.find((type) => type.extensions.includes(path.extname(file).slice(1).toLowerCase()))?.mime;
 
-  function find(id: string): { attachment: Attachment; path: string } | null {
+  /**
+   * The attachment, opened without following a link and without waiting on a pipe: what an agent put in the file's
+   * place is not the file that was attached.
+   */
+  function open(id: string, withBytes: boolean): { attachment: Attachment; path: string; bytes: Buffer } | null {
     if (!idPattern.test(id) || !existsSync(folder)) return null;
     const file = readdirSync(folder).find((entry) => entry.startsWith(`${id}-`));
-    if (!file) return null;
-    // Only what this code stored: a file of another kind put there by hand is not an attachment.
-    const mime = mimeOf(file);
-    if (!mime) return null;
+    const mime = file && mimeOf(file);
+    if (!file || !mime) return null;
     const full = path.join(folder, file);
-    return { attachment: { id, name: file.slice(id.length + 1), mime, size: statSync(full).size }, path: full };
+    let handle: number;
+    try {
+      handle = openSync(full, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    } catch {
+      return null;
+    }
+    try {
+      const stats = fstatSync(handle);
+      if (!stats.isFile() || stats.size > maxAttachmentBytes) return null;
+      return { attachment: { id, name: file.slice(id.length + 1), mime, size: stats.size }, path: full, bytes: withBytes ? readFileSync(handle) : Buffer.alloc(0) };
+    } finally {
+      closeSync(handle);
+    }
   }
+  const find = (id: string) => {
+    const opened = open(id, false);
+    return opened && { attachment: opened.attachment, path: opened.path };
+  };
 
   return {
     folder,
@@ -62,8 +82,24 @@ export function createAttachments(storageRoot: string) {
     },
     find,
     read: (id: string): { attachment: Attachment; bytes: Buffer } | null => {
-      const found = find(id);
-      return found && { attachment: found.attachment, bytes: readFileSync(found.path) };
+      const opened = open(id, true);
+      return opened && { attachment: opened.attachment, bytes: opened.bytes };
+    },
+    /**
+     * Removes files older than `maxAgeMs` that no message names, such as ones attached and never sent.
+     * shortcut: run once at start, which is every launch; a daemon left running for days would keep them until then.
+     */
+    sweep(used: (id: string) => boolean, now: number, maxAgeMs: number): number {
+      if (!existsSync(folder)) return 0;
+      let removed = 0;
+      for (const entry of readdirSync(folder)) {
+        const id = entry.slice(0, 36);
+        const full = path.join(folder, entry);
+        if (!idPattern.test(id) || now - lstatSync(full).mtimeMs < maxAgeMs || used(id)) continue;
+        rmSync(full, { force: true });
+        removed++;
+      }
+      return removed;
     },
   };
 }
