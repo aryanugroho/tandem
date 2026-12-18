@@ -1,11 +1,17 @@
-import type { Schedule, Answer, CheckpointFile, ProjectSettings, UndoMode, AgentSettings, ProviderCheck, ProviderInfo, PermissionSettings, BotRules, Spend, Quota, SearchResults, Home, Message, ImportFound, ImportMode, ImportResult, StorageUse, Artifact } from "@tandem/core";
-import type { Job, JobRun, Memory, Project, Rule, Session, SessionSummary, StoredEvent } from "@tandem/store";
+import type { Schedule, TriageLabel, WatchKind, Answer, CheckpointFile, ProjectSettings, UndoMode, AgentSettings, ProviderCheck, ProviderInfo, PermissionSettings, BotRules, Spend, Quota, SearchResults, Home, Message, ImportFound, ImportMode, ImportResult, StorageUse, Artifact } from "@tandem/core";
+import type { Job, JobRun, Watch, Memory, Project, Rule, Session, SessionSummary, StoredEvent } from "@tandem/store";
 
 export type ProjectDetails = Project & { settings: ProjectSettings; instructions: string[]; memories: number; git: boolean };
 
 /** What the user decides about a job. */
 export type JobDraft = { name: string; prompt: string; schedule: Schedule; projectId: string | null };
 export type JobView = Job & { summary: string; next: number | null; runs: JobRun[] };
+
+/** What the user decides about a watch. */
+export type WatchDraft = { name: string; kind: WatchKind; projectId: string; server: string; tool: string; args: Record<string, unknown>; everyMinutes: number };
+export type WatchView = Watch & { hat: string | null; checking: boolean; error: string | null };
+/** Something a watch found that waits for the user. Its words are plain text from outside. */
+export type InboxCard = { id: number; at: number; label: TriageLabel; kind: WatchKind; hat: string | null; projectId: string; title: string; detail: string; url: string | null };
 
 export type AgentForm = { name: string; command: string; env: string[] };
 export type RuntimeChoice = { id: string; name: string; installed: boolean; install: string; signIn: string; added?: { line: string; missing: string[] } };
@@ -93,6 +99,13 @@ export function createClient(daemon: Connection, fetcher: typeof fetch = fetch) 
       json<Project>("/projects", { name, folders: [{ path, access: "rw", trusted: true }] }),
     session: (id: string) => json<{ running: boolean; messages: Message[]; bot: boolean }>(`/sessions/${id}`),
     botSession: (projectId: string | null) => json<Session>("/bot-session", { projectId }),
+    watches: () => json<WatchView[]>("/watches"),
+    createWatch: (watch: WatchDraft) => json<WatchView>("/watches", watch),
+    saveWatch: (id: string, change: Partial<WatchDraft & Pick<Watch, "enabled">>) => json<WatchView>(`/watches/${id}`, change),
+    checkWatch: (id: string) => json(`/watches/${id}/check`, {}),
+    removeWatch: (id: string) => json(`/watches/${id}/remove`, {}),
+    inbox: () => json<InboxCard[]>("/inbox"),
+    dismissInbox: (id: number) => json(`/inbox/${id}/done`, {}),
     jobs: () => json<JobView[]>("/jobs"),
     createJob: (job: JobDraft) => json<JobView>("/jobs", job),
     saveJob: (id: string, change: Partial<JobDraft & Pick<Job, "enabled">>) => json<JobView>(`/jobs/${id}`, change),

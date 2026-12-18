@@ -2,12 +2,13 @@ import type { Project, SessionSummary, StoredEvent } from "@tandem/store";
 import type { Artifact, Home, Quota, QuotaReading } from "@tandem/core";
 import { ArrowDown, ArrowLeft, ChevronDown, LoaderCircle, MessageCircle, PanelLeft, PanelRight, Search } from "@wonderblok/icons/react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import type { Client, RuntimeChoice } from "./api.ts";
+import type { Client, InboxCard, JobView, RuntimeChoice } from "./api.ts";
 import { ChangesPanel } from "./Changes.tsx";
 import { Transcript } from "./Chat.tsx";
 import { Composer } from "./Composer.tsx";
 import { HomeScreen } from "./Home.tsx";
 import { Jobs } from "./Jobs.tsx";
+import { BriefCard, WatchingPanel } from "./Watching.tsx";
 import { Palette } from "./Palette.tsx";
 import { type SettingsPage, SettingsNav, SettingsScreen } from "./Settings.tsx";
 import { QuotaMonitor } from "./QuotaMonitor.tsx";
@@ -101,6 +102,8 @@ export function App({ client, pickFolder, start, shell }: { client: Client; pick
     if (!compact) setDrawerOpen(false);
   }, [compact]);
   const [home, setHome] = useState<Home>();
+  const [news, setNews] = useState<InboxCard[]>([]);
+  const [jobsToday, setJobsToday] = useState<JobView[]>([]);
   // When this window was last left: Home says what happened since.
   const [leftAt, setLeftAt] = useState(() => Number(localStorage.getItem(leftKey)) || null);
   // Answers that arrive for a conversation the user has left are dropped.
@@ -174,7 +177,7 @@ export function App({ client, pickFolder, start, shell }: { client: Client; pick
   );
 
   // `from` carries the threads held on that agent on, instead of sending a message.
-  const send = async (text: string, on = runtime, from?: string) => {
+  const send = async (text: string, on = runtime, from?: string): Promise<boolean> => {
     setError("");
     try {
       let id = shown.current;
@@ -202,8 +205,10 @@ export function App({ client, pickFolder, start, shell }: { client: Client; pick
         }
         await refresh();
       }
+      return true;
     } catch (cause) {
       fail(cause);
+      return false;
     }
   };
 
@@ -256,10 +261,14 @@ export function App({ client, pickFolder, start, shell }: { client: Client; pick
   const reread = useCallback(() => void catchUp(shown.current!).catch(fail), [catchUp, fail]);
 
   // The same answer keeps the same object, so that an open chat is not drawn again for nothing.
-  const readHome = useCallback(
-    () => void client.home().then((next) => setHome((known) => (JSON.stringify(known) === JSON.stringify(next) ? known : next)), fail),
-    [client, fail],
-  );
+  const readHome = useCallback(() => {
+    const same = <T,>(next: T) => (known: T) => (JSON.stringify(known) === JSON.stringify(next) ? known : next);
+    void client.home().then((next) => setHome(same(next) as (known: Home | undefined) => Home), fail);
+    void client.inbox().then((next) => setNews(same(next)), fail);
+    // What is still to run today.
+    const midnight = new Date().setHours(24, 0, 0, 0);
+    void client.jobs().then((all) => setJobsToday(same(all.filter((job) => job.enabled && job.next !== null && job.next < midnight))), fail);
+  }, [client, fail]);
   useEffect(() => {
     readHome();
     const timer = setInterval(() => document.visibilityState === "hidden" || readHome(), pollMilliseconds * 3);
@@ -303,6 +312,16 @@ export function App({ client, pickFolder, start, shell }: { client: Client; pick
     show(id);
     void catchUp(id).catch(fail);
   };
+  // Gone at once, so that a look already under way does not bring it back.
+  const dismissCard = (card: InboxCard) => {
+    setNews((known) => known.filter((each) => each.id !== card.id));
+    void client.dismissInbox(card.id).then(readHome, fail);
+  };
+  const showCard = (url: string) => void client.openLink(url).catch(fail);
+  // Only the card's own title goes to the bot, never what the event said.
+  // The card stays if the bot could not be asked.
+  const fixCard = (card: InboxCard) =>
+    void send(`Look into this and fix it on a tandem-bot branch if you can: ${card.title}. Ask before anything outward.`).then((asked) => asked && dismissCard(card));
   const openBot = (project: string | null) =>
     void client.botSession(project).then((session) => {
       openChat(session.id, project);
@@ -628,7 +647,7 @@ export function App({ client, pickFolder, start, shell }: { client: Client; pick
             )}
             <p className="ml-auto text-ui-meta text-ink-2">{!settings && view.tokens > 0 && `${spent(view.cost)} · ${compactCount(view.tokens)} tokens`}</p>
             {!settings && !panel && !(atBot && onJobs) && (
-              <button type="button" aria-label="Show threads" onClick={() => setPanel(true)} className="flex size-[26px] items-center justify-center">
+              <button type="button" aria-label={atBot && !onThreads ? "Show watching" : "Show threads"} onClick={() => setPanel(true)} className="flex size-[26px] items-center justify-center">
                 <PanelRight size={16} />
               </button>
             )}
@@ -681,6 +700,11 @@ export function App({ client, pickFolder, start, shell }: { client: Client; pick
                 onNewChat={() => newChat(null)}
                 onOpen={openThread}
                 onAllow={(id) => void client.approve(id, true).then(readHome, fail)}
+                news={news}
+                jobsToday={jobsToday}
+                onBot={() => openBot(null)}
+                onShow={showCard}
+                onDismiss={dismissCard}
               />
             )}
           </>
@@ -712,6 +736,7 @@ export function App({ client, pickFolder, start, shell }: { client: Client; pick
                   onScroll={({ currentTarget }) => scrolled(currentTarget)}
                   className="flex-1 overflow-y-auto px-space-6 pt-space-2 pb-space-4"
                 >
+                  {atBot && news.length > 0 && <BriefCard cards={news} places={projects} busy={running} onFix={fixCard} onShow={showCard} onDismiss={dismissCard} />}
                   {atBot && view.items.length === 0 && (
                     <div className="flex items-center gap-space-2 pt-space-4">
                       <Companion size={36} />
@@ -848,7 +873,7 @@ export function App({ client, pickFolder, start, shell }: { client: Client; pick
           onError={fail}
         />
       )}
-      {!compact && !settings && sessionId && !review && !(atBot && onJobs) && (sourcesPanel ?? (panel && (tab === "artifacts" ? artifactsPanel : threadsPanel)))}
+      {!compact && !settings && sessionId && !review && !(atBot && onJobs) && (sourcesPanel ?? (atBot && !onThreads ? panel && <WatchingPanel client={client} places={projects} onClose={() => setPanel(false)} onError={fail} /> : panel && (tab === "artifacts" ? artifactsPanel : threadsPanel)))}
     </div>
   );
 }
