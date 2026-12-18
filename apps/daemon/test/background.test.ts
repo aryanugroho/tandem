@@ -1,10 +1,11 @@
-import type { BackgroundJob } from "@tandem/agent";
+import type { AddResult, BackgroundJob } from "@tandem/agent";
+import type { ThreadTask } from "@tandem/core";
 import { describe, expect, it, vi } from "vitest";
 import { createBackground } from "../src/background.ts";
 
 /** A job the test ends by hand. `begin` is told when it starts. */
 function job(title: string, edits = false) {
-  const control = { finish: (_report: string) => {}, fail: (_error: unknown) => {}, signal: null as AbortSignal | null, started: 0 };
+  const control = { finish: (_report: string) => {}, fail: (_error: unknown) => {}, signal: null as AbortSignal | null, started: 0, added: [] as ThreadTask[], answer: "added" as AddResult };
   const run: BackgroundJob["run"] = (signal, thread) => {
     control.started++;
     control.signal = signal;
@@ -15,7 +16,8 @@ function job(title: string, edits = false) {
       signal.addEventListener("abort", () => resolve(`## ${title} (cancelled)`));
     });
   };
-  return { control, job: { title, edits, run } satisfies BackgroundJob };
+  const add: BackgroundJob["add"] = (task) => (control.added.push(task), control.answer);
+  return { control, job: { title, edits, run, add } satisfies BackgroundJob };
 }
 
 function setup(slots = 2) {
@@ -88,6 +90,25 @@ describe("background threads", () => {
     other.control.finish("o");
     await tick();
     expect(second.control.started).toBe(1);
+  });
+
+  it("hands the user's words to the thread as one more task", async () => {
+    const { background } = setup();
+    const [reader, writer] = [job("reader"), job("writer", true)];
+    background.start("s1", "plan", [reader.job]);
+    background.start("s1", "writes", [writer.job]);
+    expect(background.addTask("reader-1", "Check the tests too\nand the docs")).toBe("added");
+    expect(background.addTask("writer-1", "\u200bFix it\u0007")).toBe("added");
+    // Its title is the first line without what cannot be seen; a writing thread gets a writing task.
+    expect(reader.control.added).toEqual([{ title: "Check the tests too", brief: "Check the tests too\nand the docs" }]);
+    expect(writer.control.added).toEqual([{ title: "Fix it", brief: "\u200bFix it\u0007", edits: true }]);
+    expect(background.addTask("reader-1", "x".repeat(200) + "\n")).toBe("added");
+    expect(reader.control.added[1]!.title).toHaveLength(80);
+    expect(background.addTask("reader-1", "\u200b")).toBe("added");
+    expect(reader.control.added[2]!.title).toBe("More work");
+    reader.control.answer = "full";
+    expect(background.addTask("reader-1", "more")).toBe("full");
+    expect(background.addTask("nobody", "more")).toBe("none");
   });
 
   it("leaves an ended thread alone when its conversation is cancelled", async () => {

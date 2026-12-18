@@ -81,6 +81,7 @@ function fakeClient(overrides: Partial<Client> = {}) {
     cancel: vi.fn(async () => ({})),
     stopThread: vi.fn(async () => ({})),
     startWaiting: vi.fn(async () => ({})),
+    addTask: vi.fn(async () => ({})),
     approve: vi.fn(async () => ({})),
     checkpoint: vi.fn(async (): Promise<{ files: CheckpointFile[] }> => ({ files: [] })),
     undo: vi.fn(async (): Promise<unknown> => ({})),
@@ -335,6 +336,8 @@ describe("the app", () => {
     expect(fake.client.startWaiting).toHaveBeenCalledWith("s1", "p", 1);
 
     await me.click(within(panel).getByText("Trace"));
+    await me.type(within(panel).getByRole("textbox", { name: "Message this thread" }), "and the docs{Enter}");
+    expect(fake.client.addTask).toHaveBeenCalledWith("t1", "and the docs");
     await me.click(within(panel).getByRole("button", { name: "Stop this thread" }));
     expect(fake.client.stopThread).toHaveBeenCalledWith("t1");
 

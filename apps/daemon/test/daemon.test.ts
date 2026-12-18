@@ -681,6 +681,39 @@ describe("threads in the background", () => {
     }
   });
 
+  it("adds what the user says to a running thread as one more task, and says when it cannot", async () => {
+    const run = scripted([plan("Trace"), text("Started."), text("Both are in.")]);
+    const id = await newSession();
+    await begin(id);
+    await until(async () => run.gate.threads === 1);
+    const [thread] = (await call(`/sessions/${id}`)).body.background.running[0].threads as string[];
+    const say = (body: unknown, target = thread) => call(`/threads/${target}/messages`, { body });
+    expect((await say({ text: "x" }, "nobody")).status).toBe(404);
+    expect((await say({})).status).toBe(400);
+    expect((await say({ text: "y".repeat(4001) })).status).toBe(400);
+    expect((await say({ text: "Check the docs too\nthey are old" })).status).toBe(200);
+    run.release();
+    await until(async () => (await types(id)).includes("reports"));
+    const reported = (await call(`/sessions/${id}`)).body.messages.find((message: { name?: string }) => message.name === "thread_reports");
+    expect(reported.output).toContain("2. Check the docs too");
+    expect((await eventsOf(id)).filter((entry) => entry.event.type === "task-added")).toHaveLength(1);
+    // It has ended, so nothing more is taken.
+    expect((await say({ text: "late" })).status).toBe(409);
+    await until(async () => !(await call(`/sessions/${id}`)).body.working);
+  });
+
+  it("will not take more tasks than a thread holds", async () => {
+    const tasks = Array.from({ length: 8 }, (_, index) => ({ title: `task ${index + 1}` }));
+    const run = scripted([[{ type: "tool-call", call: { id: "1", name: "start_threads", input: { tasks: [{ title: "Many", brief: "b", tasks }] } } }], text("Started.")]);
+    const id = await newSession();
+    await begin(id);
+    await until(async () => run.gate.threads === 1);
+    const [thread] = (await call(`/sessions/${id}`)).body.background.running[0].threads as string[];
+    expect((await call(`/threads/${thread}/messages`, { body: { text: "one more" } })).status).toBe(409);
+    await call(`/sessions/${id}/cancel`, { method: "POST" });
+    await until(async () => !(await call(`/sessions/${id}`)).body.working);
+  });
+
   it("leaves a plan that waits for the user alone when a thread is stopped", async () => {
     const run = scripted([plan("A"), text("Started A."), plan("B")]);
     const id = await newSession();

@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { StoredEvent } from "@tandem/store";
 import type { AgentEvent } from "@tandem/core";
@@ -14,7 +15,7 @@ const log = (...events: Entry[]): StoredEvent[] =>
 
 function open(...events: Entry[]) {
   const view = deriveView(log(...events), true);
-  render(<ThreadsPanel threads={[...view.threads.values()]} selected="t1" model="claude" now={5_000} full={false} tabs={null} onSelect={vi.fn()} onClose={vi.fn()} onOpen={vi.fn()} onRemove={vi.fn()} onStop={vi.fn()} onStartWaiting={vi.fn()} />);
+  render(<ThreadsPanel threads={[...view.threads.values()]} selected="t1" model="claude" now={5_000} full={false} tabs={null} onSelect={vi.fn()} onClose={vi.fn()} onOpen={vi.fn()} onRemove={vi.fn()} onStop={vi.fn()} onAdd={vi.fn()} onStartWaiting={vi.fn()} />);
   return within(screen.getByRole("region", { name: "Tasks" }));
 }
 
@@ -41,6 +42,42 @@ describe("a thread's tasks", () => {
   it("ignores a task event for a task the thread does not have", () => {
     const view = deriveView(log([{ type: "thread-start", title: "Look", brief: "b" }, "t1"], [{ type: "task-start", n: 1 }, "t1"], [{ type: "task-end", n: 9, status: "failed" }, "t1"]), true);
     expect(view.threads.get("t1")!.tasks).toBeUndefined();
+  });
+
+  it("adds what the user says to a thread of one task as the next task, and to one with tasks at the end", () => {
+    const solo = deriveView(
+      log(
+        [{ type: "thread-start", title: "Look", brief: "b" }, "t1"],
+        [{ type: "task-added", n: 2, title: "Also docs", brief: "docs too", edits: false }, "t1"],
+      ),
+      true,
+    );
+    expect(solo.threads.get("t1")!.tasks!.map((task) => [task.title, task.status])).toEqual([["Look", "running"], ["Also docs", "waiting"]]);
+    const first = solo.threads.get("t1")!;
+    const later = deriveView(log([{ type: "thread-start", title: "Look", brief: "b" }, "t1"], [{ type: "task-added", n: 2, title: "Also docs", brief: "x", edits: true }, "t1"], [{ type: "task-end", n: 1, status: "completed" }, "t1"], [{ type: "task-start", n: 2 }, "t1"]), true);
+    expect(later.threads.get("t1")!.tasks!.map((task) => task.status)).toEqual(["completed", "running"]);
+    expect(first.tasks![1]).toMatchObject({ brief: "docs too", edits: false });
+    const planned = deriveView(log([{ type: "thread-start", title: "Many", brief: "b", tasks: [{ title: "One" }] }, "t1"], [{ type: "task-added", n: 2, title: "Two", brief: "b", edits: true }, "t1"]), true);
+    expect(planned.threads.get("t1")!.tasks!.map((task) => [task.title, task.edits])).toEqual([["One", false], ["Two", true]]);
+  });
+
+  it("lets the user message a thread that still runs, and nothing empty", async () => {
+    const view = deriveView(log([{ type: "thread-start", title: "Look", brief: "b" }, "t1"]), true);
+    const onAdd = vi.fn();
+    const background = { running: [{ planId: "p", index: 0, title: "Look", threads: ["t1"] }], waiting: [], slots: 3 };
+    const render_ = () =>
+      render(<ThreadsPanel threads={[...view.threads.values()]} selected="t1" model="claude" now={5_000} full={false} tabs={null} background={background} onSelect={vi.fn()} onClose={vi.fn()} onOpen={vi.fn()} onRemove={vi.fn()} onStop={vi.fn()} onAdd={onAdd} onStartWaiting={vi.fn()} />);
+    render_();
+    const me = userEvent.setup();
+    await me.click(screen.getByRole("button", { name: "Add as a task" }));
+    expect(onAdd).not.toHaveBeenCalled();
+    await me.type(screen.getByRole("textbox", { name: "Message this thread" }), "and the docs{Enter}");
+    expect(onAdd).toHaveBeenCalledWith("t1", "and the docs");
+    expect(screen.getByRole("textbox", { name: "Message this thread" })).toHaveProperty("value", "");
+    cleanup();
+    // A thread that is not running in the background has no box.
+    render(<ThreadsPanel threads={[...view.threads.values()]} selected="t1" model="claude" now={5_000} full={false} tabs={null} onSelect={vi.fn()} onClose={vi.fn()} onOpen={vi.fn()} onRemove={vi.fn()} onStop={vi.fn()} onAdd={onAdd} onStartWaiting={vi.fn()} />);
+    expect(screen.queryByRole("textbox", { name: "Message this thread" })).toBeNull();
   });
 
   it("shows no tasks for a thread that is one piece of work", () => {

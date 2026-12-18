@@ -21,6 +21,8 @@ type Props = {
   /** Threads that run after their turn: the places they have, and who waits for one. */
   background?: Background | undefined;
   onStop(threadId: string): void;
+  /** The user's own words, as one more task for a thread that still runs. */
+  onAdd(threadId: string, text: string): void;
   onStartWaiting(planId: string, index: number): void;
 };
 
@@ -165,7 +167,27 @@ function Tasks({ tasks }: { tasks: TaskView[] }) {
   );
 }
 
-function Detail({ thread, model, stoppable, onSelect, onOpen, onRemove, onStop }: { thread: ThreadView; stoppable: boolean } & Pick<Props, "model" | "onSelect" | "onOpen" | "onRemove" | "onStop">) {
+function AddTask({ onAdd }: { onAdd(text: string): void }) {
+  const [text, setText] = useState("");
+  return (
+    <form
+      className="flex shrink-0 items-center gap-space-2 border-t border-line px-space-3 py-space-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (text.trim() === "") return;
+        onAdd(text);
+        setText("");
+      }}
+    >
+      <input value={text} onChange={(event) => setText(event.target.value)} aria-label="Message this thread" placeholder="Message this thread" className="min-w-0 flex-1 rounded-radius-full bg-bg px-space-3 py-space-1 text-ui-meta" />
+      <button type="submit" className="flex h-[26px] items-center rounded-radius-full bg-bg px-space-2 text-ui-meta">
+        Add as a task
+      </button>
+    </form>
+  );
+}
+
+function Detail({ thread, model, stoppable, onSelect, onOpen, onRemove, onStop, onAdd }: { thread: ThreadView; stoppable: boolean } & Pick<Props, "model" | "onSelect" | "onOpen" | "onRemove" | "onStop" | "onAdd">) {
   return (
     <>
       <header className="flex h-[48px] shrink-0 items-center gap-space-2 px-space-3">
@@ -209,18 +231,19 @@ function Detail({ thread, model, stoppable, onSelect, onOpen, onRemove, onStop }
         </ul>
         {thread.report && <p className="whitespace-pre-wrap">{thread.report}</p>}
       </div>
+      {stoppable && <AddTask onAdd={(text) => onAdd(thread.id, text)} />}
     </>
   );
 }
 
-export function ThreadsPanel({ threads, selected, model, now, full, tabs, background, onSelect, onClose, onOpen, onRemove, onStop, onStartWaiting }: Props) {
+export function ThreadsPanel({ threads, selected, model, now, full, tabs, background, onSelect, onClose, onOpen, onRemove, onStop, onAdd, onStartWaiting }: Props) {
   const thread = threads.find((candidate) => candidate.id === selected);
   // Grouped by the message that started them, newest group first.
   const groups = [...Map.groupBy(threads, (entry) => entry.originAt)].reverse();
   return (
     <aside aria-label="Threads" className={full ? "flex min-h-0 flex-1 flex-col" : "flex w-[400px] shrink-0 flex-col border-l border-line"}>
       {thread ? (
-        <Detail thread={thread} model={model} stoppable={thread.status === "running" && Boolean(background?.running.some((each) => each.threads.includes(thread.id)))} onSelect={onSelect} onOpen={onOpen} onRemove={onRemove} onStop={onStop} />
+        <Detail thread={thread} model={model} stoppable={thread.status === "running" && Boolean(background?.running.some((each) => each.threads.includes(thread.id)))} onSelect={onSelect} onOpen={onOpen} onRemove={onRemove} onStop={onStop} onAdd={onAdd} />
       ) : (
         <>
           {/* In a small window the tab above already names the list. */}

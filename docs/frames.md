@@ -74,7 +74,7 @@ Milestones here are a plan, not the PRD's contract.
 | z2cI0b | Plan marks threads that edit | M2 | partial | Where each step writes, Reading and Will edit files groups in the panel, worktrees |
 | l1ETM0 | Compaction notice | M2 | partial | Time range, share of the model window, originals collapsed with Show originals, token readout in the header |
 | IuaQ2K | Settings, saved rules | M2 | partial | Add rule, rules for one MCP tool, saved network hosts, the rest of Settings |
-| QCov5d | Thread holds tasks | G4 | partial | A thread has its own tasks in order (role, "after", current one, skipped after a failure), shown in the thread panel and as "N tasks" on the plan. Not built: a follow-up message adding a task to the running thread, "waits for a slot". See docs/decisions/0003-threads-hold-tasks.md |
+| QCov5d | Thread holds tasks | G4 | partial | A thread has its own tasks in order (role, "after", current one, skipped after a failure), shown in the thread panel and as "N tasks" on the plan. "Message this thread" adds a task to a running thread (0004). Not built: "waits for a slot" on an added task. See docs/decisions/0003-threads-hold-tasks.md |
 | wSOHEy | Thread asks the coordinator | G4 | todo | Slice 3 |
 | p0nuhc | Steer or stop one thread | G4 | partial | Stop one thread built (slice 2); steer is slice 4 |
 | pa0j2X | Threads in parallel, sharing findings | G4 | partial | Running N of M, Waiting, Start now built (slice 2); shared findings is slice 4 |

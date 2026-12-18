@@ -145,6 +145,11 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
       const thread = threads.get(threadId)!;
       if (event.type === "text") thread.report += event.text;
       // A task event for a task the thread does not have is ignored, not a crash.
+      if (event.type === "task-added") {
+        // A thread of one task is the first of its tasks, and still running it.
+        thread.tasks ??= [{ title: thread.title, edits: thread.edits, after: [], status: "running" }];
+        thread.tasks.push({ title: event.title, brief: event.brief, edits: event.edits, after: [], status: "waiting" });
+      }
       if (event.type === "task-start" || event.type === "task-end") {
         const task = thread.tasks?.[event.n - 1];
         if (task) task.status = event.type === "task-start" ? "running" : event.status;
