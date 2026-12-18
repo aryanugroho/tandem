@@ -169,7 +169,7 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
     },
     ended(sessionId, planId, text) {
       if (running.has(sessionId)) waitingReports.set(sessionId, [...(waitingReports.get(sessionId) ?? []), { planId, text }]);
-      else void turn(sessionId, "", undefined, undefined, () => {}, false, undefined, undefined, [], undefined, { planId, text });
+      else void turn(sessionId, "", undefined, undefined, () => {}, false, undefined, undefined, [], true, { planId, text });
     },
   });
   const working = (sessionId: string) => running.has(sessionId) || background.working(sessionId);
@@ -277,7 +277,7 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
       end.resolve();
       // What threads reported while this turn ran goes to the coordinator now.
       const next = waitingReports.get(sessionId)?.shift();
-      if (next && !stopping) void turn(sessionId, "", undefined, undefined, () => {}, false, undefined, undefined, [], undefined, next);
+      if (next && !stopping) void turn(sessionId, "", undefined, undefined, () => {}, false, undefined, undefined, [], true, next);
     }
   }
 
@@ -883,6 +883,7 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
         const body = await readBody(request);
         // "continue" carries the held threads on, on the runtime chosen here.
         const resume = route.endsWith("continue");
+        if (resume && background.working(id!)) throw new HttpError(409, "threads of this conversation are still working");
         const message = resume ? "" : text(body["text"], "text");
         const from = body["from"] === undefined ? undefined : text(body["from"], "from");
         const chosen = body["runtime"];
@@ -1034,7 +1035,10 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
   const stop = async () => {
     stopping = true;
     for (const controller of running.values()) controller.abort();
-    await background.stop();
+    const stopped = background.stop();
+    // A thread that waits for an answer would hold the daemon open.
+    for (const waiting of approvals.values()) waiting.answer("deny");
+    await stopped;
     await Promise.all(ends);
     watches.stop();
     await Promise.all([jobs.settled(), watches.settled()]);

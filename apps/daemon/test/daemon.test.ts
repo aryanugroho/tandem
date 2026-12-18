@@ -646,6 +646,41 @@ describe("threads in the background", () => {
     again.release();
   });
 
+  it("runs what a reports turn starts in the background too, and will not continue held threads over working ones", async () => {
+    const run = scripted([plan("A"), text("Started A."), plan("B"), text("Started B."), text("B is in.")]);
+    const id = await newSession();
+    await begin(id);
+    await until(async () => run.gate.threads === 1);
+    expect((await call(`/sessions/${id}/continue`, { body: {} })).status).toBe(409);
+    run.release();
+    // A's report comes back, the coordinator plans B, and B runs without holding the chat.
+    let planId: string | undefined;
+    await until(async () => (await eventsOf(id)).filter((entry) => entry.event.type === "plan").length === 2);
+    planId = (await eventsOf(id)).filter((entry) => entry.event.type === "plan")[1]!.event.planId;
+    await call(`/approvals/${planId}`, { body: { approved: true } });
+    await until(async () => (await types(id)).filter((type) => type === "reports").length === 2);
+    await until(async () => !(await call(`/sessions/${id}`)).body.working);
+  });
+
+  it("stops the daemon even while a background thread waits for an answer", async () => {
+    const asks: ModelEvent[] = [{ type: "tool-call", call: { id: "r", name: "run_command", input: { argv: ["/bin/echo", "x"] } } }];
+    const run = scripted([[{ type: "tool-call", call: { id: "1", name: "start_threads", input: { tasks: [{ title: "Ask", brief: "b", edits: true }] } } }], text("Started.")], asks);
+    const data = path.join(root, "stopping-background");
+    const other = await start({ dataDirectory: data, storageRoot: path.join(root, "Tandem"), userHome: root, provider, keychain: keychain.run, fetch: listing, env: {} });
+    const before = daemon;
+    daemon = other;
+    try {
+      const created = (await call("/projects", { body: { name: "stopper", folders: [{ path: project, trusted: true }] } })).body.id as string;
+      const id = await newSession(created);
+      await begin(id);
+      await until(async () => (await call(`/sessions/${id}`)).body.pending.length === 1);
+      await other.stop();
+      expect(run.gate.threads).toBeGreaterThan(0);
+    } finally {
+      daemon = before;
+    }
+  });
+
   it("leaves a plan that waits for the user alone when a thread is stopped", async () => {
     const run = scripted([plan("A"), text("Started A."), plan("B")]);
     const id = await newSession();
