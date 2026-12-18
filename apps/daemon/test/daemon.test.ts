@@ -1205,3 +1205,48 @@ describe("choosing the storage folder", () => {
     rmSync(own, { recursive: true, force: true });
   });
 });
+
+describe("Tandem Bot", () => {
+  it("has its own conversations, outside the chats, under its own rules", async () => {
+    const first = (await call("/bot-session", { body: {} })).body;
+    expect((await call("/bot-session", { body: { projectId: null } })).body.id).toBe(first.id);
+    expect((await call("/bot-session", { body: { projectId: "nope" } })).status).toBe(404);
+    expect((await call(`/sessions/${first.id}`)).body.bot).toBe(true);
+    const rules = (await call("/bot-rules")).body;
+    expect(rules).toEqual({ read: "own", ownBranches: "own", outward: "ask" });
+    expect((await call("/bot-rules", { body: { outward: "always" } })).status).toBe(400);
+    expect((await call("/bot-rules", { body: { outward: "never" } })).body).toEqual({ ...rules, outward: "never" });
+
+    // Its turn refuses what the bot never does, without asking.
+    reply([{ type: "tool-call", call: { id: "1", name: "run_command", input: { argv: ["rm", "-rf", "."] } } }]);
+    const events = (await call(`/sessions/${first.id}/messages`, { body: { text: "clean up" } })).body;
+    expect(JSON.stringify(events)).toContain("Tandem Bot never runs rm");
+    expect((await call("/sessions")).body.map((session: { id: string }) => session.id)).not.toContain(first.id);
+    expect((await call("/search", { body: { query: "clean", projectId: null } })).body.chats).toEqual([]);
+    expect((await call("/home")).body.chats.map((chat: { sessionId: string }) => chat.sessionId)).not.toContain(first.id);
+
+    // What it asks shows on Home under its name, for one project too.
+    const made = (await call("/projects", { body: { name: "watched", folders: [] } })).body;
+    const scoped = (await call("/bot-session", { body: { projectId: made.id } })).body;
+    expect(scoped.projectId).toBe(made.id);
+    reply([{ type: "tool-call", call: { id: "2", name: "run_command", input: { argv: ["ls"], cwd: path.join(root, "Tandem") } } }]);
+    const turn = call(`/sessions/${first.id}/messages`, { body: { text: "look" } });
+    await until(async () => (await call("/home")).body.needs.length > 0);
+    const home = (await call("/home")).body;
+    expect(home.running[0].title).toBe("Tandem Bot");
+    await call(`/approvals/${home.needs[0].id}`, { body: { approved: false } });
+    await turn;
+
+    // An outside agent brings its own tools, which the rules cannot see.
+    expect((await call(`/sessions/${first.id}/messages`, { body: { text: "x", runtime: "fake" } })).status).toBe(400);
+
+    // A settings file that cannot be read is an error, never looser rules.
+    const file = path.join(root, "data", "bot.json");
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    for (const broken of ["{", "null", "[]", '{"read":"own"}']) {
+      writeFileSync(file, broken);
+      expect((await call("/bot-rules")).status).toBe(500);
+    }
+    rmSync(file);
+  });
+});

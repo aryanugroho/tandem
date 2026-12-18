@@ -73,6 +73,8 @@ const migrations = [
      hash TEXT NOT NULL, title TEXT NOT NULL, at INTEGER NOT NULL, messages INTEGER NOT NULL,
      project_id TEXT REFERENCES projects(id) ON DELETE SET NULL);
    CREATE INDEX imports_hash ON imports (hash);`,
+  // Tandem Bot's own conversations: one for everything, one per project.
+  `ALTER TABLE sessions ADD COLUMN bot INTEGER NOT NULL DEFAULT 0;`,
 ];
 
 /** One piece of work another tool made, as Tandem knows it. */
@@ -259,12 +261,22 @@ export function openStore(file: string) {
     session: (id: string): Session | undefined =>
       all<Session>("SELECT id, project_id AS projectId FROM sessions WHERE id = ?", id)[0],
 
+    /** Tandem Bot's conversation about one project, or about everything. Made when first asked for. */
+    botSession(projectId: string | null): Session {
+      const [found] = all<Session>("SELECT id, project_id AS projectId FROM sessions WHERE bot = 1 AND project_id IS ?", projectId);
+      if (found) return found;
+      const id = randomUUID();
+      run("INSERT INTO sessions (id, project_id, bot) VALUES (?, ?, 1)", id, projectId);
+      return { id, projectId };
+    },
+    isBot: (id: string): boolean => all("SELECT 1 FROM sessions WHERE id = ? AND bot = 1", id).length > 0,
+
     /** Conversations that have at least one message, newest first, named after the first one. */
     sessions: (): SessionSummary[] =>
       all<Session & { first: string }>(
         `SELECT s.id, s.project_id AS projectId, m.body AS first FROM sessions s
          JOIN messages m ON m.seq = (SELECT MIN(seq) FROM messages WHERE session_id = s.id)
-         ORDER BY s.rowid DESC`,
+         WHERE s.bot = 0 ORDER BY s.rowid DESC`,
       ).map(({ first, ...session }) => ({ ...session, title: titleOf(first) })),
 
     /**
@@ -279,7 +291,7 @@ export function openStore(file: string) {
         `SELECT s.id AS sessionId, s.project_id AS projectId, m.body AS first,
            COALESCE((SELECT MAX(at) FROM events WHERE session_id = s.id), 0) AS at
          FROM sessions s JOIN messages m ON m.seq = (SELECT MIN(seq) FROM messages WHERE session_id = s.id)
-         WHERE EXISTS (SELECT 1 FROM messages x WHERE x.session_id = s.id
+         WHERE s.bot = 0 AND EXISTS (SELECT 1 FROM messages x WHERE x.session_id = s.id
            AND json_extract(x.body, '$.role') IN ('user', 'assistant')
            AND instr(lower(json_extract(x.body, '$.text')), lower(?)) > 0) ${where}
          ORDER BY at DESC, s.rowid DESC LIMIT ?`,

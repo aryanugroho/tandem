@@ -22,7 +22,7 @@ async function git(cwd: string, ...args: string[]): Promise<string> {
  * A new branch and checkout from the repository's last commit, or why the thread has to work in place.
  * `from` starts it on an earlier thread's branch instead, if that is still there.
  */
-export async function addWorktree(repo: string, parent: string, slug: string, from?: string): Promise<Worktree | { reason: string }> {
+export async function addWorktree(repo: string, parent: string, slug: string, from?: string, prefix = "tandem/"): Promise<Worktree | { reason: string }> {
   const probe = (...args: string[]) => git(repo, ...args).catch(() => null);
   const top = await probe("rev-parse", "--show-toplevel");
   if (top === null) return { reason: "not a git repository" };
@@ -39,7 +39,7 @@ export async function addWorktree(repo: string, parent: string, slug: string, fr
   if (common !== own && (statSync(own).isDirectory() || path.basename(common) !== ".git")) {
     return { reason: "the repository keeps its git data somewhere unusual" };
   }
-  const branch = `tandem/${slug}`;
+  const branch = `${prefix}${slug}`;
   const directory = path.join(parent, slug);
   mkdirSync(parent, { recursive: true });
   try {

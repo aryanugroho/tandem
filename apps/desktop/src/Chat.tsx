@@ -14,6 +14,7 @@ import { clock, closesTurn, compactCount, type Item, linksIn, type Source, sourc
 
 type Props = {
   view: View;
+  speaker?: string | undefined;
   client: Client;
   root: string | undefined;
   onDone(): void;
@@ -149,6 +150,7 @@ function MessageActions({ text, at }: { text: string; at: number }) {
 
 export function Transcript(props: Props) {
   const { view, model, running } = props;
+  const speaker = props.speaker ?? "Coordinator";
   let spoken = false;
   const documents = (index: number) =>
     writtenAt(view, index, props.documents).map(({ document, version }) => (
@@ -210,7 +212,7 @@ export function Transcript(props: Props) {
           );
         }
         if (item.kind === "approval") {
-          const who = item.threadId ? view.threads.get(item.threadId)!.title : "Coordinator";
+          const who = item.threadId ? view.threads.get(item.threadId)!.title : speaker;
           return <Approval key={item.seq} item={item} who={who} running={running} onAnswer={props.onDecide} project={props.project} onSaveRule={props.onSaveRule} />;
         }
         if (item.kind === "compaction") return <Compaction key={item.seq} item={item} />;
@@ -268,7 +270,7 @@ export function Transcript(props: Props) {
             {header && (
               <div className="flex items-center gap-space-2">
                 <Companion size={24} mark />
-                <p className="text-ui-strong">Coordinator</p>
+                <p className="text-ui-strong">{speaker}</p>
                 <BrandMark model={model} />
                 <p className="text-ui-meta text-ink-2">· {clock(item.at)}</p>
               </div>

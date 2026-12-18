@@ -1,16 +1,8 @@
 import { execFileSync } from "node:child_process";
+import { type BotRules, defaultBotRules } from "@tandem/core";
 import { executableFiles, executableFolders, instructionFiles } from "./protected.ts";
 
-/** What Tandem Bot may do without asking. What it never does is not a setting. */
-export type BotRules = {
-  read: "own" | "ask";
-  /** Pushing to its own branches and opening draft pull requests from them. */
-  ownBranches: "own" | "ask";
-  /** Merge, deploy, comment or send as you. */
-  outward: "ask" | "never";
-};
-
-export const defaultBotRules: BotRules = { read: "own", ownBranches: "own", outward: "ask" };
+export { type BotRules, defaultBotRules };
 
 export const botBranch = "tandem-bot/";
 

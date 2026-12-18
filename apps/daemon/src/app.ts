@@ -28,6 +28,7 @@ import type { McpService } from "./mcp.ts";
 import { createActivity, firstName } from "./home.ts";
 import { isEditor, openWith, reveal } from "./open.ts";
 import { search } from "./search.ts";
+import type { BotService } from "./bot.ts";
 import type { PermissionService } from "./permissions.ts";
 import type { ProviderService } from "./providers.ts";
 import { agentFromForm, type CustomAgent, customId, customRuntime, loadCustomAgents, saveCustomAgents } from "./custom-agents.ts";
@@ -61,6 +62,7 @@ export type AppOptions = {
   agentsFile: string;
   providers: ProviderService;
   permissions: PermissionService;
+  bot: BotService;
   quota: QuotaService;
   /** Where other tools keep their work. */
   importRoots: Roots;
@@ -120,7 +122,7 @@ function projectFolder(value: unknown, own: string[]): Folder {
   return { path: real, access: input["access"] === "ro" ? "ro" : "rw", trusted: input["trusted"] === true };
 }
 
-export function createApp({ store, storageRoot, chooseStorage, denied, provider, model, open = openWith, show = reveal, browse, runtimes: builtIn = installable, customFile, secret, agentHomes, mcp, agentsFile, providers, permissions, quota, importRoots }: AppOptions): Handler & { stop(): Promise<void> } {
+export function createApp({ store, storageRoot, chooseStorage, denied, provider, model, open = openWith, show = reveal, browse, runtimes: builtIn = installable, customFile, secret, agentHomes, mcp, agentsFile, providers, permissions, bot, quota, importRoots }: AppOptions): Handler & { stop(): Promise<void> } {
   const running = new Map<string, AbortController>();
   const ends = new Set<Promise<void>>();
   // Keyed by plan or approval id. A client that reconnects finds what is still waiting on its session.
@@ -175,6 +177,7 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
     try {
       servers = await mcp.open(store.session(sessionId)!.projectId, controller.signal);
       await runTurn({
+        ...(store.isBot(sessionId) ? { bot: bot.rules() } : {}),
         store,
         storageRoot,
         denied,
@@ -538,6 +541,18 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
           throw error instanceof HttpError ? error : new HttpError(400, (error as Error).message);
         }
       }
+      case "GET bot-rules":
+        return sendJson(response, 200, bot.rules());
+      case "POST bot-rules": {
+        const saved = bot.save(await readBody(request));
+        if (!saved) throw new HttpError(400, "unknown rule");
+        return sendJson(response, 200, saved);
+      }
+      case "POST bot-session": {
+        const { projectId = null } = await readBody(request);
+        if (projectId !== null && !store.project(String(projectId))) throw new HttpError(404, "unknown project");
+        return sendJson(response, 200, store.botSession(projectId === null ? null : String(projectId)));
+      }
       case "GET sessions":
         return sendJson(response, 200, store.sessions());
       case "POST sessions": {
@@ -548,6 +563,7 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
       case "GET sessions/:id":
         return sendJson(response, 200, {
           ...session(id!),
+          bot: store.isBot(id!),
           running: running.has(id!),
           pending: [...approvals].filter(([, waiting]) => waiting.sessionId === id).map(([waitingId]) => waitingId),
           messages: store.messages(id!),
@@ -565,6 +581,8 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
         const message = resume ? "" : text(body["text"], "text");
         const from = body["from"] === undefined ? undefined : text(body["from"], "from");
         const chosen = body["runtime"];
+        // Its tools are the ones the broker sees; an outside agent brings its own.
+        if (chosen !== undefined && store.isBot(id!)) throw new HttpError(400, "Tandem Bot runs only on Tandem's own agent");
         const runtime = typeof chosen === "string" && Object.hasOwn(runtimes(), chosen) ? outsideAgent(chosen) : undefined;
         if (chosen !== undefined && !runtime) throw new HttpError(400, "unknown runtime");
         const chosenModel = body["model"];

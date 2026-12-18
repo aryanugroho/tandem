@@ -1,5 +1,5 @@
 import path from "node:path";
-import type { BotRules } from "./bot.ts";
+import type { BotRules } from "@tandem/core";
 import { isNeverRead } from "./never-read.ts";
 import { canonicalPath, isInside } from "./paths.ts";
 import { executableFiles, executableFolders, instructionFiles } from "./protected.ts";
@@ -24,7 +24,7 @@ export type Policy = {
   /** Folders nobody reaches except through a project folder listed inside them: threads' worktrees. */
   closed?: string[];
   /** Set for a thread that works in a git worktree, so its commands can commit there. */
-  worktree?: { common: string; admin: string; branch: string };
+  worktree?: { path: string; common: string; admin: string; branch: string };
   /** Set when Tandem Bot is acting: no saved rule counts, and what it never does is refused. */
   bot?: BotRules;
 };
@@ -88,6 +88,14 @@ export function whyNoRule(argv: string[]): string | null {
 const botGit = new Set("status diff log show rev-parse ls-files blame add commit fetch push switch branch merge-base".split(" "));
 const losesWork = /^(-[a-zA-Z]*[fdDC][a-zA-Z]*|--force.*|--delete|--mirror|--prune.*|--discard-changes|--amend)$/;
 
+const looksGit = new Set("status diff log show rev-parse ls-files blame merge-base".split(" "));
+/** A git command that only reads, the one kind of command the bot may run in a folder it only looks at. */
+function looksOnly(argv: string[]): boolean {
+  const args = argv.slice(1);
+  const rest = args[0] === "-C" ? args.slice(2) : args;
+  return path.basename(argv[0]!) === "git" && looksGit.has(rest[0]!) && !rest.some((arg) => /^(--output|-o|--ext-diff|--textconv)/.test(arg));
+}
+
 // No answer from the user lets the bot delete data, change secrets or hide what it runs.
 function whyNotForBot(argv: string[]): string | null {
   const [program = "", ...args] = argv;
@@ -119,6 +127,7 @@ function decideCommand(argv: string[], cwd: string, policy: Policy): Decision {
   if (policy.asks?.commands === "never") return { kind: "deny", reason: "running commands is turned off in Settings" };
   const forbidden = policy.bot && whyNotForBot(argv);
   if (forbidden) return { kind: "deny", reason: forbidden };
+  if (policy.bot && folder.access === "ro" && !looksOnly(argv)) return { kind: "deny", reason: "Tandem Bot only looks in this folder" };
   const never = whyNoRule(argv);
   if (never) return ask(never);
   const saved = !policy.bot && policy.rules.some(
@@ -178,7 +187,7 @@ export function decide(role: Role, action: Action, policy: Policy): Decision {
     return { kind: "ask", reason: "this file tells agents how to behave", path: target };
   }
   if (policy.bot && inside.includes(".github")) return { kind: "ask", reason: "this file can run in CI", path: target };
-  if (policy.bot && !policy.worktree) return { kind: "ask", reason: "Tandem Bot asks before it changes your checkout", path: target };
+  if (policy.bot && !(policy.worktree && isInside(canonicalPath(policy.worktree.path), target))) return { kind: "ask", reason: "Tandem Bot asks before it changes your checkout", path: target };
   if (action.type === "delete" && !action.checkpointed) {
     return { kind: "ask", reason: "deleting without a checkpoint", path: target };
   }

@@ -19,7 +19,7 @@ type Models = {
   onManageProviders(): void;
   onError(cause: unknown): void;
 };
-type Props = Runtimes & Models & { running: boolean; onSend(text: string): void; onStop(): void };
+type Props = Runtimes & Models & { running: boolean; placeholder?: string | undefined; onSend(text: string): void; onStop(): void };
 
 function WhereThreadsRun({ runtimes, runtime, onRuntime, open, setOpen }: Runtimes & { open: boolean; setOpen(open: boolean): void }) {
   const chosen = runtimes.find((candidate) => candidate.id === runtime);
@@ -94,7 +94,7 @@ function WhereThreadsRun({ runtimes, runtime, onRuntime, open, setOpen }: Runtim
   );
 }
 
-export function Composer({ client, model, coordinator, onModel, onManageProviders, onError, running, onSend, onStop, ...where }: Props) {
+export function Composer({ client, model, coordinator, onModel, onManageProviders, onError, running, placeholder = "Ask the coordinator, or start threads", onSend, onStop, ...where }: Props) {
   const [text, setText] = useState("");
   const [menu, setMenu] = useState<"model" | "where" | null>(null);
   const choosing = menu === "model";
@@ -108,7 +108,7 @@ export function Composer({ client, model, coordinator, onModel, onManageProvider
     <div className="flex w-full flex-col gap-space-2 rounded-radius-ml border border-line bg-surface pt-space-3 pr-space-2 pb-space-2 pl-space-3">
       <textarea
         aria-label="Message"
-        placeholder="Ask the coordinator, or start threads"
+        placeholder={placeholder}
         rows={1}
         value={text}
         onChange={(event) => setText(event.target.value)}

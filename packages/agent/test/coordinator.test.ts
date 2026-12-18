@@ -338,6 +338,17 @@ describe("writing threads in a git project", () => {
     expect(store.threads(session.id)).toEqual([]);
   });
 
+  it("work on a tandem-bot branch when the bot starts them", async () => {
+    const repo = repository("botwork");
+    const fake = fakeProvider([edits, callTool("write_file", { path: "a.txt", content: "two" }), say("changed"), say("summary")]);
+    const { store, events, options } = setup(fake.provider);
+    const app = store.createProject("botwork", [{ path: repo, access: "rw", trusted: true }]);
+    await runTurn({ ...options, bot: defaultBotRules, sessionId: store.botSession(app.id).id });
+    const started = events.find((entry) => entry.event.type === "thread-start")!.event as Extract<AgentEvent, { type: "thread-start" }>;
+    expect(started.worktree!.branch).toMatch(/^tandem-bot\/fix-the-bug-/);
+    expect(readFileSync(path.join(started.worktree!.path, "a.txt"), "utf8")).toBe("two");
+  });
+
   it("keep the pinned files of the checkout they came from", async () => {
     const repo = repository("pinned");
     writeFileSync(path.join(repo, "notes.md"), "PINNED TEXT");
@@ -1046,5 +1057,30 @@ describe("Tandem Bot's turn", () => {
     const runtime = { name: "Outside" } as PreparedRuntime;
     await runTurn({ ...options, bot: defaultBotRules, runtime });
     expect(events.find(({ event }) => event.type === "thread-start")!.event).not.toHaveProperty("runtime");
+  });
+
+  it("reads every project when it has none, without obeying their instruction files", async () => {
+    const fake = fakeProvider([callTool("read_file", { path: path.join(project, "AGENTS.md") }), say("read")]);
+    const { store, options } = setup(fake.provider);
+    await runTurn({ ...options, bot: defaultBotRules, sessionId: store.botSession(null).id });
+    expect(fake.requests[0]!.system).toContain(`Their projects, to read:\n- ${JSON.stringify(project)}`);
+    expect(fake.requests[0]!.system).toContain("You are Tandem Bot");
+    expect(fake.requests[0]!.system).not.toContain("rules of app");
+    expect(toolOutputs(store, store.botSession(null).id)[0]).toContain("rules of app");
+  });
+
+  it("starts threads that read across projects without obeying their instruction files", async () => {
+    const fake = fakeProvider([callTool("start_threads", { tasks: [{ title: "t", brief: "b" }] }), say("found"), say("done")]);
+    const { store, options } = setup(fake.provider);
+    await runTurn({ ...options, bot: defaultBotRules, sessionId: store.botSession(null).id });
+    const threadSystem = fake.requests.find((request) => request.system.startsWith("You are a read-only research thread"))!.system;
+    expect(threadSystem).not.toContain("rules of app");
+  });
+
+  it("cannot remember anything, since what it reads is not trusted", async () => {
+    const fake = fakeProvider([say("ok")]);
+    const { store, options } = setup(fake.provider);
+    await runTurn({ ...options, bot: defaultBotRules, sessionId: store.botSession(store.projects()[0]!.id).id });
+    expect(fake.requests[0]!.tools.map((tool) => tool.name)).not.toContain("remember");
   });
 });

@@ -1,4 +1,4 @@
-import type { Answer, CheckpointFile, ProjectSettings, UndoMode, AgentSettings, ProviderCheck, ProviderInfo, PermissionSettings, Spend, Quota, SearchResults, Home, Message, ImportFound, ImportMode, ImportResult, StorageUse, Artifact } from "@tandem/core";
+import type { Answer, CheckpointFile, ProjectSettings, UndoMode, AgentSettings, ProviderCheck, ProviderInfo, PermissionSettings, BotRules, Spend, Quota, SearchResults, Home, Message, ImportFound, ImportMode, ImportResult, StorageUse, Artifact } from "@tandem/core";
 import type { Memory, Project, Rule, Session, SessionSummary, StoredEvent } from "@tandem/store";
 
 export type ProjectDetails = Project & { settings: ProjectSettings; instructions: string[]; memories: number; git: boolean };
@@ -87,7 +87,10 @@ export function createClient(daemon: Connection, fetcher: typeof fetch = fetch) 
     /** A folder the user picked themselves, so agents may read and trust it. */
     addProject: (name: string, path: string) =>
       json<Project>("/projects", { name, folders: [{ path, access: "rw", trusted: true }] }),
-    session: (id: string) => json<{ running: boolean; messages: Message[] }>(`/sessions/${id}`),
+    session: (id: string) => json<{ running: boolean; messages: Message[]; bot: boolean }>(`/sessions/${id}`),
+    botSession: (projectId: string | null) => json<Session>("/bot-session", { projectId }),
+    botRules: () => json<BotRules>("/bot-rules"),
+    saveBotRules: (change: Partial<BotRules>) => json<BotRules>("/bot-rules", change),
     events: (id: string, after = 0) => json<StoredEvent[]>(`/sessions/${id}/events?after=${after}`),
     createSession: (projectId: string | null) => json<Session>("/sessions", { projectId }),
     cancel: (id: string) => json(`/sessions/${id}/cancel`, {}),

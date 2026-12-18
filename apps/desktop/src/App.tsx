@@ -69,6 +69,8 @@ export function App({ client, pickFolder, start, shell }: { client: Client; pick
   const [searching, setSearching] = useState(false);
   const [mini, setMini] = useState(() => localStorage.getItem(miniKey) === "1");
   const [atHome, setAtHome] = useState(start === "home");
+  // Tandem Bot's conversation is on screen; the daemon says which sessions are the bot's.
+  const [atBot, setAtBot] = useState(false);
   const compact = useSyncExternalStore(onResize, () => window.innerWidth < compactBelow);
   // In a small window: the sidebar slides over, and threads are a tab beside the chat.
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -116,6 +118,7 @@ export function App({ client, pickFolder, start, shell }: { client: Client; pick
     shown.current = id;
     setSettings(null);
     setAtHome(false);
+    setAtBot(false);
     setSessionId(id);
     setEvents([]);
     atEnd.current = true;
@@ -134,6 +137,7 @@ export function App({ client, pickFolder, start, shell }: { client: Client; pick
       if (shown.current !== id) return;
       setEvents((known) => merge(known, more));
       setRunning(state.running);
+      setAtBot(state.bot);
     },
     [client],
   );
@@ -183,8 +187,10 @@ export function App({ client, pickFolder, start, shell }: { client: Client; pick
         const onEvent = (event: StoredEvent) => {
           if (shown.current === id) setEvents((known) => merge(known, [event]));
         };
-        if (from) await client.resume(id, onEvent, on || undefined, picked || undefined, from);
-        else await client.send(id, text, onEvent, on || undefined, picked || undefined);
+        // The bot runs on the native runtime only.
+        const where = atBot ? undefined : on || undefined;
+        if (from) await client.resume(id, onEvent, where, picked || undefined, from);
+        else await client.send(id, text, onEvent, where, picked || undefined);
       } finally {
         if (shown.current === id) {
           setStreaming(false);
@@ -294,6 +300,11 @@ export function App({ client, pickFolder, start, shell }: { client: Client; pick
     show(id);
     void catchUp(id).catch(fail);
   };
+  const openBot = (project: string | null) =>
+    void client.botSession(project).then((session) => {
+      openChat(session.id, project);
+      setAtBot(true);
+    }, fail);
   const newChat = (id: string | null) => {
     setProjectId(id);
     show(null);
@@ -301,7 +312,7 @@ export function App({ client, pickFolder, start, shell }: { client: Client; pick
 
   // The chat last looked at is where the app opens again, when Settings says so.
   useEffect(() => void (sessionId && localStorage.setItem(lastChatKey, sessionId)), [sessionId]);
-  const { peeks, quiet } = useCompanion();
+  const { peeks, quiet, name: botName } = useCompanion();
   const elsewhere = useRef(false);
   elsewhere.current = !!settings || searching;
   useEffect(() => {
@@ -359,8 +370,10 @@ export function App({ client, pickFolder, start, shell }: { client: Client; pick
         </div>
       )}
       <Composer
-        runtimes={runtimes}
-        runtime={runtime}
+        placeholder={atBot ? `Tell ${botName} what to keep an eye on, or hand it a task` : undefined}
+        // The bot runs on the native runtime only, so there is nothing to choose.
+        runtimes={atBot ? [] : runtimes}
+        runtime={atBot ? "" : runtime}
         onRuntime={setRuntime}
         client={client}
         model={picked || model}
@@ -419,6 +432,8 @@ export function App({ client, pickFolder, start, shell }: { client: Client; pick
             return { text: said.findLast((message) => message.role === "assistant" && message.text)?.text.slice(0, 200) ?? "", count: said.length };
           }}
           onHome={leave(openHome)}
+          atBot={atBot && !settings}
+          onBot={leave(() => openBot(null))}
           onNewChat={leave(newChat)}
           onOpen={leave((session) => openChat(session.id, session.projectId))}
         />
@@ -534,7 +549,9 @@ export function App({ client, pickFolder, start, shell }: { client: Client; pick
               </button>
             )}
             <h1 className="min-w-0 truncate text-ui-strong">
-              {atHome && !settings
+              {atBot && !settings
+                ? "Tandem Bot"
+                : atHome && !settings
                 ? "Home"
                 : settings
                   ? "Settings"
@@ -559,7 +576,9 @@ export function App({ client, pickFolder, start, shell }: { client: Client; pick
         ) : (
           <header data-tauri-drag-region className="flex h-[48px] shrink-0 items-center gap-space-1 pr-space-3 pl-space-4">
             <h1 className="text-ui-strong">
-          {atHome && !settings ? (
+          {atBot && !settings ? (
+                "Tandem Bot"
+              ) : atHome && !settings ? (
                 "Home"
               ) : !settings && sessionId && project ? (
                 <button type="button" aria-haspopup="dialog" onClick={() => setSearching(true)} className="flex h-[26px] items-center gap-space-1">
@@ -574,7 +593,29 @@ export function App({ client, pickFolder, start, shell }: { client: Client; pick
                 "New chat"
               )}
             </h1>
-            <p className="truncate text-ui-meta text-ink-2">{!settings && sessionId && project?.folders[0] && tilde(project.folders[0].path)}</p>
+            {atBot && !settings ? (
+              <>
+                <select
+                  aria-label="Scope"
+                  value={projectId ?? ""}
+                  onChange={(event) => openBot(event.target.value || null)}
+                  className="ml-space-2 h-[26px] rounded-radius-md border border-line bg-surface px-space-2"
+                >
+                  <option value="">All projects</option>
+                  {projects.map((candidate) => (
+                    <option key={candidate.id} value={candidate.id}>
+                      {candidate.name}
+                    </option>
+                  ))}
+                </select>
+                <button type="button" onClick={() => setSettings({ projectId: null, app: "bot" })} className="h-[26px] rounded-radius-md px-space-2 text-ink-2">
+                  Rules
+                </button>
+                <p className="truncate text-ui-meta text-ink-2">Runs on this Mac while Tandem is open</p>
+              </>
+            ) : (
+              <p className="truncate text-ui-meta text-ink-2">{!settings && sessionId && project?.folders[0] && tilde(project.folders[0].path)}</p>
+            )}
             <p className="ml-auto text-ui-meta text-ink-2">{!settings && view.tokens > 0 && `${spent(view.cost)} · ${compactCount(view.tokens)} tokens`}</p>
             {!settings && !panel && (
               <button type="button" aria-label="Show threads" onClick={() => setPanel(true)} className="flex size-[26px] items-center justify-center">
@@ -656,8 +697,15 @@ export function App({ client, pickFolder, start, shell }: { client: Client; pick
                   onScroll={({ currentTarget }) => scrolled(currentTarget)}
                   className="flex-1 overflow-y-auto px-space-6 pt-space-2 pb-space-4"
                 >
+                  {atBot && view.items.length === 0 && (
+                    <div className="flex items-center gap-space-2 pt-space-4">
+                      <Companion size={36} />
+                      <p>Hand me a task, or ask what happened in your projects.</p>
+                    </div>
+                  )}
                   <Transcript
                     view={view}
+                    speaker={atBot ? "Tandem Bot" : undefined}
                     client={client}
                     root={project?.folders[0]?.path}
                     onDone={reread}
@@ -672,7 +720,7 @@ export function App({ client, pickFolder, start, shell }: { client: Client; pick
                       setRuntime(on);
                       void send(text, on);
                     }}
-                    runtimes={runtimes}
+                    runtimes={atBot ? [] : runtimes}
                     onSwitch={(on, from) => {
                       setRuntime(on);
                       void send("", on, from);

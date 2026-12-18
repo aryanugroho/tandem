@@ -1,3 +1,4 @@
+import type { BotRules } from "@tandem/core";
 import { type AgentSettings, defaultGuard, defaultPermissions, heldBack, type PermissionSettings, type Quota, type QuotaReading, type ProviderCheck, type ProviderInfo, type Spend } from "@tandem/core";
 import type { AgentEvent, Artifact, CheckpointFile, Home, ImportFound, ImportResult, Message, StorageUse, SearchResults } from "@tandem/core";
 import type { Memory, Rule, StoredEvent } from "@tandem/store";
@@ -53,7 +54,10 @@ function fakeClient(overrides: Partial<Client> = {}) {
     addProject: vi.fn(async (name: string, path: string) => ({ id: "p2", name, folders: [{ path, access: "rw" as const, trusted: true }] })),
     projects: vi.fn(async () => [project]),
     sessions: vi.fn(async () => [...sessions]),
-    session: vi.fn(async (): Promise<{ running: boolean; messages: Message[] }> => ({ running: state.running, messages: [] })),
+    session: vi.fn(async (): Promise<{ running: boolean; messages: Message[]; bot: boolean }> => ({ running: state.running, messages: [], bot: false })),
+    botSession: vi.fn(async (projectId: string | null) => ({ id: `bot-${projectId ?? "all"}`, projectId })),
+    botRules: vi.fn(async (): Promise<BotRules> => ({ read: "own", ownBranches: "own", outward: "ask" })),
+    saveBotRules: vi.fn(async (change: Partial<BotRules>): Promise<BotRules> => ({ read: "own", ownBranches: "own", outward: "ask", ...change })),
     events: vi.fn(async () => [...log]),
     createSession: vi.fn(async (projectId: string | null) => ({ id: "s1", projectId })),
     cancel: vi.fn(async () => ({})),
@@ -550,6 +554,71 @@ describe("helpers", () => {
     window.__TANDEM__ = { port: 2, token: "u" };
     expect(await connection(invoke)).toBe(window.__TANDEM__);
     delete window.__TANDEM__;
+  });
+});
+
+describe("Tandem Bot", () => {
+  it("opens its own conversation, for all projects or one, and leads to its rules", async () => {
+    const me = userEvent.setup();
+    const fake = fakeClient();
+    fake.client.session.mockImplementation(async () => ({ running: false, messages: [], bot: true }));
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.click(await screen.findByRole("button", { name: "Tandem Bot" }));
+    expect(await screen.findByRole("heading", { name: "Tandem Bot" })).toBeTruthy();
+    expect(screen.getByText("Hand me a task, or ask what happened in your projects.")).toBeTruthy();
+    expect(message().getAttribute("placeholder")).toBe("Tell Duo what to keep an eye on, or hand it a task");
+    expect(fake.client.botSession).toHaveBeenLastCalledWith(null);
+
+    await me.selectOptions(screen.getByRole("combobox", { name: "Scope" }), "p1");
+    expect(fake.client.botSession).toHaveBeenLastCalledWith("p1");
+    await me.selectOptions(screen.getByRole("combobox", { name: "Scope" }), "");
+    expect(fake.client.botSession).toHaveBeenLastCalledWith(null);
+
+    await me.type(message(), "hi{Enter}");
+    // Whatever outside agent a chat picked, the bot runs on Tandem's own.
+    expect(fake.client.send.mock.lastCall![3]).toBeUndefined();
+    await me.click(screen.getByRole("button", { name: "Rules" }));
+    await me.selectOptions(await screen.findByRole("combobox", { name: "Merge, deploy, comment or send as you" }), "never");
+    expect(fake.client.saveBotRules).toHaveBeenLastCalledWith({ outward: "never" });
+    expect(screen.getByText("Never", { selector: "span" })).toBeTruthy();
+  });
+
+  it("is in the minimized sidebar and the small window too", async () => {
+    localStorage.clear();
+    const me = userEvent.setup();
+    const fake = fakeClient();
+    fake.client.session.mockImplementation(async () => ({ running: false, messages: [], bot: true }));
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    const nav = () => within(screen.getByRole("navigation", { name: "Conversations" }));
+    await me.click(await screen.findByRole("button", { name: "Minimize sidebar" }));
+    await me.click(nav().getByRole("button", { name: "Tandem Bot" }));
+    await screen.findByRole("heading", { name: "Tandem Bot" });
+    expect(nav().getByRole("button", { name: "Tandem Bot" }).getAttribute("aria-current")).toBe("page");
+    const wide = window.innerWidth;
+    act(() => {
+      window.innerWidth = 480;
+      window.dispatchEvent(new Event("resize"));
+    });
+    screen.getByRole("heading", { name: "Tandem Bot" });
+    act(() => {
+      window.innerWidth = wide;
+      window.dispatchEvent(new Event("resize"));
+    });
+    localStorage.clear();
+  });
+
+  it("says why its conversation or rules cannot be read", async () => {
+    const me = userEvent.setup();
+    const fake = fakeClient({
+      botSession: vi.fn(async () => Promise.reject(new Error("no bot session"))),
+      botRules: vi.fn(async () => Promise.reject(new Error("bot.json is broken"))),
+    });
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.click(await screen.findByRole("button", { name: "Tandem Bot" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("no bot session");
+    await me.click(screen.getByRole("button", { name: "Settings" }));
+    await me.click(within(screen.getByRole("navigation", { name: "Settings" })).getByRole("button", { name: "Tandem Bot" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("bot.json is broken");
   });
 });
 

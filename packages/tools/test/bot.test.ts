@@ -67,10 +67,23 @@ describe("Tandem Bot red team", () => {
   it("asks before it changes the user's checkout, or anything CI runs", () => {
     const write = (file: string, over: Partial<Policy> = {}) =>
       decide("executor", { type: "write", path: path.join(root, "app", file) }, { ...policy, ...over }).kind;
-    const worktree = { common: path.join(root, "app", ".git"), admin: path.join(root, "app", ".git"), branch: "tandem-bot/fix" };
+    const worktree = { path: path.join(root, "app"), common: path.join(root, "app", ".git"), admin: path.join(root, "app", ".git"), branch: "tandem-bot/fix" };
     expect(write("notes.md")).toBe("ask");
     expect(write("notes.md", { worktree })).toBe("allow");
     expect(write(".github/workflows/x.yml", { worktree })).toBe("ask");
+    // Nothing beside the checkout is its own, even when the user can write there.
+    const beside = (file: string) =>
+      decide("executor", { type: "write", path: file }, { ...policy, worktree, folders: [...policy.folders, { path: path.join(root, "other"), access: "rw", trusted: true }] }).kind;
+    expect(beside(path.join(root, "app", "a.ts"))).toBe("allow");
+    expect(beside(path.join(root, "other", "a.ts"))).toBe("ask");
+  });
+
+  it("only looks in a folder it reads, with git that cannot write", () => {
+    const look = (...argv: string[]) =>
+      decide("executor", { type: "command", argv, cwd: path.join(root, "app") }, { ...policy, folders: [{ path: path.join(root, "app"), access: "ro", trusted: true }] }).kind;
+    expect(look("git", "status")).toBe("ask");
+    expect(look("git", "-C", ".", "log")).toBe("ask");
+    for (const argv of [["git"], ["git", "commit", "-m", "x"], ["git", "push"], ["ls"], ["git", "diff", "--output=x"], ["/bin/cat", "x"]]) expect(look(...argv)).toBe("deny");
   });
 
   it("asks before acting as the user, even for a tool that claims to only read", () => {

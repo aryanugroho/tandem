@@ -73,7 +73,7 @@ export function createActivity() {
     },
     home(store: Store): Home {
       const listed = store.sessions();
-      const chat = (id: string) => listed.find((session) => session.id === id)?.title ?? "New chat";
+      const chat = (id: string) => listed.find((session) => session.id === id)?.title ?? (store.isBot(id) ? "Tandem Bot" : "New chat");
       const projectOf = (id: string) => store.session(id)?.projectId ?? null;
       const projects = store.projects();
       const found = store.find("", undefined, 30);
