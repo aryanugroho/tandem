@@ -73,7 +73,7 @@ export function QuotaMonitor({ client, quota, runtimes, onRefresh, onProviders, 
               );
             })}
           {providers
-            .filter((provider) => provider.local || provider.key !== null)
+            .filter((provider) => !provider.voice && (provider.local || provider.key !== null))
             .map((provider) => (
               <p key={provider.id} className={line}>
                 <span className="text-ui-strong">{provider.name}</span>

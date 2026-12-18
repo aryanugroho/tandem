@@ -1143,6 +1143,17 @@ describe("providers", () => {
     expect((await call("/providers/anthropic/remove", { body: {} })).status).toBe(400);
     expect(keychain.items).toEqual({});
   });
+  it("lists ElevenLabs as a voice provider beside the others, and tests its key through its voices", async () => {
+    const listed = (await call("/providers")).body;
+    expect(listed.at(-1)).toEqual({ id: "elevenlabs", name: "ElevenLabs", local: false, key: null, fromEnv: false, voice: true });
+    expect(listed.slice(0, 4).some((row: { voice?: boolean }) => row.voice)).toBe(false);
+    expect((await call("/providers/elevenlabs/check")).body).toEqual({ status: "unreachable", message: "no key yet", models: [] });
+    const saved = await call("/providers/elevenlabs/key", { body: { key: "xi-test-0123456789abcdef" } });
+    expect(saved.body.status).toBe("rejected");
+    expect(JSON.stringify((await call("/providers")).body)).not.toContain("xi-test-0123456789abcdef");
+    expect((await call("/providers/elevenlabs/remove", { body: {} })).status).toBe(200);
+    expect(keychain.items).toEqual({});
+  });
   it("says when a key comes from the environment", async () => {
     const data = path.join(root, "env-providers");
     const own = await start({ dataDirectory: data, storageRoot: path.join(root, "Tandem"), userHome: root, env: { OPENAI_API_KEY: key }, keychain: fakeKeychain().run });
@@ -1728,7 +1739,12 @@ describe("pictures", () => {
   const key = "sk-test-openai-0123456789";
   const picture = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from("pixels")]);
   const calls: { url: string; auth: string | null; body: any }[] = [];
+  const recording = Buffer.from("ID3 recording");
   const images = (async (url: string, init: RequestInit) => {
+    if (String(url).includes("elevenlabs.io")) {
+      calls.push({ url, auth: new Headers(init.headers).get("xi-api-key"), body: init.body ? JSON.parse(init.body as string) : null });
+      return String(url).includes("/v2/voices") ? Response.json({ voices: [{ voice_id: "v1", name: "Narrator" }] }) : new Response(recording);
+    }
     calls.push({ url, auth: new Headers(init.headers).get("authorization"), body: JSON.parse(init.body as string) });
     return Response.json({ data: [{ b64_json: picture.toString("base64") }], usage: { input_tokens: 10, output_tokens: 1056 } });
   }) as unknown as typeof fetch;
@@ -1736,7 +1752,7 @@ describe("pictures", () => {
 
   /** Runs `body` with a daemon of its own, which has (or has no) OpenAI key and makes pictures with `images`. */
   async function within(name: string, withKey: boolean, body: () => Promise<void>) {
-    const own = await start({ dataDirectory: path.join(root, `${name}-data`), storageRoot: path.join(root, `${name}-storage`), userHome: root, provider, env: withKey ? { OPENAI_API_KEY: key } : {}, keychain: fakeKeychain().run, fetch: images });
+    const own = await start({ dataDirectory: path.join(root, `${name}-data`), storageRoot: path.join(root, `${name}-storage`), userHome: root, provider, env: withKey ? { OPENAI_API_KEY: key, ELEVENLABS_API_KEY: "xi-test-0123456789" } : {}, keychain: fakeKeychain().run, fetch: images });
     const previous = daemon;
     daemon = own;
     try {
@@ -1790,6 +1806,40 @@ describe("pictures", () => {
       const refused = await call(`/media/${set.items[0].id}/use`, { body: { projectId: readonly.id } });
       expect([refused.status, refused.body.error]).toEqual([409, "this project folder is read-only"]);
       expect(existsSync(path.join(root, "ro", "assets"))).toBe(false);
+    });
+  });
+
+  it("records speech the same way: the price first, then a recording that plays back and can be kept in assets", async () => {
+    calls.length = 0;
+    await within("speech", true, async () => {
+      const folder = path.join(root, "speech-project");
+      mkdirSync(folder);
+      const created = (await call("/projects", { body: { name: "s", folders: [{ path: folder, trusted: true }] } })).body;
+      const id = await newSession(created.id);
+      reply([{ type: "tool-call" as const, call: { id: "s1", name: "generate_voice", input: { text: "Hello there. Welcome.", voice: "narrator" } } }]);
+      const turn = call(`/sessions/${id}/messages`, { body: { text: "read it" } });
+      let pending: string[] = [];
+      await until(async () => (pending = (await call(`/sessions/${id}`)).body.pending).length === 1);
+      expect(calls).toEqual([]);
+      const asked = (await eventsOf(id)).find((entry) => entry.event.type === "approval")!.event as any;
+      expect(asked).toMatchObject({ tool: "generate_voice", path: "ElevenLabs" });
+      expect(asked.preview).toContain("21 characters · narrator · about $0.00 on eleven_multilingual_v2");
+      await call(`/approvals/${pending[0]}`, { body: { approved: true } });
+      const events = answers((await turn).body as any[]);
+      expect(calls.map((each) => [each.url, each.auth])).toEqual([
+        ["https://api.elevenlabs.io/v2/voices?page_size=100", "xi-test-0123456789"],
+        ["https://api.elevenlabs.io/v1/text-to-speech/v1?output_format=mp3_44100_128", "xi-test-0123456789"],
+      ]);
+      const set = events.find((event) => event.type === "media").set;
+      expect(set).toMatchObject({ kind: "voice", voice: "Narrator", prompt: "Hello there. Welcome." });
+      expect(events).toContainEqual({ type: "usage", inputTokens: 0, outputTokens: 0, cost: set.costUsd });
+      expect(JSON.stringify(events)).not.toContain("xi-test-0123456789");
+      const heard = await fetchBytes(`/media/${set.items[0].id}`);
+      expect(heard.bytes).toEqual(recording);
+      expect(heard.headers).toMatchObject({ "content-type": "audio/mpeg", "x-content-type-options": "nosniff", "content-security-policy": "sandbox" });
+      const used = await call(`/media/${set.items[0].id}/use`, { body: { projectId: created.id } });
+      expect(path.extname(used.body.path)).toBe(".mp3");
+      expect(readFileSync(used.body.path)).toEqual(recording);
     });
   });
 

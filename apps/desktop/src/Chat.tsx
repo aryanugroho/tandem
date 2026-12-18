@@ -8,6 +8,7 @@ import { ChangesCard } from "./Changes.tsx";
 import { Comparison } from "./Comparison.tsx";
 import { HeldCard } from "./HeldCard.tsx";
 import { Pictures } from "./Pictures.tsx";
+import { Recording } from "./Recording.tsx";
 import { QuotaCard } from "./QuotaCard.tsx";
 import { BrandMark, mcpCall, StateIcon, StepRow } from "./parts.tsx";
 import { Companion } from "./Companion.tsx";
@@ -257,7 +258,10 @@ export function Transcript(props: Props) {
           const { seq, title, variants } = item;
           return <Comparison key={seq} title={title} variants={variants} client={props.client} onOpenThread={props.onOpenThread} onError={props.onError} />;
         }
-        if (item.kind === "media") return <Pictures key={item.seq} set={item.set} client={props.client} projectId={props.projectId} running={running} onMore={props.onMore} onError={props.onError} />;
+        if (item.kind === "media") {
+          const media = { set: item.set, client: props.client, projectId: props.projectId, running, onMore: props.onMore, onError: props.onError };
+          return item.set.kind === "voice" ? <Recording key={item.seq} {...media} /> : <Pictures key={item.seq} {...media} />;
+        }
         if (item.kind === "handoff") {
           return (
             <p key={item.seq} role="status" className="text-ui-meta text-ink-2">

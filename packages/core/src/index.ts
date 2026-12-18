@@ -59,7 +59,7 @@ export type MediaKind = (typeof mediaKinds)[number];
 /** One file Tandem made, kept in storage and shown by id. */
 export type MediaItem = { id: string; name: string; mime: string; size: number };
 /** What a media request made: the words it was given, what made it, and what it cost in US dollars. */
-export type MediaSet = { kind: MediaKind; prompt: string; model: string; size: string; costUsd: number; items: MediaItem[] };
+export type MediaSet = { kind: MediaKind; prompt: string; model: string; size: string; costUsd: number; items: MediaItem[]; /** Who speaks, for a recording. */ voice?: string };
 
 export type AgentEvent =
   | { type: "user"; text: string; /** The job a watch's bot was on, when a card sent it. */ hat?: HatName; attachments?: Attachment[] }
@@ -162,7 +162,8 @@ export type ModelInfo = { id: string; name: string };
 /** `unreachable` covers anything else that went wrong, said in `message`. */
 export type ProviderCheck = { status: "ok" | "rejected" | "no-credit" | "unreachable"; message?: string; models: ModelInfo[] };
 /** A provider as the app may see it: `key` is masked, never the key itself. */
-export type ProviderInfo = { id: string; name: string; local: boolean; key: string | null; fromEnv: boolean };
+/** `voice` marks a provider of speech: it takes a key like the others but is never offered as a chat model. */
+export type ProviderInfo = { id: string; name: string; local: boolean; key: string | null; fromEnv: boolean; voice?: true };
 
 /** What Tandem's own tools may do without asking. Each choice is as strict as the default or stricter, bar `manyThreads`. */
 export type Permissions = {

@@ -187,3 +187,121 @@ describe("reading and using a picture", () => {
     expect(() => media.use(item.id, other)).toThrow();
   });
 });
+
+const mp3 = (tail = "audio") => Buffer.concat([Buffer.from("ID3"), Buffer.from(tail)]);
+const voices = { voices: [{ voice_id: "v-calm", name: "Narrator, calm" }, { voice_id: "v-bright", name: "Bright" }, { name: "no id" }] };
+const speech = { text: "Hello there. Welcome to the demo.", voice: "bright" } as const;
+type Seen = { url: string; method: string; key: string | null; body?: any; redirect?: string };
+
+/** A fake ElevenLabs: the voices, then the recording. */
+function speaker(over: { list?: () => Response; speak?: () => Response } = {}) {
+  const seen: Seen[] = [];
+  const get = (async (url: string, init: RequestInit = {}) => {
+    seen.push({ url, method: init.method ?? "GET", key: new Headers(init.headers).get("xi-api-key"), ...(init.body ? { body: JSON.parse(init.body as string) } : {}), ...(init.redirect ? { redirect: init.redirect } : {}) });
+    return url.includes("/v2/voices") ? (over.list?.() ?? Response.json(voices)) : (over.speak?.() ?? new Response(mp3(), { headers: { "content-type": "audio/mpeg" } }));
+  }) as unknown as typeof fetch;
+  return { seen, ...setup({ fetch: get }) };
+}
+
+describe("recording speech", () => {
+  it("prices a script by its characters, and needs an ElevenLabs key and room under the limit", () => {
+    const { media } = setup();
+    expect(media.service.estimateVoice({ text: "x".repeat(1000) })).toEqual({ usd: 0.08, model: "eleven_multilingual_v2" });
+    expect(setup({ key: undefined }).media.service.blocked(0.1, "voice")).toContain("no ElevenLabs key");
+    expect(setup({ room: false }).media.service.blocked(0.1, "voice")).toContain("pass today's spend limit");
+    expect(media.service.blocked(0.1, "voice")).toBeNull();
+  });
+
+  it("finds the named voice by name, sends the script on the user's key, and keeps the recording with its words", async () => {
+    const { media, seen, folder } = speaker();
+    const set = await media.service.voice(speech, signal());
+    expect(seen.map((each) => [each.method, each.url, each.key, each.redirect])).toEqual([
+      ["GET", "https://api.elevenlabs.io/v2/voices?page_size=100", secret, "error"],
+      ["POST", "https://api.elevenlabs.io/v1/text-to-speech/v-bright?output_format=mp3_44100_128", secret, "error"],
+    ]);
+    expect(seen[1]!.body).toEqual({ text: speech.text, model_id: "eleven_multilingual_v2" });
+    expect(set).toMatchObject({ kind: "voice", prompt: speech.text, voice: "Bright", model: "eleven_multilingual_v2" });
+    expect(set.costUsd).toBeCloseTo((speech.text.length / 1000) * 0.08, 8);
+    const [item] = set.items;
+    expect(item).toMatchObject({ name: "hello-there.-welcome-to.mp3", mime: "audio/mpeg", size: 8 });
+    expect(statSync(path.join(folder, `${item!.id}.mp3`)).mode & 0o777).toBe(0o600);
+    const found = media.read(item!.id)!;
+    expect(found).toMatchObject({ prompt: speech.text, voice: "Bright", extension: "mp3", item: { mime: "audio/mpeg" } });
+    expect(found.bytes.equals(mp3())).toBe(true);
+    expect(media.list()).toBe(1);
+  });
+
+  it("takes the first voice when none is named, and says when the named one is not there or the account has none", async () => {
+    const first = speaker();
+    expect((await first.media.service.voice({ text: "Hi" }, signal())).voice).toBe("Narrator, calm");
+    const frame = (first.seen[1]!.url);
+    expect(frame).toContain("/v-calm?");
+    await expect(speaker().media.service.voice({ text: "Hi", voice: "Nobody" }, signal())).rejects.toThrow('There is no voice called "Nobody"');
+    const none = speaker({ list: () => Response.json({ voices: [] }) });
+    await expect(none.media.service.voice({ text: "Hi" }, signal())).rejects.toThrow("has no voices");
+    expect(none.seen).toHaveLength(1);
+    await expect(speaker({ list: () => Response.json({}) }).media.service.voice({ text: "Hi" }, signal())).rejects.toThrow("has no voices");
+    await expect(speaker({ list: () => Response.json({ detail: "no" }, { status: 401 }) }).media.service.voice({ text: "Hi" }, signal())).rejects.toThrow("ElevenLabs said 401 when listing voices");
+    await expect(speaker({ list: () => new Response("not json") }).media.service.voice({ text: "Hi" }, signal())).rejects.toThrow("has no voices");
+  });
+
+  it("says what ElevenLabs said without the key, and never charges for a refused request", async () => {
+    for (const [speak, said] of [
+      [() => Response.json({ detail: { message: `bad ${secret}` } }, { status: 401 }), "ElevenLabs said 401: bad [redacted]"],
+      [() => Response.json({ detail: "quota" }, { status: 429 }), "ElevenLabs said 429: quota"],
+      [() => Response.json({}, { status: 500 }), "ElevenLabs said 500: no reason given"],
+      [() => new Response("oops", { status: 502 }), "ElevenLabs said 502: no reason given"],
+    ] as const) {
+      const failure = await speaker({ speak }).media.service.voice(speech, signal()).catch((error: unknown) => error);
+      expect(failure).toMatchObject({ message: said });
+      expect((failure as MediaError).costUsd).toBe(0);
+    }
+    const down = setup({ fetch: async () => Promise.reject(new Error("offline")) });
+    await expect(down.media.service.voice(speech, signal())).rejects.toThrow("Could not reach ElevenLabs.");
+    await expect(setup({ key: undefined }).media.service.voice(speech, signal())).rejects.toThrow("no ElevenLabs key");
+  });
+
+  it("charges for a recording it could not play, and keeps nothing", async () => {
+    for (const body of [() => new Response(Buffer.alloc(0)), () => new Response("<html>"), () => new Response(Buffer.concat([mp3(), Buffer.alloc(25 * 1024 * 1024)]))]) {
+      const { media, folder } = speaker({ speak: body });
+      const failure = await media.service.voice(speech, signal()).catch((error: unknown) => error);
+      expect(failure).toMatchObject({ message: "ElevenLabs did not send a recording this can play." });
+      expect((failure as MediaError).costUsd).toBeGreaterThan(0);
+      expect(existsSync(folder)).toBe(false);
+    }
+    const short = speaker({ speak: () => new Response(Buffer.from([0xff])) });
+    await expect(short.media.service.voice(speech, signal())).rejects.toThrow("did not send a recording");
+    const frame = speaker({ speak: () => new Response(Buffer.from([0xff, 0xfb, 0x90, 0x00])) });
+    expect((await frame.media.service.voice(speech, signal())).items[0]!.size).toBe(4);
+    const blocked = speaker();
+    mkdirSync(path.dirname(blocked.folder), { recursive: true });
+    writeFileSync(blocked.folder, "a file");
+    const saving = await blocked.media.service.voice(speech, signal()).catch((error: unknown) => error);
+    expect(saving).toMatchObject({ message: "Could not keep the recording." });
+    expect((saving as MediaError).costUsd).toBeGreaterThan(0);
+  });
+
+  it("charges for a recording whose body could not be read, and passes a cancel on", async () => {
+    const broken = () => ({ ok: true, status: 200, arrayBuffer: async () => { throw new Error("reset"); } }) as unknown as Response;
+    const { media } = speaker({ speak: broken });
+    const failure = await media.service.voice(speech, signal()).catch((error: unknown) => error);
+    expect(failure).toMatchObject({ message: "Could not keep the recording." });
+    expect((failure as MediaError).costUsd).toBeGreaterThan(0);
+  });
+
+  it("copies a recording into assets as an mp3, under a plain name, and reads only what is really audio", async () => {
+    const { media, folder } = speaker();
+    const [item] = (await media.service.voice(speech, signal())).items;
+    const project = mkdtempSync(path.join(root, "p-"));
+    const saved = media.use(item!.id, project, "Voice-over 1.PNG");
+    expect(path.basename(saved)).toBe("Voice-over 1.mp3");
+    expect(readFileSync(saved).equals(mp3())).toBe(true);
+    expect(() => media.use(item!.id, project, "Voice-over 1")).toThrow("assets/Voice-over 1.mp3 is already there");
+    writeFileSync(path.join(folder, `${item!.id}.mp3`), "<html>");
+    expect(media.read(item!.id)).toBeNull();
+    rmSync(path.join(folder, `${item!.id}.mp3`));
+    symlinkSync("/etc/hosts", path.join(folder, `${item!.id}.mp3`));
+    expect(media.read(item!.id)).toBeNull();
+  });
+});
+

@@ -38,6 +38,10 @@ function reply(request: ModelRequest): ModelEvent[] {
     if (request.messages.at(-1)!.role === "tool") return [{ type: "text", text: "Made it." }, usage];
     return [call("draw", "generate_images", { prompt: "A quiet harbour at dawn", count: 2, size: "1536x1024", quality: "low" }), usage];
   }
+  if (request.messages.findLast((message) => message.role === "user")!.text === "Read it aloud") {
+    if (request.messages.at(-1)!.role === "tool") return [{ type: "text", text: "Recorded." }, usage];
+    return [call("say", "generate_voice", { text: "Restore stops when the tree is dirty. It says why.", voice: "Narrator" }), usage];
+  }
   if (request.messages.findLast((message) => message.role === "user")!.text === "Remember the rule") {
     if (request.messages.at(-1)!.role === "tool") return [{ type: "text", text: "Noted for next time." }, usage];
     return [call("keep", "remember", { kind: "decision", text: "Restore stops when the tree is dirty." }), usage];
@@ -122,12 +126,14 @@ beforeAll(async () => {
     userHome: root,
     // No real Keychain and no real provider: one saved key, one model each.
     env: {},
-    keychain: fakeKeychain({ anthropic: "sk-ant-e2e-0123456789abcdef", openai: "sk-e2e-openai-0123456789abcdef" }).run,
+    keychain: fakeKeychain({ anthropic: "sk-ant-e2e-0123456789abcdef", openai: "sk-e2e-openai-0123456789abcdef", elevenlabs: "xi-e2e-0123456789abcdef" }).run,
     // The only picture maker is this one: no call leaves the machine.
-    fetch: (async (url: string) =>
-      String(url).endsWith("/images/generations")
-        ? Response.json({ data: [{ b64_json: pixel }, { b64_json: pixel }], usage: { input_tokens: 8, output_tokens: 544 } })
-        : Response.json({ data: [{ id: "claude-opus-5-5", display_name: "Claude Opus" }] })) as unknown as typeof fetch,
+    fetch: (async (url: string) => {
+      if (String(url).endsWith("/images/generations")) return Response.json({ data: [{ b64_json: pixel }, { b64_json: pixel }], usage: { input_tokens: 8, output_tokens: 544 } });
+      if (String(url).includes("elevenlabs.io/v2/voices")) return Response.json({ voices: [{ voice_id: "e2e-voice", name: "Narrator" }] });
+      if (String(url).includes("elevenlabs.io/v1/text-to-speech")) return new Response(Buffer.from("ID3 e2e recording"), { headers: { "content-type": "audio/mpeg" } });
+      return Response.json({ data: [{ id: "claude-opus-5-5", display_name: "Claude Opus" }] });
+    }) as unknown as typeof fetch,
     dataDirectory: path.join(root, "data"),
     storageRoot: path.join(root, "Tandem"),
     origins: [address],
@@ -346,6 +352,19 @@ describe("the desktop UI, end to end", () => {
     await page.getByRole("region", { name: "Pictures" }).locator("img").first().waitFor();
     await shot("pictures");
     await page.getByText("Made it.").waitFor();
+
+    // A recording is the same: its price first, then a player and the script to follow.
+    await page.getByRole("textbox", { name: "Message" }).fill("Read it aloud");
+    await page.keyboard.press("Enter");
+    const speech = page.getByRole("region", { name: "Coordinator needs you" });
+    await speech.getByText(/characters · Narrator · about \$0\.\d\d on /).waitFor();
+    await shot("voice-ask");
+    await speech.getByRole("button", { name: "Allow once" }).click();
+    const recording = page.getByRole("region", { name: "Recording" });
+    await recording.getByRole("list", { name: "Script" }).waitFor();
+    await recording.locator("audio").waitFor({ state: "attached" });
+    await shot("voice");
+    await page.getByText("Recorded.").waitFor();
 
     // What was kept is a Markdown file, listed in the project's settings; both can be edited.
     await page.getByRole("button", { name: "Quota", exact: true }).click();

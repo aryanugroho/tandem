@@ -134,7 +134,7 @@ export function KeySheet({ client, provider, onDone, onClose }: SheetProps) {
 }
 
 export function Providers({ client, onError }: { client: Client; onError(cause: unknown): void }) {
-  const [providers, reload] = useProviders(client, onError);
+  const [providers, reload] = useProviders(client, onError, true);
   const [runtimes, setRuntimes] = useState<RuntimeChoice[]>([]);
   const [editing, setEditing] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);

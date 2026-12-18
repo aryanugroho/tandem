@@ -12,6 +12,15 @@ const root = realpathSync(mkdtempSync(path.join(tmpdir(), "tandem-media-")));
 const storageRoot = ensureStorage(path.join(root, "Tandem"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
+const take: MediaSet = {
+  kind: "voice",
+  prompt: "Hello there. Welcome.",
+  model: "voice-model",
+  size: "mp3",
+  costUsd: 0.002,
+  voice: "Narrator",
+  items: [{ id: "v", name: "hello-there.mp3", mime: "audio/mpeg", size: 10 }],
+};
 const set: MediaSet = {
   kind: "image",
   prompt: "a quiet harbour",
@@ -29,6 +38,8 @@ function setup(media: Partial<MediaService> = {}, answer: "once" | "deny" = "onc
     blocked: vi.fn(() => null),
     estimateImages: vi.fn((request) => ({ usd: request.count * 0.04, model: "image-model" })),
     images: vi.fn(async () => set),
+    estimateVoice: vi.fn((request) => ({ usd: request.text.length * 0.0001, model: "voice-model" })),
+    voice: vi.fn(async () => take),
     ...media,
   };
   const store = openStore(":memory:");
@@ -81,7 +92,7 @@ describe("the generate_images tool", () => {
     await run(callTool("generate_images", { prompt: "a harbour" }));
     expect(service.images).not.toHaveBeenCalled();
     expect(events.some((event) => event.type === "media")).toBe(false);
-    expect(outputs()[0]).toContain("the user did not want these made");
+    expect(outputs()[0]).toContain("the user did not want this made");
   });
 
   it("counts what a billed reply cost even when its pictures could not be kept", async () => {
@@ -129,8 +140,54 @@ describe("the generate_images tool", () => {
     await runTurn(options);
     expect(fake.requests[0]!.tools.map((tool) => tool.name)).not.toContain("generate_images");
     const bot = fakeProvider([say("hi")]);
-    const media: MediaService = { blocked: () => null, estimateImages: () => ({ usd: 0, model: "m" }), images: async () => set };
+    const media: MediaService = { blocked: () => null, estimateImages: () => ({ usd: 0, model: "m" }), images: async () => set, estimateVoice: () => ({ usd: 0, model: "m" }), voice: async () => take };
     await runTurn({ ...options, provider: bot.provider, media, bot: defaultBotRules });
-    expect(bot.requests[0]!.tools.map((tool) => tool.name)).not.toContain("generate_images");
+    expect(bot.requests[0]!.tools.map((tool) => tool.name)).not.toEqual(expect.arrayContaining(["generate_images", "generate_voice"]));
+    expect(bot.requests[0]!.tools.map((tool) => tool.name)).not.toContain("generate_voice");
+  });
+});
+
+describe("the generate_voice tool", () => {
+  it("asks first with the characters, the voice and the price, records, shows it and counts the cost", async () => {
+    const { service, events, outputs, run } = setup();
+    const fake = await run(callTool("generate_voice", { text: "  Hello there. Welcome.  ", voice: " Narrator " }));
+    expect(fake.requests[0]!.tools.map((tool) => tool.name)).toContain("generate_voice");
+    const asked = events.find((event) => event.type === "approval") as Extract<AgentEvent, { type: "approval" }>;
+    expect(asked).toMatchObject({ tool: "generate_voice", path: "ElevenLabs" });
+    expect(asked.preview).toBe("21 characters · Narrator · about $0.00 on voice-model\n\nHello there. Welcome.");
+    expect(service.blocked).toHaveBeenCalledWith(expect.any(Number), "voice");
+    expect(service.voice).toHaveBeenCalledWith({ text: "Hello there. Welcome.", voice: "Narrator" }, expect.any(AbortSignal));
+    expect(events).toContainEqual({ type: "media", set: take });
+    expect(events).toContainEqual({ type: "usage", inputTokens: 0, outputTokens: 0, cost: 0.002 });
+    expect(outputs()[0]).toBe("Recorded hello-there.mp3 for $0.00 in the voice Narrator. The user hears it in the chat.");
+  });
+
+  it("uses the account's first voice when none is named, and says so on the card", async () => {
+    const { events, outputs, run } = setup({ voice: vi.fn(async () => ({ ...take, voice: undefined as never })) });
+    await run(callTool("generate_voice", { text: "Hi" }));
+    expect((events.find((event) => event.type === "approval") as Extract<AgentEvent, { type: "approval" }>).preview).toContain("the first voice on your account");
+    expect(outputs()[0]).toContain("in the voice of the account");
+  });
+
+  it("refuses empty or oversized words and a bad voice name, and makes nothing when denied or blocked", async () => {
+    for (const bad of [{ text: "" }, { text: "x".repeat(5001) }, { text: "a", voice: 5 }, { text: "a", voice: "v".repeat(81) }, undefined]) {
+      const { service, outputs, run } = setup();
+      await run(callTool("generate_voice", bad));
+      expect(outputs()[0]).toContain("give the words to speak");
+      expect(service.voice).not.toHaveBeenCalled();
+    }
+    const denied = setup({}, "deny");
+    await denied.run(callTool("generate_voice", { text: "Hi" }));
+    expect(denied.service.voice).not.toHaveBeenCalled();
+    expect(denied.outputs()[0]).toContain("the user did not want this made");
+    const blocked = setup({ blocked: vi.fn(() => "There is no ElevenLabs key yet.") });
+    await blocked.run(callTool("generate_voice", { text: "Hi" }));
+    expect(blocked.events.some((event) => event.type === "approval")).toBe(false);
+  });
+
+  it("counts a billed recording even when it could not be kept", async () => {
+    const { events, run } = setup({ voice: vi.fn(async () => { throw new MediaError("ElevenLabs did not send a recording this can play.", 0.01); }) });
+    await run(callTool("generate_voice", { text: "Hi" }));
+    expect(events).toContainEqual({ type: "usage", inputTokens: 0, outputTokens: 0, cost: 0.01 });
   });
 });

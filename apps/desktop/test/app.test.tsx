@@ -13,6 +13,7 @@ import type { ProjectDetails } from "../src/api.ts";
 import { connection } from "../src/connect.ts";
 import { BrandMark } from "../src/parts.tsx";
 import { greeting } from "../src/Home.tsx";
+import { lineAt, linesOf } from "../src/Recording.tsx";
 import { ago, compactCount, duration, tilde } from "../src/view.ts";
 
 afterEach(() => {
@@ -2192,6 +2193,20 @@ describe("providers and models", () => {
     await me.click(screen.getByRole("button", { name: "Manage Anthropic" }));
     expect(screen.queryByRole("button", { name: "Remove key" })).toBeNull();
   });
+  it("keeps a voice provider out of the model chooser, and lists it on the providers page", async () => {
+    const check = vi.fn(async (_id: string): Promise<ProviderCheck> => ({ status: "ok", models: [{ id: "m", name: "Some model" }] }));
+    const { me } = await setup({ providers: vi.fn(async () => [info("anthropic", "Anthropic", "sk-ant-…cdef"), info("elevenlabs", "ElevenLabs", "xi-…1234", { voice: true })]), checkProvider: check });
+    await screen.findByRole("option", { name: "tandem" });
+    await me.click(screen.getByRole("button", { name: /claude-test/ }));
+    const chooser = screen.getByRole("dialog", { name: "Model" });
+    await within(chooser).findByRole("button", { name: /Anthropic/ });
+    expect(within(chooser).queryByRole("button", { name: /ElevenLabs/ })).toBeNull();
+    expect(check).not.toHaveBeenCalledWith("elevenlabs");
+    await me.click(within(chooser).getByRole("button", { name: "Manage providers" }));
+    expect(await screen.findByText("ElevenLabs")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Manage ElevenLabs" })).toBeTruthy();
+    await waitFor(() => expect(check).toHaveBeenCalledWith("elevenlabs"));
+  });
   it("reports a failure to list providers", async () => {
     const { me } = await setup({ providers: vi.fn(async () => Promise.reject(new Error("daemon gone"))) });
     await openPage(me);
@@ -3306,7 +3321,7 @@ describe("pictures", () => {
     const card = within(screen.getByRole("region", { name: "Coordinator needs you" }));
     expect(card.getByText(/I want to make pictures with OpenAI images/)).toBeTruthy();
     expect(card.getByText(/about \$0.08/)).toBeTruthy();
-    expect(card.getByText(/Every picture request asks first: making pictures costs money/)).toBeTruthy();
+    expect(card.getByText(/Every paid request asks first: making pictures costs money/)).toBeTruthy();
     // A paid request is asked about each time: there is no "for this plan".
     expect(card.queryByRole("button", { name: "Allow for this plan" })).toBeNull();
     await me.click(card.getByRole("button", { name: "Allow once" }));
@@ -3401,3 +3416,136 @@ describe("pictures", () => {
     errors.mockRestore();
   });
 });
+
+describe("recordings", () => {
+  afterEach(() => localStorage.clear());
+  const set = {
+    kind: "voice" as const,
+    prompt: "Hello there. Welcome to the demo!\nThis is line three.",
+    model: "voice-model",
+    size: "mp3",
+    costUsd: 0.0426,
+    voice: "Narrator, calm",
+    items: [{ id: "r1", name: "hello-there.mp3", mime: "audio/mpeg", size: 6 }],
+  };
+  const stubUrls = () => {
+    const revoke = vi.fn();
+    Object.assign(URL, { createObjectURL: vi.fn(() => "blob:recording"), revokeObjectURL: revoke });
+    return revoke;
+  };
+  const play = (audio: HTMLAudioElement, at: number, length: number) => {
+    Object.defineProperty(audio, "currentTime", { configurable: true, value: at });
+    Object.defineProperty(audio, "duration", { configurable: true, value: length });
+    fireEvent.timeUpdate(audio);
+  };
+
+  it("splits a script into lines and finds the one being read from its share of the characters", () => {
+    expect(linesOf("One. Two!  Three?\nFour\n\n  \nFive")).toEqual(["One.", "Two!", "Three?", "Four", "Five"]);
+    expect(linesOf("")).toEqual([]);
+    const lines = ["aaaa", "bb", "cccc"];
+    expect([0, 0.39, 0.4, 0.59, 0.6, 0.99, 1, 2].map((fraction) => lineAt(lines, fraction))).toEqual([0, 0, 1, 1, 2, 2, 2, 2]);
+  });
+
+  it("plays what was recorded, follows the script, asks for a line or another voice, and keeps it once", async () => {
+    const revoke = stubUrls();
+    const fake = fakeClient();
+    const me = userEvent.setup();
+    const { unmount } = render(<App client={fake.client} pickFolder={noFolder} />);
+    await screen.findByRole("option", { name: "tandem" });
+    await me.type(message(), "read it{Enter}");
+    await fake.emit(user("read it"), stored({ type: "approval", approvalId: "g2", tool: "generate_voice", path: "ElevenLabs", reason: "a recording costs money on your key", preview: "21 characters · about $0.00" }));
+    expect(screen.getByText(/I want to record speech with ElevenLabs/)).toBeTruthy();
+    await fake.emit(stored({ type: "approval-answer", approvalId: "g2", answer: "once" }), stored({ type: "media", set }));
+    expect(screen.getByText("Allowed: record speech with ElevenLabs")).toBeTruthy();
+    await fake.finish();
+    const card = within(screen.getByRole("region", { name: "Recording" }));
+    expect(card.getByText("Narrator, calm · ElevenLabs · $0.04")).toBeTruthy();
+    const audio = (await screen.findByLabelText("hello-there.mp3")) as HTMLAudioElement;
+    expect(fake.client.media).toHaveBeenCalledWith("r1");
+    expect(audio.getAttribute("src")).toBe("blob:recording");
+    // Before anything plays, the first line is the one to redo.
+    expect(card.getByRole("button", { name: "Line 1" }).getAttribute("aria-pressed")).toBe("true");
+    expect(card.getByRole("button", { name: "Line 1" }).getAttribute("aria-current")).toBeNull();
+    play(audio, 11, 28);
+    expect(card.getByText(/0:11 \/ 0:28/)).toBeTruthy();
+    // 11 of 28 seconds is 39% of the characters: the second line.
+    expect(card.getByRole("button", { name: "Line 2" }).getAttribute("aria-current")).toBe("true");
+    expect(card.getByRole("button", { name: "Redo line 2" })).toBeTruthy();
+    play(audio, 0, Number.NaN);
+    await me.click(card.getByRole("button", { name: "Line 3" }));
+    expect(card.getByRole("button", { name: "Redo line 3" })).toBeTruthy();
+    await me.click(card.getByRole("button", { name: "Redo line 3" }));
+    await waitFor(() => expect(fake.client.send).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(fake.client.send).mock.calls[1]![1]).toBe("Record line 3 of that script again, in the same voice (Narrator, calm).");
+    await fake.finish();
+    await me.click(card.getByRole("button", { name: "Another voice" }));
+    await waitFor(() => expect(fake.client.send).toHaveBeenCalledTimes(3));
+    expect(vi.mocked(fake.client.send).mock.calls[2]![1]).toBe("Record that script again in another voice (not Narrator, calm).");
+    await fake.finish();
+    unmount();
+    expect(revoke).toHaveBeenCalled();
+  });
+
+  it("keeps the recording in the project, once, and says when that fails", async () => {
+    stubUrls();
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const useMedia = vi.fn().mockRejectedValueOnce(new Error("assets/hello-there.mp3 is already there")).mockResolvedValue({ path: "/work/app/assets/hello-there.mp3" });
+    const fake = fakeClient({ useMedia });
+    const me = userEvent.setup();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await screen.findByRole("option", { name: "tandem" });
+    // Without a project there is nowhere to keep it.
+    await me.type(message(), "read it{Enter}");
+    await fake.emit(user("read it"), stored({ type: "media", set: { ...set, voice: undefined as never } }));
+    await fake.finish();
+    const card = () => within(screen.getByRole("region", { name: "Recording" }));
+    expect(card().getByText("Voice · ElevenLabs · $0.04")).toBeTruthy();
+    expect((card().getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(card().getByRole("button", { name: "Save" }).getAttribute("title")).toBe("Open a project to keep a recording in it");
+    await me.click(card().getByRole("button", { name: "Another voice" }));
+    await fake.finish();
+    expect(vi.mocked(fake.client.send).mock.calls[1]![1]).toBe("Record that script again in another voice (not this one).");
+    await me.click(card().getByRole("button", { name: "Redo line 1" }));
+    await fake.finish();
+    expect(vi.mocked(fake.client.send).mock.calls[2]![1]).toContain("in the same voice (the same one)");
+    await me.click(within(screen.getByRole("navigation", { name: "Conversations" })).getByRole("button", { name: "tandem" }));
+    await me.type(message(), "again{Enter}");
+    await fake.emit(user("again"), stored({ type: "media", set }));
+    await fake.finish();
+    const second = () => within(screen.getAllByRole("region", { name: "Recording" }).at(-1)!);
+    await me.click(second().getByRole("button", { name: "Save" }));
+    expect(await screen.findByText(/already there/)).toBeTruthy();
+    await me.click(second().getByRole("button", { name: "Save" }));
+    expect(await second().findByText("Saved to assets/hello-there.mp3")).toBeTruthy();
+    expect(useMedia).toHaveBeenCalledWith("r1", "p1");
+    expect((second().getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+    errors.mockRestore();
+  });
+
+  it("drops a recording that arrives after the chat was left, and waits without one it cannot read", async () => {
+    stubUrls();
+    let arrive: (blob: Blob) => void = () => {};
+    const slow = fakeClient({ media: vi.fn(() => new Promise<Blob>((resolve) => { arrive = resolve; })) });
+    const me = userEvent.setup();
+    const first = render(<App client={slow.client} pickFolder={noFolder} />);
+    await screen.findByRole("option", { name: "tandem" });
+    await me.type(message(), "read{Enter}");
+    await slow.emit(user("read"), stored({ type: "media", set }));
+    expect(screen.getByText("Loading the recording…")).toBeTruthy();
+    await waitFor(() => expect(slow.client.media).toHaveBeenCalled());
+    first.unmount();
+    arrive(new Blob(["x"]));
+    await Promise.resolve();
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+    await slow.finish();
+    const broken = fakeClient({ media: vi.fn(async () => { throw new Error("gone"); }) });
+    render(<App client={broken.client} pickFolder={noFolder} />);
+    await screen.findByRole("option", { name: "tandem" });
+    await me.type(message(), "read{Enter}");
+    await broken.emit(user("read"), stored({ type: "media", set }));
+    await waitFor(() => expect(broken.client.media).toHaveBeenCalled());
+    expect(screen.getByText("Loading the recording…")).toBeTruthy();
+    await broken.finish();
+  });
+});
+
