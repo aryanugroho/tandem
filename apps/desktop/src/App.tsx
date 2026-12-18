@@ -290,12 +290,14 @@ export function App({ client, pickFolder, start }: { client: Client; pickFolder:
 
   // The chat last looked at is where the app opens again, when Settings says so.
   useEffect(() => void (sessionId && localStorage.setItem(lastChatKey, sessionId)), [sessionId]);
+  const elsewhere = useRef(false);
+  elsewhere.current = !!settings || searching;
   useEffect(() => {
     if (start !== "home" || openTo() !== "chat") return;
     // Only as the window opens, and only a chat that is still there, unless something else was opened by then.
     void client.sessions().then((known) => {
       const last = known.find((chat) => chat.id === localStorage.getItem(lastChatKey));
-      if (last && !shown.current) openChat(last.id, last.projectId);
+      if (last && !shown.current && !elsewhere.current) openChat(last.id, last.projectId);
     }, fail);
   }, []);
 

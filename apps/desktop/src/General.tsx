@@ -36,7 +36,7 @@ export function General() {
                   saveTheme(value);
                   setLook(value);
                 }}
-                className={`h-[24px] rounded-radius-sm px-space-3 ${look === value ? "border border-line bg-surface font-semibold shadow-sm" : "text-ink-2"}`}
+                className={`h-[24px] rounded-radius-sm border px-space-3 ${look === value ? "border-line bg-surface font-semibold shadow-sm" : "border-transparent text-ink-2"}`}
               >
                 {label}
               </button>
