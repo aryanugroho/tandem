@@ -60,6 +60,18 @@ describe("permissions", () => {
     }
   });
 
+  it("says whether the limit leaves room for more, counting a dollar allowed for today", () => {
+    expect(setup(false).service.room(1000)).toBe(true);
+    const { service, spend } = setup();
+    spend(4);
+    expect(service.room(1)).toBe(true);
+    expect(service.room(1.01)).toBe(false);
+    service.allow();
+    expect(service.room(2)).toBe(true);
+    service.save({ limitSpend: false });
+    expect(service.room(1000)).toBe(true);
+  });
+
   it("holds priced calls at the limit, until a dollar is allowed for today", () => {
     const { service, spend, stream, call } = setup();
     spend(5.01);

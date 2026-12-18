@@ -63,6 +63,12 @@ describe("the desktop client against a real daemon", () => {
     await client.send(id, "look", (stored) => seen.push(stored.event), undefined, undefined, undefined, [saved.id]);
     expect(seen[0]).toMatchObject({ type: "user", attachments: [saved] });
   });
+  it("asks for pictures and keeping them by id, and is told when there are none", async () => {
+    const none = "00000000-0000-0000-0000-000000000000";
+    await expect(client.media(none)).rejects.toThrow("unknown picture");
+    await expect(client.useMedia(none, "nope", "hero")).rejects.toThrow("unknown project");
+    await expect(client.useMedia(none, "nope")).rejects.toThrow("unknown project");
+  });
   it("lists, changes and tests MCP servers", async () => {
     expect((await client.mcp(null)).servers).toEqual([]);
     const { id } = await client.addProject("mcp", path.join(root, "app"));

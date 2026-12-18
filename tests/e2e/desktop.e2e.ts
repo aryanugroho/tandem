@@ -34,6 +34,10 @@ function reply(request: ModelRequest): ModelEvent[] {
     if (request.messages.at(-1)!.role === "tool") return [{ type: "text", text: "Left it as it was." }, usage];
     return [call("rule", "write_file", { path: "AGENTS.md", content: "Never restore over uncommitted changes." }), usage];
   }
+  if (request.messages.findLast((message) => message.role === "user")!.text === "Draw a harbour") {
+    if (request.messages.at(-1)!.role === "tool") return [{ type: "text", text: "Made it." }, usage];
+    return [call("draw", "generate_images", { prompt: "A quiet harbour at dawn", count: 2, size: "1536x1024", quality: "low" }), usage];
+  }
   if (request.messages.findLast((message) => message.role === "user")!.text === "Remember the rule") {
     if (request.messages.at(-1)!.role === "tool") return [{ type: "text", text: "Noted for next time." }, usage];
     return [call("keep", "remember", { kind: "decision", text: "Restore stops when the tree is dirty." }), usage];
@@ -106,6 +110,7 @@ function reply(request: ModelRequest): ModelEvent[] {
   return [{ type: "text", text: "restore() calls checkout without reading status first (restore.ts:1)." }, usage];
 }
 
+const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAwS2OUAAAAABJRU5ErkJggg==";
 let daemon: Awaited<ReturnType<typeof start>>;
 let vite: ChildProcess;
 let browser: Browser;
@@ -117,8 +122,12 @@ beforeAll(async () => {
     userHome: root,
     // No real Keychain and no real provider: one saved key, one model each.
     env: {},
-    keychain: fakeKeychain({ anthropic: "sk-ant-e2e-0123456789abcdef" }).run,
-    fetch: (async () => Response.json({ data: [{ id: "claude-opus-5-5", display_name: "Claude Opus" }] })) as typeof fetch,
+    keychain: fakeKeychain({ anthropic: "sk-ant-e2e-0123456789abcdef", openai: "sk-e2e-openai-0123456789abcdef" }).run,
+    // The only picture maker is this one: no call leaves the machine.
+    fetch: (async (url: string) =>
+      String(url).endsWith("/images/generations")
+        ? Response.json({ data: [{ b64_json: pixel }, { b64_json: pixel }], usage: { input_tokens: 8, output_tokens: 544 } })
+        : Response.json({ data: [{ id: "claude-opus-5-5", display_name: "Claude Opus" }] })) as unknown as typeof fetch,
     dataDirectory: path.join(root, "data"),
     storageRoot: path.join(root, "Tandem"),
     origins: [address],
@@ -326,6 +335,17 @@ describe("the desktop UI, end to end", () => {
     await shot("remember");
     await card.getByRole("button", { name: "Allow once" }).click();
     await page.getByText("Noted for next time.").waitFor();
+
+    // Pictures cost money: the request is shown with its price and waits for a yes.
+    await page.getByRole("textbox", { name: "Message" }).fill("Draw a harbour");
+    await page.keyboard.press("Enter");
+    const paid = page.getByRole("region", { name: "Coordinator needs you" });
+    await paid.getByText(/about \$0\.\d\d on /).waitFor();
+    await shot("pictures-ask");
+    await paid.getByRole("button", { name: "Allow once" }).click();
+    await page.getByRole("region", { name: "Pictures" }).locator("img").first().waitFor();
+    await shot("pictures");
+    await page.getByText("Made it.").waitFor();
 
     // What was kept is a Markdown file, listed in the project's settings; both can be edited.
     await page.getByRole("button", { name: "Quota", exact: true }).click();
@@ -551,7 +571,8 @@ describe("the desktop UI, end to end", () => {
     await page.getByRole("combobox", { name: "Threads at once" }).selectOption("2");
     await shot("agents");
     await page.getByRole("button", { name: "Providers" }).click();
-    await page.getByText("Connected", { exact: true }).waitFor();
+    // Anthropic and OpenAI both have a key here.
+    await page.getByText("Connected", { exact: true }).first().waitFor();
     await shot("providers");
     await page.getByRole("button", { name: "Add ACP agent" }).click();
     const agentForm = page.getByRole("dialog", { name: "Add an ACP agent" });
@@ -563,8 +584,8 @@ describe("the desktop UI, end to end", () => {
     await agentForm.getByRole("button", { name: "Add agent" }).click();
     await page.getByRole("button", { name: "Remove Aider" }).click();
     await page.getByRole("button", { name: "Remove Aider" }).waitFor({ state: "detached" });
-    await page.getByRole("button", { name: "Add key for OpenAI" }).click();
-    await page.getByRole("dialog", { name: "OpenAI API key" }).waitFor();
+    await page.getByRole("button", { name: "Add key for Google" }).click();
+    await page.getByRole("dialog", { name: "Google API key" }).waitFor();
     await shot("key-sheet");
     await page.getByRole("button", { name: "Cancel" }).click();
     await page.getByRole("button", { name: /^Back/ }).click();

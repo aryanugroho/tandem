@@ -24,6 +24,7 @@ import {
 } from "@tandem/tools";
 import { type PreparedRuntime, runAcp } from "./acp.ts";
 import { history } from "./compact.ts";
+import { imageTool, type MediaService } from "./media.ts";
 import { buildContext, projectSections } from "./context.ts";
 import { slug } from "./mcp-config.ts";
 import type { McpRequest, McpSession } from "./mcp.ts";
@@ -59,6 +60,8 @@ export type TurnOptions = {
   /** The outside agent that runs this turn's threads, instead of the native loop. */
   runtime?: PreparedRuntime;
   agents?: AgentSettings;
+  /** What makes pictures; without it the coordinator has no tool for them. */
+  media?: MediaService;
   permissions?: Permissions;
   /** Why a thread on an outside agent waits for its plan window, or null. */
   held?(agent: string): string | null;
@@ -610,7 +613,7 @@ export async function runTurn(asked: TurnOptions): Promise<void> {
   const folders = [...(project?.folders ?? []), storage, ...seen];
   // Memory is read by every later conversation and thread, so saving to it is the user's call.
   // shortcut: this covers all of projects/, artifacts too; narrow it when artifacts are written there.
-  const guarded = ["memory", "projects", "attachments"].map((name) => path.join(options.storageRoot, name));
+  const guarded = ["memory", "projects", "attachments", path.join("artifacts", "media")].map((name) => path.join(options.storageRoot, name));
   const projectId = project?.id ?? null;
   // Every thread's checkout is under here. An agent sees its own, and this project's read-only.
   const worktrees = path.join(options.storageRoot, ".worktrees");
@@ -684,6 +687,7 @@ export async function runTurn(asked: TurnOptions): Promise<void> {
       ...threads.tools,
       ...(mcp?.coordinator ? mcp.session.tools(asker(null), gated(options, project)) : []),
       ...(project && !options.bot ? [rememberTool(options, project, null, "a chat")] : []),
+      ...(options.media && !options.bot ? [imageTool({ media: options.media, emit, approve: options.approve })] : []),
     ],
     signal: options.signal,
   });

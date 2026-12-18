@@ -839,6 +839,8 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
                     onAnswer={(planId, approved) => void client.approve(planId, approved).catch(fail)}
                     onDecide={(approvalId, answer) => void client.approve(approvalId, answer).catch(fail)}
                     project={project?.name}
+                    projectId={project?.id}
+                    onMore={(text) => void send(text)}
                     onSaveRule={(approvalId) =>
                       client.saveRule(sessionId, approvalId).then(
                         () => true,

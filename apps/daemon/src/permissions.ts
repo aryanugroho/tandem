@@ -95,10 +95,15 @@ export function createPermissions({ file, store }: PermissionOptions) {
       write({ ...saved, extra: { day: today(), usd: limit + 1 - saved.dailyLimitUsd } });
       return spend();
     },
+    /** Whether the day's limit, when it is on, leaves room for `usd` more. */
+    room(usd: number): boolean {
+      const saved = load();
+      return saved.limitSpend !== true || !(saved.dailyLimitUsd > 0) || spentUsd() + usd <= saved.dailyLimitUsd + extraToday(saved);
+    },
     /** A model whose calls are priced stops once the day's limit is reached. */
     guard(model: string, provider: ModelProvider): ModelProvider {
-      // shortcut: only Claude prices are known, so only Claude calls are counted and held, and a call is held once
-      // the limit is reached rather than when it would cross it; estimate the next call when prices cover more.
+      // shortcut: only Claude prices are known, so only Claude chat calls are held, and a call is held once the limit
+      // is reached rather than when it would cross it. Pictures are checked up front with `room`, on their own estimate.
       if (!model.startsWith("anthropic:")) return provider;
       return {
         stream(request) {
