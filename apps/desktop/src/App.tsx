@@ -14,6 +14,8 @@ import { Sidebar } from "./Sidebar.tsx";
 import { ThreadsPanel } from "./Threads.tsx";
 import { ArtifactsPanel, FoundCard, type PanelTab, PanelTabs } from "./Artifacts.tsx";
 import { type FileOpener, SourcesPanel } from "./Sources.tsx";
+import type { Shell } from "./connect.ts";
+import { DaemonStatus } from "./Daemon.tsx";
 import { lastChatKey, openTo } from "./prefs.ts";
 import { compactCount, deriveView, tilde, spent, type Source } from "./view.ts";
 import { filled, open, openWindows, resetText, usedText } from "./windows.ts";
@@ -46,7 +48,7 @@ const merge = (known: StoredEvent[], more: StoredEvent[]) => {
 /** The shell's folder picker; null when the user closes it. */
 export type PickFolder = () => Promise<string | null>;
 
-export function App({ client, pickFolder, start }: { client: Client; pickFolder: PickFolder; start?: "home" }) {
+export function App({ client, pickFolder, start, shell }: { client: Client; pickFolder: PickFolder; start?: "home"; shell?: Shell }) {
   const [model, setModel] = useState("");
   // A model picked in the composer for the next message. Empty follows the coordinator's.
   const [picked, setPicked] = useState("");
@@ -253,6 +255,14 @@ export function App({ client, pickFolder, start }: { client: Client; pickFolder:
     const timer = setInterval(() => document.visibilityState === "hidden" || readHome(), pollMilliseconds * 3);
     return () => clearInterval(timer);
   }, [readHome, atHome]);
+  // After the daemon comes back, what is on screen may be old or missing.
+  const reload = useCallback(() => {
+    setError("");
+    void refresh().catch(fail);
+    if (shown.current) void catchUp(shown.current).catch(fail);
+    readQuota();
+    readHome();
+  }, [refresh, catchUp, readQuota, readHome, fail]);
   useEffect(() => {
     const changed = () => {
       if (document.visibilityState === "hidden") localStorage.setItem(leftKey, String(Date.now()));
@@ -744,6 +754,7 @@ export function App({ client, pickFolder, start }: { client: Client; pickFolder:
         )}
       </main>
       {!compact && !settings && sessionId && review && changes}
+      {shell && <DaemonStatus client={client} shell={shell} onBack={reload} />}
       {searching && (
         <Palette
           client={client}

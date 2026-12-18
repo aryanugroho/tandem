@@ -58,9 +58,9 @@ Milestones here are a plan, not the PRD's contract.
 | 4zUb1w | Dark mode tokens | M8 | partial | Ground, island, primary, ink, status and brand colours. Duo's menu colour only until the companion is built. |
 | UAHfYE | Motion | M8 | todo |  |
 | Lwqmi9 | Settings, General | M8 | partial | Theme and Open to (Home or the last chat). No density, open at login, menu bar quota, notifications, updates, crash reports or export. |
-| VlNpOw | Daemon, Reconnecting | M8 | todo |  |
-| tdakOc | Daemon, Failed to start | M8 | todo | A plain message today |
-| POKRmn | Daemon, Back online | M8 | todo |  |
+| VlNpOw | Daemon, Reconnecting | M8 | done | Tandem's mark stands in for the companion until it is drawn; thread counts are not claimed. |
+| tdakOc | Daemon, Failed to start | M8 | done | Shows the real error and the end of the daemon's log. Restart closes the old daemon and starts one; the port is new each time, so there is no held-port case. |
+| POKRmn | Daemon, Back online | M8 | done | Does not count resumed threads. |
 | PJF0k5 | Tandem Bot | M9 | todo |  |
 | Sa8CCv | Tandem Bot, Jobs | M9 | todo |  |
 | EeATGB | Settings, Tandem Bot | M9 | todo |  |

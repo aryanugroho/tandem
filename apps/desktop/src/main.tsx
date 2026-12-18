@@ -5,7 +5,9 @@ import { createRoot } from "react-dom/client";
 import { createClient } from "./api.ts";
 import { App } from "./App.tsx";
 import "./app.css";
-import { connection } from "./connect.ts";
+import { connection, shellFor } from "./connect.ts";
+import { DaemonFailed } from "./Daemon.tsx";
+import type { Connection } from "./api.ts";
 import { followTheme } from "./prefs.ts";
 
 // Before anything is drawn, the start-up error included.
@@ -13,12 +15,21 @@ followTheme();
 
 const root = createRoot(document.getElementById("root")!);
 
-connection((command) => invoke(command))
-  .then((daemon) =>
+// Filled in once the daemon says where it is, and again each time it is restarted.
+const daemon = {} as Connection;
+const shell = shellFor((command) => invoke(command), daemon);
+
+async function launch() {
+  try {
+    Object.assign(daemon, await connection((command) => invoke(command)));
     root.render(
       <StrictMode>
-        <App start="home" client={createClient(daemon)} pickFolder={() => open({ directory: true, title: "Add a project folder" })} />
+        <App start="home" shell={shell} client={createClient(daemon)} pickFolder={() => open({ directory: true, title: "Add a project folder" })} />
       </StrictMode>,
-    ),
-  )
-  .catch((error: unknown) => root.render(<p role="alert">Tandem's background service did not start: {String(error)}</p>));
+    );
+  } catch (error) {
+    root.render(<DaemonFailed error={String(error)} shell={shell} onRestarted={() => void launch()} />);
+  }
+}
+
+void launch();

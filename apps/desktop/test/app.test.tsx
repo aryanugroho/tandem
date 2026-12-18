@@ -48,6 +48,7 @@ function fakeClient(overrides: Partial<Client> = {}) {
   const sessions: { id: string; projectId: string | null; title: string }[] = [];
   const state = { running: false };
   const base = {
+    health: vi.fn(async () => ({ ok: true as const })),
     model: vi.fn(async () => ({ model: "anthropic:claude-test" })),
     addProject: vi.fn(async (name: string, path: string) => ({ id: "p2", name, folders: [{ path, access: "rw" as const, trusted: true }] })),
     projects: vi.fn(async () => [project]),
@@ -1199,6 +1200,32 @@ describe("appearance and startup", () => {
       cleanup();
     }
     localStorage.clear();
+  });
+});
+
+describe("the daemon", () => {
+  it("reads the screen again once it is back", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const fake = fakeClient();
+    const shell = { reconnect: async () => {}, restart: async () => {}, log: async () => "", openLog: async () => {} };
+    render(<App client={fake.client} shell={shell} pickFolder={noFolder} />);
+    // With no chat open there is none to read again.
+    fake.client.health.mockRejectedValueOnce(new Error("Failed to fetch"));
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(fake.client.events).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).type(message(), "hi{Enter}");
+    await fake.finish();
+    fake.client.health.mockRejectedValueOnce(new Error("Failed to fetch"));
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    fake.client.events.mockClear();
+    fake.client.quota.mockClear();
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(screen.getByText("Back online")).toBeTruthy();
+    expect(fake.client.events).toHaveBeenCalled();
+    expect(fake.client.quota).toHaveBeenCalled();
+    vi.useRealTimers();
   });
 });
 

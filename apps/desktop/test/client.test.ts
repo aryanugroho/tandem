@@ -37,6 +37,7 @@ afterAll(async () => {
 
 describe("the desktop client against a real daemon", () => {
   it("lists, converses and replays", async () => {
+    expect(await client.health()).toEqual({ ok: true });
     expect((await client.model()).model).toContain(":");
     expect(await client.projects()).toEqual([]);
     const { id } = await client.createSession(null);
