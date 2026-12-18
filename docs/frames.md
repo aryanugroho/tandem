@@ -37,7 +37,7 @@ Milestones here are a plan, not the PRD's contract.
 | WF59LK | Settings, Providers, API key states | M5 | partial | No last-worked time, rejected-at time or "Open billing" |
 | B3fUFh | Home | M6 | partial | Greeting with what happened since the window was left, Needs you (only a short plain command can be allowed from here), Recent chats, Timeline and Running now, with the all-caught-up state. Missing: Tandem Bot block and Jobs today (M9), media in Recent (M11), profile row in the sidebar (M8) |
 | eKpP69 | Global search | M6 | partial | ⌘K search over chats, threads, files and memory with filters, keyboard and "Start threads on". A file result is shown in Finder, not opened. Missing: artifacts (M7), "Switch model" ⌘M, agent mark on thread rows |
-| 36iAmp | Sidebar minimized | M6 | partial | Icon rail with Home, search, new chat, project tiles with waiting counts, plain chats with a hover card, expand, quota and settings; stays minimized. Missing: Tandem Bot (M9), profile (M8), model and date on the card |
+| 36iAmp | Sidebar minimized | M6 | partial | Icon rail with Home, search, new chat, project tiles with waiting counts, plain chats with a hover card, expand, quota and settings; stays minimized. Missing: profile (M8), model and date on the card |
 | RwSKJo | Small window, Chat | M6 | partial | Under 900px: compact header, tabs, sidebar slides over, diffs take the window; minimum width 480. Missing: Artifacts and Browser tabs (M7, M10) |
 | bGpqtB | Small window, Jump to | M6 | partial | The list itself (empty search) with ⌘1 to ⌘9. Missing: ⌃Tab, ⌘[ ⌘] back and forward, agent mark on thread rows |
 | AHbBZU | Small window, Threads | M6 | partial | Threads tab at full width with Back to the chat. Missing: Artifacts and Browser tabs (M7, M10), Other work group, the ⌘1 hint (⌘1 opens the first project) |
@@ -62,7 +62,7 @@ Milestones here are a plan, not the PRD's contract.
 | VlNpOw | Daemon, Reconnecting | M8 | done | Thread counts are not claimed. |
 | tdakOc | Daemon, Failed to start | M8 | done | Shows the real error and the end of the daemon's log. Restart closes the old daemon and starts one; the port is new each time, so there is no held-port case. |
 | POKRmn | Daemon, Back online | M8 | done | Does not count resumed threads. |
-| PJF0k5 | Tandem Bot | M9 | partial | Its own conversation for all projects or one, with the normal composer, approvals and threads (on tandem-bot/ branches). Missing: On switch, Jobs tab, Watching panel, morning brief card, signed messages with hats |
+| PJF0k5 | Tandem Bot | M9 | partial | Its own conversation for all projects or one, with the normal composer, approvals and threads (on tandem-bot/ branches). Jobs tab done. Watches, triage and the inbox work in the daemon (no panel or brief card yet). Missing: On switch, Watching panel, morning brief card, signed messages with hats |
 | Sa8CCv | Tandem Bot, Jobs | M9 | partial | List, detail, new job, run now, last runs, schedule (daily, weekdays, weekly) and project. "If it needs me" and "If quota runs low" are fixed text, not choices. No per-job model picker. |
 | EeATGB | Settings, Tandem Bot | M9 | partial | What it can do, enforced in the broker; runs on this Mac on the native runtime only (outside agents have tools the rules cannot see). Missing: when it messages you, quiet hours, scope, the half-window rule |
 | JaYCzK | Tandem Bot crew | M9 | todo |  |

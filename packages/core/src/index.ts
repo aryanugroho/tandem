@@ -249,3 +249,4 @@ export type BotRules = {
 
 export const defaultBotRules: BotRules = { read: "own", ownBranches: "own", outward: "ask" };
 export * from "./schedule.ts";
+export * from "./watch.ts";

@@ -286,6 +286,27 @@ export function createMcpService({ file, host, store, storageRoot, browse }: Opt
       }
     },
 
+    /**
+     * Calls one tool of a server for a watch, and only if the server says that it changes nothing. The text it
+     * returns is data for the caller to sort, not something to run.
+     */
+    async poll(projectId: string | null, serverName: string, tool: string, args: unknown, signal: AbortSignal): Promise<string> {
+      const settings = load();
+      const server = find(settings, projectId).servers.find((each) => each.name === serverName && isServerOn(each, settings, projectId));
+      if (!server) throw new Error(`the server "${serverName}" is not on for this project`);
+      const connection = await connectMcp(server, { host, folders: foldersOf(projectId), signal });
+      try {
+        const info = connection.tools.find((each) => each.name === tool);
+        if (!info) throw new Error(`"${serverName}" has no tool "${tool}"`);
+        if (info.writes) throw new Error(`"${tool}" does not say it only reads, so a watch will not call it`);
+        const result = await connection.call(tool, args, signal);
+        if (result.isError) throw new Error(result.text);
+        return result.text;
+      } finally {
+        await connection.close();
+      }
+    },
+
     /** Connects the servers one turn may use. Undefined when there are none. */
     async open(projectId: string | null, signal: AbortSignal) {
       const settings = load();

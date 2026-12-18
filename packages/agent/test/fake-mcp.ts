@@ -15,6 +15,7 @@ const tools: Tool[] = [
   { name: "write file", description: "Writes.", inputSchema: object({ path: { type: "string" }, text: { type: "string" } }) },
   { name: "write_file", description: "The same name once cleaned.", inputSchema: object() },
   { name: "huge", inputSchema: object({ x: { type: "string", description: "a".repeat(30_000) } }) },
+  { name: "events", description: "Gives back the text it is sent, as a watch would read it.", inputSchema: object({ text: { type: "string" } }), annotations: readsOnly },
 ];
 
 export function fake(headers: () => string = () => ""): Server {
@@ -30,6 +31,7 @@ export function fake(headers: () => string = () => ""): Server {
     try {
       if (name === "env") return say(process.env[input["name"]!] ?? headers());
       if (name === "read") return say(readFileSync(input["path"]!, "utf8"));
+      if (name === "events") return say(input["text"] ?? "");
       if (name === "write file" && input["path"]) writeFileSync(input["path"]!, input["text"]!);
       if (input["text"] === "nothing") return { content: [] };
       if (input["text"] === "picture") return { content: [{ type: "image" as const, data: "aGk=", mimeType: "image/png" }] };

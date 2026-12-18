@@ -75,6 +75,7 @@ describe("a local server", () => {
       ["read", false],
       ["write file", true],
       ["write_file", true],
+      ["events", false],
     ]);
     expect(connection.tools[0]!.description).toBe("Says it back.\\u{200b}");
     await connection.close();
@@ -166,6 +167,7 @@ describe("the servers of one turn", () => {
       "mcp__Fake_Server__env",
       "mcp__Fake_Server__read",
       "mcp__Fake_Server__write_file",
+      "mcp__Fake_Server__events",
     ]);
     const [echo, , , write] = tools;
     // A hidden character in a schema is shown, and does not break the server.

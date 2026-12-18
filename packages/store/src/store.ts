@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
-import { type AgentEvent, type Message, parseSchedule, type ProjectSettings, type QuotaReading, type Schedule } from "@tandem/core";
+import { type AgentEvent, type Message, parseSchedule, type ProjectSettings, type QuotaReading, type Schedule, type TriageLabel, type WatchKind } from "@tandem/core";
 import { type Worktree, canonicalPath, type Change, type Folder } from "@tandem/tools";
 
 export type Project = { id: string; name: string; folders: Folder[] };
@@ -81,7 +81,36 @@ const migrations = [
      last_due INTEGER NOT NULL, created_at INTEGER NOT NULL);
    CREATE TABLE job_runs (id INTEGER PRIMARY KEY, job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
      at INTEGER NOT NULL, status TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '');`,
+  `CREATE TABLE watches (id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL,
+     project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, server TEXT NOT NULL, tool TEXT NOT NULL,
+     args TEXT NOT NULL, every_minutes INTEGER NOT NULL, enabled INTEGER NOT NULL DEFAULT 1,
+     last_polled INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
+   CREATE TABLE inbox (watch_id TEXT NOT NULL REFERENCES watches(id) ON DELETE CASCADE, event_id TEXT NOT NULL,
+     at INTEGER NOT NULL, label TEXT NOT NULL, title TEXT NOT NULL, url TEXT, ref TEXT NOT NULL,
+     state TEXT NOT NULL DEFAULT 'new', PRIMARY KEY (watch_id, event_id));`,
 ];
+
+/** A tool of an MCP server that Tandem Bot reads every so often, to see what is new in a project. */
+export type Watch = {
+  id: string;
+  name: string;
+  kind: WatchKind;
+  projectId: string;
+  /** The MCP server, the read tool and its arguments, as the user chose them. */
+  server: string;
+  tool: string;
+  args: Record<string, unknown>;
+  everyMinutes: number;
+  enabled: boolean;
+  lastPolled: number;
+  createdAt: number;
+};
+type WatchRow = Omit<Watch, "args" | "enabled"> & { args: string; enabled: number };
+const watchColumns = "id, name, kind, project_id AS projectId, server, tool, args, every_minutes AS everyMinutes, enabled, last_polled AS lastPolled, created_at AS createdAt";
+const toWatch = ({ args, enabled, ...watch }: WatchRow): Watch => ({ ...watch, args: JSON.parse(args) as Record<string, unknown>, enabled: enabled === 1 });
+
+/** What a watch found. `state` is `new` until the user has dealt with it. */
+export type InboxItem = { id: number; watchId: string; eventId: string; at: number; label: TriageLabel; title: string; url: string | null; ref: string; state: "new" | "done" };
 
 /** Something Tandem Bot does on a schedule. `lastDue` is the latest run time it has been started for. */
 export type Job = {
@@ -335,6 +364,54 @@ export function openStore(file: string) {
     finishRun(id: number, status: JobRunStatus, summary: string): void {
       run("UPDATE job_runs SET status = ?, summary = ? WHERE id = ?", status, summary, id);
     },
+    watches: (): Watch[] => all<WatchRow>(`SELECT ${watchColumns} FROM watches ORDER BY created_at, rowid`).map(toWatch),
+    watch: (id: string): Watch | undefined => all<WatchRow>(`SELECT ${watchColumns} FROM watches WHERE id = ?`, id).map(toWatch)[0],
+    addWatch(watch: Omit<Watch, "id" | "enabled" | "lastPolled" | "createdAt">, createdAt: number): Watch {
+      const id = randomUUID();
+      run(
+        "INSERT INTO watches (id, name, kind, project_id, server, tool, args, every_minutes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        id,
+        watch.name,
+        watch.kind,
+        watch.projectId,
+        watch.server,
+        watch.tool,
+        JSON.stringify(watch.args),
+        watch.everyMinutes,
+        createdAt,
+      );
+      return this.watch(id)!;
+    },
+    updateWatch(id: string, change: Partial<Omit<Watch, "id" | "createdAt">>): Watch | undefined {
+      const current = this.watch(id);
+      if (!current) return undefined;
+      const next = { ...current, ...change };
+      run(
+        "UPDATE watches SET name = ?, kind = ?, project_id = ?, server = ?, tool = ?, args = ?, every_minutes = ?, enabled = ?, last_polled = ? WHERE id = ?",
+        next.name,
+        next.kind,
+        next.projectId,
+        next.server,
+        next.tool,
+        JSON.stringify(next.args),
+        next.everyMinutes,
+        next.enabled ? 1 : 0,
+        next.lastPolled,
+        id,
+      );
+      return this.watch(id);
+    },
+    removeWatch: (id: string): boolean => run("DELETE FROM watches WHERE id = ?", id).changes > 0,
+    /** Whether the watch has seen this event, whatever came of it. */
+    knows: (watchId: string, eventId: string): boolean => all("SELECT 1 FROM inbox WHERE watch_id = ? AND event_id = ?", watchId, eventId).length > 0,
+    /** Notes what a watch found, once: the same event is not noted again. */
+    noteEvent(watchId: string, event: { id: string; title: string; url: string | null; ref: string }, label: TriageLabel, at: number): void {
+      run("INSERT OR IGNORE INTO inbox (watch_id, event_id, at, label, title, url, ref) VALUES (?, ?, ?, ?, ?, ?, ?)", watchId, event.id, at, label, event.title, event.url, event.ref);
+    },
+    /** What is waiting for the user, newest first; `ignore` is not. */
+    inbox: (): InboxItem[] =>
+      all<InboxItem>("SELECT rowid AS id, watch_id AS watchId, event_id AS eventId, at, label, title, url, ref, state FROM inbox WHERE state = 'new' AND label != 'ignore' ORDER BY at DESC, rowid DESC"),
+    finishEvent: (id: number): boolean => run("UPDATE inbox SET state = 'done' WHERE rowid = ? AND state = 'new'", id).changes > 0,
     /** The latest runs of a job, newest first. */
     runs: (jobId: string, limit: number): JobRun[] => all<JobRun>("SELECT id, at, status, summary FROM job_runs WHERE job_id = ? ORDER BY id DESC LIMIT ?", jobId, limit),
 

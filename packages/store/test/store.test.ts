@@ -201,6 +201,7 @@ describe("find", () => {
     store = openStore(file);
     expect(store.runs(job.id, 5).map((each) => each.status)).toEqual(["interrupted", "done"]);
     expect(store.jobs().map((each) => each.id)).toEqual([job.id]);
+    expect(store.updateWatch("nope", { enabled: false })).toBeUndefined();
     expect(store.removeJob(job.id)).toBe(true);
     expect(store.removeJob(job.id)).toBe(false);
     expect([store.jobs(), store.runs(job.id, 5)]).toEqual([[], []]);
