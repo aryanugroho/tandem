@@ -149,7 +149,8 @@ describe("access", () => {
   });
 
   it("has default locations in the user's home", () => {
-    expect(defaultPaths({}).storageRoot).toBe(path.join(homedir(), "Tandem"));
+    // Away from the real data folder, where a folder may have been picked.
+    expect(defaultPaths({ TANDEM_DATA: path.join(root, "none") }).storageRoot).toBe(path.join(homedir(), "Tandem"));
     expect(defaultPaths({}).dataDirectory).toContain("Application Support");
     expect(defaultPaths({ TANDEM_DATA: "/d", TANDEM_STORAGE: "/s" })).toEqual({ dataDirectory: "/d", storageRoot: "/s" });
     // A folder picked at the first run is used, unless the environment names another.
@@ -696,6 +697,7 @@ describe("added agents", () => {
         { name: "Acme", command: `acme --key ${["sk", "ant", "x".repeat(40)].join("-")}` },
         { name: "Acme", command: line, env: ["PATH"] },
         { name: "Acme", command: line, env: ["A=B"] },
+        { name: "Acme", command: `/usr/bin/env DYLD_INSERT_LIBRARIES=x ${line}` },
       ]) {
         expect((await change({ action: "add", ...bad })).status).toBe(400);
       }
@@ -1191,6 +1193,11 @@ describe("choosing the storage folder", () => {
       const response = await fetch(`http://127.0.0.1:${daemon.port}/storage-folder`, { method: "POST", headers: { authorization: `Bearer ${daemon.token}` }, body: JSON.stringify(body) });
       return { status: response.status, body: (await response.json()) as any };
     };
+    // What was put into storage without a project is work too.
+    const imported = path.join(own, "Tandem", "artifacts", "imported.md");
+    writeFileSync(imported, "kept");
+    expect((await ask({ path: picked })).status).toBe(409);
+    rmSync(imported);
     expect(await ask({ path: picked })).toEqual({ status: 200, body: { root: picked } });
     expect((await ask({ path: "relative" })).status).toBe(400);
     expect((await ask({})).status).toBe(400);

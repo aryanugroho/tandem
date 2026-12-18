@@ -149,5 +149,6 @@ describe("the first run", () => {
     expect(agentName("npx -y my-agent")).toBe("my-agent");
     expect(agentName("/usr/local/bin/goose acp")).toBe("goose");
     expect(agentName("  --acp ")).toBe("");
+    expect(agentName("env KEY=1 python3 -m aider")).toBe("aider");
   });
 });

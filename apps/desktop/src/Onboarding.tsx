@@ -230,7 +230,10 @@ function StorageStep({ client, shell, pickFolder, onBack, onNext }: Props & { on
 
 /** The word of a command that names the agent: not the launcher, not a flag. */
 export const agentName = (command: string) =>
-  (command.split(/\s+/).find((word) => word && !/^(-.*|npx|bunx|uvx|pnpm|dlx|node|env)$/.test(word)) ?? "").split("/").pop()!.slice(0, 40);
+  (command.split(/\s+/).find((word) => word && !word.includes("=") && !/^(-.*|npx|npm|exec|bun|bunx|x|uvx|pnpm|dlx|node|python3?|env|run)$/.test(word)) ?? "")
+    .split("/")
+    .pop()!
+    .slice(0, 40);
 
 function AgentsStep({ client, onBack, onNext }: { client: Client; onBack(): void; onNext(): void }) {
   const { name, quiet } = useCompanion();

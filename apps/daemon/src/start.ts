@@ -9,7 +9,7 @@ import path from "node:path";
 import { type McpServer, serverKey } from "@tandem/agent";
 import type { ModelProvider } from "@tandem/core";
 import { keychainService, type ProviderName, resolveModel, type Run, runFile } from "@tandem/providers";
-import { ensureStorage, openStore } from "@tandem/store";
+import { openStore } from "@tandem/store";
 import { loadAgentSettings } from "./agents.ts";
 import { type AppOptions, createApp } from "./app.ts";
 import { createMcpService } from "./mcp.ts";
@@ -19,7 +19,7 @@ import { createPermissions } from "./permissions.ts";
 import { createQuota } from "./quota.ts";
 import { createProviderService, localURL } from "./providers.ts";
 import { createApiServer } from "./server.ts";
-import { chooseStorage, chosenStorage } from "./storage.ts";
+import { chooseStorage, chosenStorage, openStorage } from "./storage.ts";
 
 export const defaultModel = "anthropic:claude-sonnet-5-5";
 
@@ -87,7 +87,7 @@ export async function start(options: StartOptions) {
   const agents = options.runtimes ? { runtimes: options.runtimes } : {};
   const agentHomes = options.agentHomes ?? `${dataDirectory} Agents`;
   const denied = [dataDirectory, agentHomes];
-  const storage = ensureStorage(storageRoot);
+  const storage = openStorage(dataDirectory, storageRoot);
   const env = options.userHome ? { PATH: process.env["PATH"], HOME: options.userHome } : process.env;
   // A test that stands in for the Keychain never reaches the real one, sign-ins included.
   const vault = options.keychain ?? (options.secret ? undefined : runFile);

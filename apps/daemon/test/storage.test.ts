@@ -1,9 +1,9 @@
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { ensureStorage } from "@tandem/store";
 import { describe, expect, it } from "vitest";
-import { chooseStorage, chosenStorage, storageUse } from "../src/storage.ts";
+import { chooseStorage, chosenStorage, openStorage, storageUse } from "../src/storage.ts";
 
 describe("storage use", () => {
   it("measures what it can, once at a time", async () => {
@@ -49,10 +49,34 @@ describe("choosing where storage goes", () => {
     const ours = ensureStorage(make("ours"));
     expect(chooseStorage(data, ours, denied)).toBe(ours);
 
-    for (const refused of ["relative", path.join(root, "missing"), path.join(used, "notes.txt"), "/", data, make("data", "inner"), make(".ssh")]) {
+    // A Tandem folder that already holds other things, or leads elsewhere, is not taken.
+    const full = make("full", "Tandem");
+    writeFileSync(path.join(full, "export.txt"), "mine");
+    const linked = make("linked");
+    writeFileSync(path.join(linked, "notes.txt"), "mine");
+    symlinkSync(used, path.join(linked, "Tandem"));
+    // All of Tandem's folders among other things is still someone's folder.
+    const mixed = ensureStorage(make("mixed"));
+    writeFileSync(path.join(mixed, "notes.txt"), "mine");
+    expect(chooseStorage(data, mixed, denied)).toBe(path.join(mixed, "Tandem"));
+    const locked = make("locked");
+    chmodSync(locked, 0o500);
+    const unreadable = make("unreadable");
+    chmodSync(unreadable, 0o000);
+    expect(chooseStorage(data, ours, denied)).toBe(ours);
+
+    for (const refused of ["relative", path.join(root, "missing"), path.join(used, "notes.txt"), "/", data, make("data", "inner"), make(".ssh"), path.join(root, "full"), linked, locked, unreadable]) {
       expect(chooseStorage(data, refused, denied)).toBeUndefined();
     }
     expect(chosenStorage(data)).toBe(ours);
+    chmodSync(locked, 0o700);
+    chmodSync(unreadable, 0o700);
+
+    // A picked folder that cannot be opened any more is named, and no other one is used instead.
+    const blocked = path.join(used, "notes.txt", "gone");
+    writeFileSync(path.join(data, "storage-folder"), blocked);
+    expect(() => openStorage(data, blocked)).toThrow(`delete ${path.join(data, "storage-folder")}`);
+    expect(() => openStorage(make("other"), blocked)).toThrow("ENOTDIR");
     writeFileSync(path.join(data, "storage-folder"), "\n");
     expect(chosenStorage(data)).toBeUndefined();
     rmSync(root, { recursive: true, force: true });

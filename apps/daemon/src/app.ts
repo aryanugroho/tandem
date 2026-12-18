@@ -5,7 +5,7 @@ import path from "node:path";
 import type { ImportMode } from "@tandem/core";
 import type { Roots } from "@tandem/importers";
 import { createImports } from "./imports.ts";
-import { storageUse } from "./storage.ts";
+import { holdsWork, storageUse } from "./storage.ts";
 import { type Contender, findInstructions, findProgram, type PreparedRuntime, type Runtime, runtimes as installable, runAcp, signInCommand, runTurn } from "@tandem/agent";
 import { type AgentEvent, type Answer, type ModelProvider, type ProjectSettings, replyLanguages, type UndoMode } from "@tandem/core";
 import { isModelSpec, type ProviderName, providerNames } from "@tandem/providers";
@@ -455,7 +455,7 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
         return sendJson(response, 200, await storageUse(storageRoot));
       case "POST storage-folder": {
         // Only before there is anything to leave behind.
-        if (store.projects().length || store.sessions().length) throw new HttpError(409, "storage already holds work");
+        if (store.projects().length || store.sessions().length || holdsWork(storageRoot)) throw new HttpError(409, "storage already holds work");
         const root = chooseStorage?.(text((await readBody(request))["path"], "path"));
         if (!root) throw new HttpError(400, "this folder cannot hold the storage");
         return sendJson(response, 200, { root });

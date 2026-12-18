@@ -19,6 +19,8 @@ export function agentFromForm(body: Record<string, unknown>): CustomAgent {
   const line = typeof body["command"] === "string" ? body["command"] : "";
   const command = argumentsOf(line);
   if (command.length === 0) throw new HttpError(400, "give the command that starts it");
+  // env would set the very variables refused below.
+  if (command[0]!.split("/").pop() === "env") throw new HttpError(400, "write the command without env, and name its variables below");
   if (redact(line) !== line) throw new HttpError(400, "this looks like it holds a secret; keep it in the Keychain and name it as a variable");
   const env = Array.isArray(body["env"]) ? body["env"].map(String).map((key) => key.trim()).filter(Boolean) : [];
   if (!env.every((key) => variable.test(key) && !reserved.test(key))) {

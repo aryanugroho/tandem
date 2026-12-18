@@ -1,10 +1,11 @@
 import { execFile } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { accessSync, constants, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { statfs } from "node:fs/promises";
+import { homedir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import type { StorageUse } from "@tandem/core";
-import { storageDirectories } from "@tandem/store";
+import { ensureStorage, storageDirectories } from "@tandem/store";
 import { canonicalPath, isNeverRead } from "@tandem/tools";
 
 /** What du could measure: a folder it cannot read, or one that is gone, does not spoil the rest. */
@@ -52,17 +53,46 @@ export function chosenStorage(dataDirectory: string): string | undefined {
 
 const within = (folder: string, other: string) => folder === other || folder.startsWith(other + path.sep);
 
+const contents = (folder: string) => readdirSync(folder).filter((name) => name !== ".DS_Store");
+
+/** Empty, or holding nothing but Tandem's own folders. */
+const onlyOurs = (folder: string) => contents(folder).every((name) => (storageDirectories as readonly string[]).includes(name));
+
+/** Whether anything was put into storage yet, imports and memory included. */
+export function holdsWork(root: string): boolean {
+  return storageDirectories.some((name) => existsSync(path.join(root, name)) && contents(path.join(root, name)).length > 0);
+}
+
 /**
- * Remembers where to keep storage from the next start on. A folder that already holds other things gets
- * a Tandem folder inside it, and nothing of Tandem's own or of the user's secrets may overlap it.
+ * Remembers where to keep storage from the next start on. Agents may read and write all of it, so it is a folder
+ * with nothing else in it: a folder with other things gets a Tandem folder inside, and nothing of Tandem's own,
+ * of the user's secrets or their whole home may overlap it. It is made now, so a start cannot find it unusable.
  */
 export function chooseStorage(dataDirectory: string, folder: string, denied: string[]): string | undefined {
-  if (!path.isAbsolute(folder) || !statSync(folder, { throwIfNoEntry: false })?.isDirectory()) return undefined;
-  const picked = canonicalPath(folder);
-  const inside = readdirSync(picked).filter((name) => name !== ".DS_Store");
-  const ours = inside.length === 0 || storageDirectories.every((name) => inside.includes(name));
-  const root = ours ? picked : path.join(picked, "Tandem");
-  if (picked === path.sep || isNeverRead(root) || denied.map((each) => canonicalPath(each)).some((each) => within(root, each) || within(each, root))) return undefined;
-  writeFileSync(chosenIn(dataDirectory), root, { mode: 0o600 });
-  return root;
+  if (!path.isAbsolute(folder)) return undefined;
+  try {
+    const picked = canonicalPath(folder);
+    // Followed through links, so what is checked is what agents would get.
+    const root = onlyOurs(picked) ? picked : canonicalPath(path.join(picked, "Tandem"));
+    if (within(canonicalPath(homedir()), root) || isNeverRead(root)) return undefined;
+    if (denied.map((each) => canonicalPath(each)).some((each) => within(root, each) || within(each, root))) return undefined;
+    if (existsSync(root) && !onlyOurs(root)) return undefined;
+    ensureStorage(root);
+    for (const name of storageDirectories) accessSync(path.join(root, name), constants.W_OK);
+    writeFileSync(chosenIn(dataDirectory), root, { mode: 0o600 });
+    return root;
+  } catch {
+    // Not there, not a folder, or not ours to read or write.
+    return undefined;
+  }
+}
+
+/** A picked folder that has gone is said plainly: starting elsewhere would split the user's work in two. */
+export function openStorage(dataDirectory: string, root: string): string {
+  try {
+    return ensureStorage(root);
+  } catch (error) {
+    if (chosenStorage(dataDirectory) !== root) throw error;
+    throw new Error(`The storage folder ${root} cannot be opened. Reconnect its drive, or delete ${chosenIn(dataDirectory)} to go back to ~/Tandem.`);
+  }
 }
