@@ -258,10 +258,18 @@ const tandem = "Tandem's own agent";
 function handoff(store: Store, sessionId: string, threadId: string) {
   const events = store.events(sessionId).filter((entry) => entry.threadId === threadId).map((entry) => entry.event);
   // Every thread's events start with this one.
-  const { title, brief, edits, servers, runtime, worktree } = events.find((event) => event.type === "thread-start")!;
+  const { title, brief, edits, servers, runtime, worktree, tasks } = events.find((event) => event.type === "thread-start")!;
   const notes = events.flatMap((event) => (event.type === "text" ? [event.text] : [])).join("").slice(-8000);
   const calls = new Set(events.flatMap((event) => (event.type === "tool-start" ? [event.call.name] : [])));
-  const task: PlanTask = { title, brief, ...(edits ? { edits } : {}), ...(servers ? { servers } : {}) };
+  // The tasks it did not finish go on, in order; what finished is in its notes. Numbers are counted again from 1.
+  const done = new Set(events.flatMap((event) => (event.type === "task-end" && event.status === "completed" ? [event.n] : [])));
+  const number = new Map<number, number>();
+  const rest = (tasks ?? []).flatMap((each, index) => (done.has(index + 1) ? [] : [{ each, from: index + 1 }])).map(({ each, from }, index) => (number.set(from, index + 1), each));
+  const remaining = rest.map(({ after, ...each }, index) => {
+    const kept = (after ?? []).flatMap((n) => number.get(n) ?? []);
+    return { ...each, ...(kept.length ? { after: kept } : {}) };
+  });
+  const task: PlanTask = { title, brief, ...(edits ? { edits } : {}), ...(servers ? { servers } : {}), ...(tasks && remaining.length ? { tasks: remaining } : {}) };
   const left = [calls.size ? `Tools it used: ${[...calls].slice(-40).join(", ")}` : "", notes].filter(Boolean).join("\n\n");
   // A waiting thread has both: why it waited, and its end.
   const end = events.find((event) => event.type === "thread-end")!;

@@ -143,8 +143,11 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
     if (threadId) {
       const thread = threads.get(threadId)!;
       if (event.type === "text") thread.report += event.text;
-      if (event.type === "task-start") thread.tasks![event.n - 1]!.status = "running";
-      if (event.type === "task-end") thread.tasks![event.n - 1]!.status = event.status;
+      // A task event for a task the thread does not have is ignored, not a crash.
+      if (event.type === "task-start" || event.type === "task-end") {
+        const task = thread.tasks?.[event.n - 1];
+        if (task) task.status = event.type === "task-start" ? "running" : event.status;
+      }
       if (event.type === "tool-start") thread.steps.push(started(event.call));
       if (event.type === "tool-end") ended(thread.steps, event);
       if (event.type === "failed" && event.quota) items.push({ kind: "quota", seq, agent: event.quota, threadId });

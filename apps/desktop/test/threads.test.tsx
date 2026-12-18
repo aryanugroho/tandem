@@ -38,6 +38,11 @@ describe("a thread's tasks", () => {
     expect(screen.getByText("Scope")).toBeTruthy();
   });
 
+  it("ignores a task event for a task the thread does not have", () => {
+    const view = deriveView(log([{ type: "thread-start", title: "Look", brief: "b" }, "t1"], [{ type: "task-start", n: 1 }, "t1"], [{ type: "task-end", n: 9, status: "failed" }, "t1"]), true);
+    expect(view.threads.get("t1")!.tasks).toBeUndefined();
+  });
+
   it("shows no tasks for a thread that is one piece of work", () => {
     const view = deriveView(log([{ type: "thread-start", title: "Look", brief: "b" }, "t1"]), true);
     expect(view.threads.get("t1")!.tasks).toBeUndefined();

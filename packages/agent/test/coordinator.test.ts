@@ -1185,5 +1185,20 @@ describe("threads that hold tasks", () => {
     expect(outputs).toHaveLength(bad.length);
     for (const output of outputs) expect(output).toContain('"tasks" of a thread');
   });
-});
 
+  it("carries a held thread's unfinished tasks on, in order, without the ones that finished", async () => {
+    const tasks = [{ title: "One" }, { title: "Two", after: [1] }, { title: "Three", after: [1, 2] }, { title: "Four", after: [3] }, { title: "Five" }];
+    const fake = fakeProvider([thread(tasks), say("one done"), new Error(heldBack), say("ok")]);
+    const made = setup(fake.provider);
+    const emit: TurnOptions["emit"] = (threadId, event) => (made.store.addEvent(made.session.id, threadId, event), made.options.emit(threadId, event));
+    await runTurn({ ...made.options, emit });
+    expect(made.store.threads(made.session.id)[0]).toMatchObject({ status: "held" });
+    const next = fakeProvider([say("two"), say("three"), say("four"), say("five"), say("carried")]);
+    await runTurn({ ...made.options, emit, resume: true, provider: next.provider });
+    const start = made.events.findLast((entry) => entry.event.type === "thread-start")!.event as Extract<AgentEvent, { type: "thread-start" }>;
+    // Task 1 finished; the others are counted again from 1, and a link to a finished task is dropped.
+    expect(start.tasks).toEqual([{ title: "Two" }, { title: "Three", after: [1] }, { title: "Four", after: [2] }, { title: "Five" }]);
+    expect((next.requests[0]!.messages[0] as { text: string }).text).toContain("one done");
+  });
+
+});
