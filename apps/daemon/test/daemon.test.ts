@@ -1751,8 +1751,8 @@ describe("pictures", () => {
   const ask = { type: "tool-call" as const, call: { id: "p1", name: "generate_images", input: { prompt: "a harbour at dawn", count: 1, quality: "medium" } } };
 
   /** Runs `body` with a daemon of its own, which has (or has no) OpenAI key and makes pictures with `images`. */
-  async function within(name: string, withKey: boolean, body: () => Promise<void>) {
-    const own = await start({ dataDirectory: path.join(root, `${name}-data`), storageRoot: path.join(root, `${name}-storage`), userHome: root, provider, env: withKey ? { OPENAI_API_KEY: key, ELEVENLABS_API_KEY: "xi-test-0123456789" } : {}, keychain: fakeKeychain().run, fetch: images });
+  async function within(name: string, withKey: boolean, body: () => Promise<void>, converter?: string) {
+    const own = await start({ dataDirectory: path.join(root, `${name}-data`), storageRoot: path.join(root, `${name}-storage`), userHome: root, provider, env: withKey ? { OPENAI_API_KEY: key, ELEVENLABS_API_KEY: "xi-test-0123456789" } : {}, keychain: fakeKeychain().run, fetch: images, ...(converter ? { converter } : {}) });
     const previous = daemon;
     daemon = own;
     try {
@@ -1841,6 +1841,34 @@ describe("pictures", () => {
       expect(path.extname(used.body.path)).toBe(".mp3");
       expect(readFileSync(used.body.path)).toEqual(recording);
     });
+  });
+
+  it("trims a video in the project with the converter, asks first at no cost, and serves the clip back", async () => {
+    const script = path.join(root, "converter.sh");
+    writeFileSync(script, `#!/bin/sh\nwhile [ $# -gt 0 ]; do case "$1" in --output) out="$2";; esac; shift; done\nprintf '\\000\\000\\000\\030ftypmp42 clip' > "$out"\n`);
+    chmodSync(script, 0o755);
+    await within("clips", true, async () => {
+      const folder = path.join(root, "clips-project");
+      mkdirSync(folder);
+      writeFileSync(path.join(folder, "demo.mov"), Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from("ftypmp42 source")]));
+      const created = (await call("/projects", { body: { name: "c", folders: [{ path: folder, trusted: true }] } })).body;
+      const id = await newSession(created.id);
+      reply([{ type: "tool-call" as const, call: { id: "t1", name: "trim_video", input: { path: "demo.mov", start: 2, duration: 3 } } }]);
+      const turn = call(`/sessions/${id}/messages`, { body: { text: "cut the demo" } });
+      let pending: string[] = [];
+      await until(async () => (pending = (await call(`/sessions/${id}`)).body.pending).length === 1);
+      const asked = (await eventsOf(id)).find((entry) => entry.event.type === "approval")!.event as any;
+      expect(asked).toMatchObject({ tool: "trim_video", path: "macOS video converter" });
+      expect(asked.preview).toBe("3 s from 2 s · 1080p · makes a new file, no cost\n\ndemo.mov");
+      await call(`/approvals/${pending[0]}`, { body: { approved: true } });
+      const events = answers((await turn).body as any[]);
+      const set = events.find((event) => event.type === "media").set;
+      expect(set).toMatchObject({ kind: "video", prompt: "demo.mov", costUsd: 0, size: "0:02 in · 3 s clip · 0:05 out · 1080p" });
+      const watched = await fetchBytes(`/media/${set.items[0].id}`);
+      expect(watched.headers).toMatchObject({ "content-type": "video/mp4", "x-content-type-options": "nosniff" });
+      const used = await call(`/media/${set.items[0].id}/use`, { body: { projectId: created.id } });
+      expect(path.extname(used.body.path)).toBe(".mp4");
+    }, script);
   });
 
   it("makes nothing when the user says no", async () => {

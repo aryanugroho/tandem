@@ -1,4 +1,4 @@
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AgentEvent, MediaSet } from "@tandem/core";
@@ -21,6 +21,14 @@ const take: MediaSet = {
   voice: "Narrator",
   items: [{ id: "v", name: "hello-there.mp3", mime: "audio/mpeg", size: 10 }],
 };
+const clip: MediaSet = {
+  kind: "video",
+  prompt: "demo.mov",
+  model: "avconvert Preset1920x1080",
+  size: "0:42 in · 15 s clip · 0:57 out · 1080p",
+  costUsd: 0,
+  items: [{ id: "c", name: "demo-42s-15s.mp4", mime: "video/mp4", size: 10 }],
+};
 const set: MediaSet = {
   kind: "image",
   prompt: "a quiet harbour",
@@ -40,6 +48,7 @@ function setup(media: Partial<MediaService> = {}, answer: "once" | "deny" = "onc
     images: vi.fn(async () => set),
     estimateVoice: vi.fn((request) => ({ usd: request.text.length * 0.0001, model: "voice-model" })),
     voice: vi.fn(async () => take),
+    trim: vi.fn(async () => clip),
     ...media,
   };
   const store = openStore(":memory:");
@@ -140,9 +149,9 @@ describe("the generate_images tool", () => {
     await runTurn(options);
     expect(fake.requests[0]!.tools.map((tool) => tool.name)).not.toContain("generate_images");
     const bot = fakeProvider([say("hi")]);
-    const media: MediaService = { blocked: () => null, estimateImages: () => ({ usd: 0, model: "m" }), images: async () => set, estimateVoice: () => ({ usd: 0, model: "m" }), voice: async () => take };
+    const media: MediaService = { blocked: () => null, estimateImages: () => ({ usd: 0, model: "m" }), images: async () => set, estimateVoice: () => ({ usd: 0, model: "m" }), voice: async () => take, trim: async () => clip };
     await runTurn({ ...options, provider: bot.provider, media, bot: defaultBotRules });
-    expect(bot.requests[0]!.tools.map((tool) => tool.name)).not.toEqual(expect.arrayContaining(["generate_images", "generate_voice"]));
+    expect(bot.requests[0]!.tools.map((tool) => tool.name)).not.toEqual(expect.arrayContaining(["generate_images", "generate_voice", "trim_video"]));
     expect(bot.requests[0]!.tools.map((tool) => tool.name)).not.toContain("generate_voice");
   });
 });
@@ -191,3 +200,53 @@ describe("the generate_voice tool", () => {
     expect(events).toContainEqual({ type: "usage", inputTokens: 0, outputTokens: 0, cost: 0.01 });
   });
 });
+
+describe("the trim_video tool", () => {
+  const demo = path.join(storageRoot, "demo.mov");
+  writeFileSync(demo, "x");
+
+  it("resolves the file through the read policy, asks first at no cost, trims and shows the clip", async () => {
+    const { service, events, outputs, run } = setup();
+    const fake = await run(callTool("trim_video", { path: "demo.mov", start: 42.456, duration: 15, preset: "720p" }));
+    expect(fake.requests[0]!.tools.map((tool) => tool.name)).toContain("trim_video");
+    const asked = events.find((event) => event.type === "approval") as Extract<AgentEvent, { type: "approval" }>;
+    expect(asked).toMatchObject({ tool: "trim_video", path: "macOS video converter" });
+    expect(asked.preview).toBe("15 s from 42.46 s · 720p · makes a new file, no cost\n\ndemo.mov");
+    expect(service.trim).toHaveBeenCalledWith({ source: demo, start: 42.46, duration: 15, preset: "720p" }, expect.any(AbortSignal));
+    expect(events).toContainEqual({ type: "media", set: clip });
+    expect(outputs()[0]).toBe("Trimmed demo-42s-15s.mp4 (0:42 in · 15 s clip · 0:57 out · 1080p). The user watches it in the chat.");
+  });
+
+  it("starts at the beginning and at 1080p when told nothing else", async () => {
+    const { service, run } = setup();
+    await run(callTool("trim_video", { path: "demo.mov", duration: 3 }));
+    expect(service.trim).toHaveBeenCalledWith({ source: demo, start: 0, duration: 3, preset: "1080p" }, expect.any(AbortSignal));
+  });
+
+  it("refuses bad numbers, and files the policy does not allow, before it asks", async () => {
+    for (const bad of [undefined, { duration: 3 }, { path: "demo.mov" }, { path: "demo.mov", duration: 0 }, { path: "demo.mov", duration: 601 }, { path: "demo.mov", duration: 3, start: -1 }, { path: "demo.mov", duration: 3, start: "5" }, { path: "demo.mov", duration: 3, preset: "4k" }, { path: "", duration: 3 }]) {
+      const { service, events, outputs, run } = setup();
+      await run(callTool("trim_video", bad));
+      expect(outputs()[0]).toContain("give the video's path");
+      expect(service.trim).not.toHaveBeenCalled();
+      expect(events.some((event) => event.type === "approval")).toBe(false);
+    }
+    for (const outside of ["../elsewhere.mov", "/etc/hosts.mov", ".env"]) {
+      const { service, events, run } = setup();
+      await run(callTool("trim_video", { path: outside, duration: 3 }));
+      expect(service.trim).not.toHaveBeenCalled();
+      expect(events.some((event) => event.type === "approval")).toBe(false);
+    }
+  });
+
+  it("makes nothing when denied or when trimming is not possible here", async () => {
+    const denied = setup({}, "deny");
+    await denied.run(callTool("trim_video", { path: "demo.mov", duration: 3 }));
+    expect(denied.service.trim).not.toHaveBeenCalled();
+    const blocked = setup({ blocked: vi.fn(() => "no converter") });
+    await blocked.run(callTool("trim_video", { path: "demo.mov", duration: 3 }));
+    expect(blocked.events.some((event) => event.type === "approval")).toBe(false);
+    expect(blocked.outputs()[0]).toContain("no converter");
+  });
+});
+

@@ -8,6 +8,7 @@ import { ChangesCard } from "./Changes.tsx";
 import { Comparison } from "./Comparison.tsx";
 import { HeldCard } from "./HeldCard.tsx";
 import { Pictures } from "./Pictures.tsx";
+import { Clip } from "./Clip.tsx";
 import { Recording } from "./Recording.tsx";
 import { QuotaCard } from "./QuotaCard.tsx";
 import { BrandMark, mcpCall, StateIcon, StepRow } from "./parts.tsx";
@@ -260,7 +261,7 @@ export function Transcript(props: Props) {
         }
         if (item.kind === "media") {
           const media = { set: item.set, client: props.client, projectId: props.projectId, running, onMore: props.onMore, onError: props.onError };
-          return item.set.kind === "voice" ? <Recording key={item.seq} {...media} /> : <Pictures key={item.seq} {...media} />;
+          return item.set.kind === "voice" ? <Recording key={item.seq} {...media} /> : item.set.kind === "video" ? <Clip key={item.seq} {...media} /> : <Pictures key={item.seq} {...media} />;
         }
         if (item.kind === "handoff") {
           return (

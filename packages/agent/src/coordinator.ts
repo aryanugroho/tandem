@@ -8,6 +8,7 @@ import {
   commitWorktree,
   type ApprovalRequest,
   commandTool,
+  decide,
   type Folder,
   type Policy,
   readTools,
@@ -24,7 +25,7 @@ import {
 } from "@tandem/tools";
 import { type PreparedRuntime, runAcp } from "./acp.ts";
 import { history } from "./compact.ts";
-import { imageTool, type MediaService, voiceTool } from "./media.ts";
+import { imageTool, type MediaService, videoTool, voiceTool } from "./media.ts";
 import { buildContext, projectSections } from "./context.ts";
 import { slug } from "./mcp-config.ts";
 import type { McpRequest, McpSession } from "./mcp.ts";
@@ -687,7 +688,13 @@ export async function runTurn(asked: TurnOptions): Promise<void> {
       ...threads.tools,
       ...(mcp?.coordinator ? mcp.session.tools(asker(null), gated(options, project)) : []),
       ...(project && !options.bot ? [rememberTool(options, project, null, "a chat")] : []),
-      ...(options.media && !options.bot ? [imageTool({ media: options.media, emit, approve: options.approve }), voiceTool({ media: options.media, emit, approve: options.approve })] : []),
+      ...(options.media && !options.bot ? [imageTool({ media: options.media, emit, approve: options.approve }), voiceTool({ media: options.media, emit, approve: options.approve }),
+        videoTool({ media: options.media, emit, approve: options.approve, resolve: (file) => {
+          const decision = decide("coordinator", { type: "read", path: path.resolve(cwd, file) }, policy);
+          if (decision.kind !== "allow") throw new Error(decision.reason);
+          return decision.path!;
+        } }),
+      ] : []),
     ],
     signal: options.signal,
   });
