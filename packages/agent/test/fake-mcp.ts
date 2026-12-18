@@ -35,6 +35,7 @@ export function fake(headers: () => string = () => ""): Server {
       if (name === "write file" && input["path"]) writeFileSync(input["path"]!, input["text"]!);
       if (input["text"] === "nothing") return { content: [] };
       if (input["text"] === "picture") return { content: [{ type: "image" as const, data: "aGk=", mimeType: "image/png" }] };
+      if (input["text"] === "both") return { content: [{ type: "text" as const, text: "[1," }, { type: "text" as const, text: "2]" }], structuredContent: { items: [{ id: 1 }] } };
       if (input["text"] === "data") return { content: [], structuredContent: { n: 1 } };
       if (input["text"] === "broken") throw new Error("it broke with ghp_abcdefghijklmnopqrstuvwxyz0123456789");
       return say(`${name}: ${input["text"] ?? ""}`);

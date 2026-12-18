@@ -38,7 +38,7 @@ export type McpToolInfo = { name: string; description: string; schema: Record<st
 export type McpConnection = {
   server: McpServer;
   tools: McpToolInfo[];
-  call(tool: string, args: unknown, signal: AbortSignal): Promise<{ text: string; isError: boolean }>;
+  call(tool: string, args: unknown, signal: AbortSignal): Promise<{ text: string; structured?: string; isError: boolean }>;
   close(): Promise<void>;
 };
 
@@ -208,7 +208,9 @@ export async function connectMcp(
           });
         const parts = result.content.map((part) => (part.type === "text" ? part.text : `[${part.type} not shown]`));
         const text = parts.length ? parts.join("\n") : JSON.stringify(result.structuredContent ?? "");
-        return { text: hide(text), isError: result.isError === true };
+        // The server's own JSON, when it sends it: a watch reads that, not the text parts joined.
+        const structured = result.structuredContent === undefined ? {} : { structured: hide(JSON.stringify(result.structuredContent)) };
+        return { text: hide(text), ...structured, isError: result.isError === true };
       },
       close,
     };
