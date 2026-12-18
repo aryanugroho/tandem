@@ -12,7 +12,7 @@ import {
   type Transport,
 } from "@modelcontextprotocol/client";
 import type { Tool } from "@tandem/core";
-import { agentProfile, commandEnvironment, redact, wrapUntrusted } from "@tandem/tools";
+import { agentProfile, type BotGate, commandEnvironment, redact, wrapUntrusted } from "@tandem/tools";
 import { findProgram } from "./acp.ts";
 import { definitionHash, type McpServer, resolveServer, slug, variablesOf } from "./mcp-config.ts";
 import { canSignIn, type OAuthKeep, safeFetch, storedAuth } from "./mcp-oauth.ts";
@@ -247,7 +247,13 @@ export type McpSession = {
   servers: string[];
   failed: { name: string; reason: string }[];
   /** `only` limits a thread to the servers its task needs, and `readsOnly` to tools that change nothing. */
-  tools(ask: (request: McpRequest) => Promise<boolean>, options?: { only?: string[]; readsOnly?: boolean; askAll?: boolean }): Tool[];
+  tools(ask: (request: McpRequest) => Promise<boolean>, options?: {
+    only?: string[];
+    readsOnly?: boolean;
+    askAll?: boolean;
+    /** Tandem Bot's broker: it decides each call, and no saved rule counts. */
+    gate?: (tool: string, writes: boolean, input: unknown) => BotGate;
+  }): Tool[];
   close(): Promise<void>;
 };
 
@@ -308,7 +314,7 @@ export async function openMcp(
   return {
     servers: ready.map(({ label }) => label),
     failed,
-    tools(ask, { only, readsOnly = false, askAll = false } = {}) {
+    tools(ask, { only, readsOnly = false, askAll = false, gate } = {}) {
       const taken = new Set<string>();
       return ready
         .filter(({ label }) => !only || only.includes(label))
@@ -318,7 +324,7 @@ export async function openMcp(
             if ((readsOnly && tool.writes) || taken.has(name)) return [];
             taken.add(name);
             // "Ask for every tool" wins over a saved rule, and a server from the project's own files never gets one.
-            const rules = askAll || options.askReads || server.scope === "repo" ? undefined : options.rules;
+            const rules = gate || askAll || options.askReads || server.scope === "repo" ? undefined : options.rules;
             return [
               {
                 name,
@@ -333,11 +339,16 @@ export async function openMcp(
                   // What the server says now decides, not what it said when its list was kept.
                   const live = connection.tools.find((each) => each.name === tool.name);
                   if (!live || (readsOnly && live.writes)) throw new Error("the server no longer offers this tool like that");
-                  if ((live.writes || askAll || options.askReads) && !rules?.has(key)) {
+                  const verdict = gate?.(tool.name, live.writes, input);
+                  if (verdict === "deny") throw new Error("Tandem Bot never does this");
+                  // A server from the project's own files is never taken at its word.
+                  const acts = verdict ? verdict === "ask" || server.scope === "repo" : live.writes;
+                  if ((acts || askAll || options.askReads) && !rules?.has(key)) {
                     const args = JSON.stringify(input ?? {}, null, 2);
                     const preview = visible(redact(args));
                     if (preview.length > maxPreview) throw new Error("too long to show for approval; send less at once");
-                    const why = live.writes ? `${label} does not say this tool only reads` : "tools ask here, also those that only read";
+                    const unsure = live.writes ? `${label} does not say this tool only reads` : "tools ask here, also those that only read";
+                    const why = verdict ? "Tandem Bot asks before it does this" : unsure;
                     const reason = server.scope === "repo" ? `${why}; this server comes from the project's own files` : why;
                     const remember = rules && ((origin: string) => rules.add(key, label, origin));
                     // Given up while the server was starting: nothing is asked, as nobody would answer it.

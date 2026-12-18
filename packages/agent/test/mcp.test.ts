@@ -39,6 +39,31 @@ const local = (over: Partial<McpServer> = {}): McpServer => ({
   ...over,
 });
 const signal = () => new AbortController().signal;
+
+describe("Tandem Bot and MCP", () => {
+  it("lets its gate decide each call, over any saved rule", async () => {
+    const kept: string[] = [];
+    const session = await openMcp([local()], { host, folders: [folder], signal: signal(), rules: { has: () => true, add: (key) => void kept.push(key) } });
+    const asked: McpRequest[] = [];
+    const ask = async (request: McpRequest) => (asked.push(request), false);
+    const run = (name: string, verdict: "allow" | "ask" | "deny", askAll = false) =>
+      session
+        .tools(ask, { askAll, gate: () => verdict })
+        .find((tool) => tool.name === `mcp__Fake_Server__${name}`)!
+        .run(name === "echo" ? { text: "hi" } : { path: path.join(folder, "new.md"), text: "x" }, signal());
+    try {
+      await expect(run("write_file", "deny")).rejects.toThrow("Tandem Bot never does this");
+      expect(asked).toHaveLength(0);
+      await expect(run("write_file", "ask")).rejects.toThrow("did not allow");
+      expect(asked[0]!.reason).toBe("Tandem Bot asks before it does this");
+      expect(asked[0]!.remember).toBeUndefined();
+      expect(await run("echo", "allow")).toContain("hi");
+      await expect(run("echo", "allow", true)).rejects.toThrow("did not allow");
+    } finally {
+      await session.close();
+    }
+  });
+});
 const open = (server: McpServer) => connectMcp(server, { host, folders: [folder], signal: signal() });
 
 describe("a local server", () => {
