@@ -237,3 +237,14 @@ export type Artifact = {
   projectId: string | null;
   copied: boolean;
 };
+
+/** What Tandem Bot may do without asking. What it never does is not a setting. */
+export type BotRules = {
+  read: "own" | "ask";
+  /** Pushing to its own branches and opening draft pull requests from them. */
+  ownBranches: "own" | "ask";
+  /** Merge, deploy, comment or send as you. */
+  outward: "ask" | "never";
+};
+
+export const defaultBotRules: BotRules = { read: "own", ownBranches: "own", outward: "ask" };

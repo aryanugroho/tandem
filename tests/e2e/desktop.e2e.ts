@@ -92,6 +92,7 @@ function reply(request: ModelRequest): ModelEvent[] {
     if (results > 0) return [{ type: "text", text: "Added a guard on the branch." }, usage];
     return [call("guarded", "write_file", { path: "guard.ts", content: "export const guard = () => {};" }), usage];
   }
+  if (request.messages.findLast((message) => message.role === "user")!.text === "Anything I should know?") return [{ type: "text", text: "Nothing needs you right now." }, usage];
   if (request.system.startsWith("You are the coordinator")) {
     if (results > 0) return [{ type: "text", text: "Both threads are back: restore() overwrites without asking." }, usage];
     const tasks = [
@@ -465,6 +466,19 @@ describe("the desktop UI, end to end", () => {
     await page.getByRole("button", { name: "Settings" }).click();
     await page.getByRole("navigation", { name: "Settings" }).getByRole("button", { name: "General" }).click();
     await page.getByRole("button", { name: "Light" }).click();
+    await page.getByRole("button", { name: /^Back/ }).click();
+    // Tandem Bot has its own conversation and rules.
+    await page.getByRole("button", { name: "Tandem Bot" }).click();
+    // Its conversation is on screen once the scope is, and only then is the box its own.
+    await page.getByRole("combobox", { name: "Scope" }).waitFor();
+    await page.getByRole("textbox", { name: "Message" }).fill("Anything I should know?");
+    await page.keyboard.press("Enter");
+    await page.getByText("Anything I should know?").waitFor();
+    await page.getByText("Working").waitFor({ state: "hidden" });
+    await shot("bot");
+    await page.getByRole("button", { name: "Rules" }).click();
+    await page.getByRole("combobox", { name: "Merge, deploy, comment or send as you" }).waitFor();
+    await shot("bot-rules");
     await page.getByRole("button", { name: /^Back/ }).click();
     await page.getByRole("navigation", { name: "Conversations" }).getByRole("button", { name: "Tag the bug" }).click();
     await page.getByRole("button", { name: /^Threads/ }).first().click();

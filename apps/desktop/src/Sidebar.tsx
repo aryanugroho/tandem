@@ -1,5 +1,5 @@
 import type { Project, SessionSummary } from "@tandem/store";
-import { Folder, MessageCircle, PanelLeft, Plus, Search, Settings, SquarePen } from "@wonderblok/icons/react";
+import { BotMessageSquare, Folder, MessageCircle, PanelLeft, Plus, Search, Settings, SquarePen } from "@wonderblok/icons/react";
 import { type ReactNode, useRef, useState } from "react";
 import { TandemMark } from "./parts.tsx";
 
@@ -18,6 +18,8 @@ type Props = {
   /** What a chat last said, for the card that shows when its icon is pointed at. */
   onPreview(sessionId: string): Promise<Preview>;
   onHome(): void;
+  atBot: boolean;
+  onBot(): void;
   onSearch(): void;
   onNewChat(projectId: string | null): void;
   onOpen(session: SessionSummary): void;
@@ -101,7 +103,7 @@ function Row({ current, label, onClick, children }: { current: boolean; label?: 
   );
 }
 
-export function Sidebar({ projects, sessions, projectId, sessionId, onAddProject, atHome, waiting, mini, onMini, onPreview, onHome, onSearch, onNewChat, onOpen, onSettings, monitor }: Props) {
+export function Sidebar({ projects, sessions, projectId, sessionId, onAddProject, atHome, waiting, mini, onMini, onPreview, onHome, atBot, onBot, onSearch, onNewChat, onOpen, onSettings, monitor }: Props) {
   const needs = waiting.length;
   const waitingIn = (id: string) => waiting.filter((each) => each === id).length;
   const named = (name: string, count: number) => (count ? `${name}, ${count} waiting` : name);
@@ -129,6 +131,9 @@ export function Sidebar({ projects, sessions, projectId, sessionId, onAddProject
         </button>
         <button type="button" aria-label="New chat" title="New chat ⌘N" onClick={() => onNewChat(null)} className={icon}>
           <SquarePen size={16} aria-hidden="true" />
+        </button>
+        <button type="button" aria-label="Tandem Bot" title="Tandem Bot" aria-current={atBot ? "page" : undefined} onClick={onBot} className={`${tile} ${atBot ? "bg-accent-bg" : "text-ink-2 hover:bg-surface"}`}>
+          <BotMessageSquare size={16} aria-hidden="true" />
         </button>
         {line}
         {projects.map((project) => (
@@ -186,6 +191,10 @@ export function Sidebar({ projects, sessions, projectId, sessionId, onAddProject
         <SquarePen size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
         New chat
         <kbd className={shortcut} aria-hidden="true">⌘N</kbd>
+      </Row>
+      <Row current={atBot} label="Tandem Bot" onClick={onBot}>
+        <BotMessageSquare size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
+        Tandem Bot
       </Row>
       <div className="mt-space-4 flex items-center justify-between px-space-2">
         <p className="text-ui-label text-ink-2">Projects</p>

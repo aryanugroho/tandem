@@ -1,5 +1,5 @@
 import path from "node:path";
-import type { BotRules } from "./bot.ts";
+import type { BotRules } from "@tandem/core";
 import { isNeverRead } from "./never-read.ts";
 import { canonicalPath, isInside } from "./paths.ts";
 import { executableFiles, executableFolders, instructionFiles } from "./protected.ts";
