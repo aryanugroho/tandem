@@ -6,6 +6,7 @@ import { Toggle } from "./parts.tsx";
 import { byteSize, tilde } from "./view.ts";
 
 const chips = ["Default context", "In scope for every chat and project", "Trusted"];
+const label = (days: number) => (days === 365 ? "1 year" : `${days} days`);
 const neverRead = [".env", "*.pem", "keys/", "id_*"];
 const button = "flex h-[28px] items-center gap-space-2 rounded-radius-md border border-line px-space-3";
 
@@ -27,11 +28,16 @@ export function Storage({ client, onImport, onError }: { client: Client; onImpor
   const [keep, setKeep] = useState<number>();
   const [removed, setRemoved] = useState<number | null>(null);
   useEffect(() => void client.housekeeping().then((found) => setKeep(found.keepMediaDays), onError), [client, onError]);
-  const choose = (days: number) =>
+  const [asking, setAsking] = useState<{ days: number; count: number } | null>(null);
+  const save = (days: number) =>
     client.saveHousekeeping(days).then((saved) => {
       setKeep(saved.keepMediaDays);
       setRemoved(saved.removed);
+      setAsking(null);
     }, onError);
+  // Files that would go are counted first, and the user says yes: they cannot be brought back.
+  const choose = (days: number) =>
+    client.saveHousekeeping(days, true).then((look) => (look.removed > 0 ? setAsking({ days, count: look.removed }) : save(days)), onError);
   if (!use) return <p className="text-ui-meta text-ink-2">Measuring the storage folder…</p>;
   return (
     <>
@@ -113,6 +119,19 @@ export function Storage({ client, onImport, onError }: { client: Client; onImpor
             </select>
           </div>
         </div>
+        {asking && (
+          <div role="alertdialog" aria-label="Remove older media" className="flex flex-wrap items-center gap-space-3 rounded-radius-md border border-line bg-surface p-space-3">
+            <p className="mr-auto">
+              This removes {asking.count} {asking.count === 1 ? "file" : "files"} older than {label(asking.days)} from storage, and it cannot be undone.
+            </p>
+            <button type="button" className={button} onClick={() => setAsking(null)}>
+              Cancel
+            </button>
+            <button type="button" className={button} onClick={() => void save(asking.days)}>
+              Remove them
+            </button>
+          </div>
+        )}
         {removed !== null && removed > 0 && <p className="text-ui-meta text-ink-2">Removed {removed} {removed === 1 ? "file" : "files"}.</p>}
       </section>
     </>

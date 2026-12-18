@@ -414,25 +414,63 @@ describe("trimming a video", () => {
 });
 
 describe("housekeeping", () => {
-  it("removes what is older than the chosen days with its words, and nothing else", async () => {
+  const day = 86_400_000;
+  const age = (file: string, days: number) => utimesSync(file, new Date(Date.now() - days * day), new Date(Date.now() - days * day));
+  const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  const put = (folder: string, name: string, days: number, content = "x") => {
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(path.join(folder, name), content);
+    age(path.join(folder, name), days);
+  };
+
+  it("removes what is older than the chosen days, with its words judged by the media file, and nothing else", async () => {
     const { media, folder } = setup({ converter: converter("ok", writes) });
     const old = (await media.service.images(request, signal())).items;
     const [recent] = (await media.service.trim({ source: video(), ...cut }, signal())).items;
-    const day = 86_400_000;
-    const aged = new Date(Date.now() - 40 * day);
-    for (const item of old) for (const file of readdirSync(folder).filter((name) => name.startsWith(item.id))) utimesSync(path.join(folder, file), aged, aged);
-    // Other files are not Tandem's to remove, and a link is not followed.
-    writeFileSync(path.join(folder, "notes.txt"), "mine");
-    utimesSync(path.join(folder, "notes.txt"), new Date(0), new Date(0));
+    for (const item of old) for (const file of readdirSync(folder).filter((name) => name.startsWith(item.id))) age(path.join(folder, file), 40);
+    put(folder, `${id(1)}.mp3`, 40);
+    put(folder, `${id(1)}.json`, 0);
+    put(folder, `${id(2)}.json`, 40);
+    put(folder, `${id(3)}.json`, 1);
+    put(folder, "notes.txt", 4000);
+    put(folder, `${id(4)}.png.bak`, 4000);
+    put(folder, `${id(5)}.png`, -2);
     const target = path.join(root, "linked.png");
     writeFileSync(target, "x");
-    symlinkSync(target, path.join(folder, "00000000-0000-4000-8000-000000000000.png"));
+    symlinkSync(target, path.join(folder, `${id(6)}.png`));
     expect(media.sweep(90, Date.now())).toBe(0);
-    expect(media.sweep(30, Date.now())).toBe(2);
+    // A look only counts.
+    expect(media.sweep(30, Date.now(), true)).toBe(3);
+    expect(readdirSync(folder)).toHaveLength(old.length * 2 + 2 + 2 + 3 + 3);
+    expect(media.sweep(30, Date.now())).toBe(3);
     expect(existsSync(target)).toBe(true);
-    expect(readdirSync(folder).sort()).toEqual(["00000000-0000-4000-8000-000000000000.png", `${recent!.id}.json`, `${recent!.id}.mp4`, "notes.txt"].sort());
+    expect(readdirSync(folder).sort()).toEqual([`${id(3)}.json`, `${id(4)}.png.bak`, `${id(5)}.png`, `${id(6)}.png`, `${recent!.id}.json`, `${recent!.id}.mp4`, "notes.txt"].sort());
     expect(media.read(old[0]!.id)).toBeNull();
     expect(media.read(recent!.id)).not.toBeNull();
     expect(setup().media.sweep(30, Date.now())).toBe(0);
+  });
+
+  it("removes nothing without a time, and never through a link to another folder", () => {
+    const { media, folder, storage } = setup();
+    put(folder, `${id(1)}.png`, 4000);
+    for (const days of [0, -5, Number.NaN]) expect(media.sweep(days, Date.now())).toBe(0);
+    expect(existsSync(path.join(folder, `${id(1)}.png`))).toBe(true);
+    const elsewhere = path.join(root, "elsewhere");
+    put(elsewhere, `${id(2)}.png`, 4000);
+    const linked = setup();
+    mkdirSync(path.join(linked.storage, "artifacts"), { recursive: true });
+    symlinkSync(elsewhere, linked.folder);
+    expect(linked.media.sweep(30, Date.now())).toBe(0);
+    expect(existsSync(path.join(elsewhere, `${id(2)}.png`))).toBe(true);
+    expect(storage).toBeTruthy();
+  });
+
+  it("leaves a link to nothing alone and removes the rest", () => {
+    const { media, folder } = setup();
+    put(folder, `${id(1)}.png`, 4000);
+    // A link to nothing cannot be measured by what it points at, and is not removed either.
+    symlinkSync(path.join(root, "nowhere"), path.join(folder, `${id(2)}.png`));
+    expect(media.sweep(30, Date.now())).toBe(1);
+    expect(readdirSync(folder)).toEqual([`${id(2)}.png`]);
   });
 });

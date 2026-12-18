@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
-import { type Attachment, type ImportMode, maxAttachmentBytes, maxAttachmentsPerMessage } from "@tandem/core";
+import { type Attachment, type ImportMode, maxAttachmentBytes, maxAttachmentsPerMessage, mediaKeepDays } from "@tandem/core";
 import type { Roots } from "@tandem/importers";
 import { createImports } from "./imports.ts";
 import { holdsWork, storageUse } from "./storage.ts";
@@ -709,9 +709,16 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
       case "GET housekeeping":
         return sendJson(response, 200, { keepMediaDays: housekeeping.days() });
       case "POST housekeeping": {
-        const saved = housekeeping.save((await readBody(request))["keepMediaDays"]);
+        const body = await readBody(request);
+        // A look first: how many would go, with nothing saved or removed.
+        if (body["dryRun"] === true) {
+          const days = mediaKeepDays.find((each) => each === body["keepMediaDays"]);
+          if (days === undefined) throw new HttpError(400, "unknown choice");
+          return sendJson(response, 200, { keepMediaDays: days, removed: media.sweep(days, clock(), true) });
+        }
+        const saved = housekeeping.save(body["keepMediaDays"]);
         if (saved === null) throw new HttpError(400, "unknown choice");
-        return sendJson(response, 200, { keepMediaDays: saved, removed: saved > 0 ? media.sweep(saved, clock()) : 0 });
+        return sendJson(response, 200, { keepMediaDays: saved, removed: media.sweep(saved, clock()) });
       }
       case "GET bot-rules":
         return sendJson(response, 200, bot.rules());

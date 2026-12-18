@@ -1931,6 +1931,11 @@ describe("housekeeping", () => {
       expect((await call("/housekeeping", { body: { keepMediaDays: 0 } })).body).toEqual({ keepMediaDays: 0, removed: 0 });
       expect(existsSync(path.join(mediaFolder(storage), `${id}.png`))).toBe(true);
       for (const bad of [7, "30", null, undefined]) expect((await call("/housekeeping", { body: { keepMediaDays: bad } })).status).toBe(400);
+      // A look counts what would go and changes nothing.
+      expect((await call("/housekeeping", { body: { keepMediaDays: 90, dryRun: true } })).body).toEqual({ keepMediaDays: 90, removed: 1 });
+      expect((await call("/housekeeping", { body: { keepMediaDays: 5, dryRun: true } })).status).toBe(400);
+      expect(existsSync(path.join(mediaFolder(storage), `${id}.png`))).toBe(true);
+      expect((await call("/housekeeping")).body).toEqual({ keepMediaDays: 0 });
       expect((await call("/housekeeping", { body: { keepMediaDays: 90 } })).body).toEqual({ keepMediaDays: 90, removed: 1 });
       expect(existsSync(path.join(mediaFolder(storage), `${id}.png`))).toBe(false);
       expect(existsSync(path.join(mediaFolder(storage), `${id}.json`))).toBe(false);

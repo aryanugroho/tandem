@@ -120,6 +120,8 @@ describe("the desktop client against a real daemon", () => {
     expect(await client.botPrefs()).toMatchObject({ on: true, needsYou: "brief" });
     expect((await client.continueQuota("Claude Code")).atLimit).toBe("pause");
     expect(await client.housekeeping()).toEqual({ keepMediaDays: 0 });
+    expect(await client.saveHousekeeping(90, true)).toEqual({ keepMediaDays: 90, removed: 0 });
+    expect(await client.housekeeping()).toEqual({ keepMediaDays: 0 });
     expect(await client.saveHousekeeping(90)).toEqual({ keepMediaDays: 90, removed: 0 });
     expect(await client.housekeeping()).toEqual({ keepMediaDays: 90 });
     await client.saveHousekeeping(0);

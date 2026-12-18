@@ -73,7 +73,7 @@ function fakeClient(overrides: Partial<Client> = {}) {
     botRules: vi.fn(async (): Promise<BotRules> => ({ read: "own", ownBranches: "own", outward: "ask" })),
     saveBotRules: vi.fn(async (change: Partial<BotRules>): Promise<BotRules> => ({ read: "own", ownBranches: "own", outward: "ask", ...change })),
     housekeeping: vi.fn(async () => ({ keepMediaDays: 0 })),
-    saveHousekeeping: vi.fn(async (keepMediaDays: number) => ({ keepMediaDays, removed: keepMediaDays === 30 ? 3 : keepMediaDays === 90 ? 1 : 0 })),
+    saveHousekeeping: vi.fn(async (keepMediaDays: number, _dryRun?: boolean) => ({ keepMediaDays, removed: keepMediaDays === 30 ? 3 : keepMediaDays === 90 ? 1 : keepMediaDays === 365 ? 2 : 0 })),
     botPrefs: vi.fn(async (): Promise<BotPrefs> => ({ ...defaultBotPrefs })),
     saveBotPrefs: vi.fn(async (change: Partial<BotPrefs>): Promise<BotPrefs> => ({ ...defaultBotPrefs, ...change })),
     events: vi.fn(async () => [...log]),
@@ -3001,12 +3001,31 @@ describe("storage", () => {
     expect(choice.value).toBe("0");
     expect([...choice.options].map((each) => each.text)).toEqual(["Forever", "30 days", "90 days", "1 year"]);
     expect(screen.queryByText(/Removed/)).toBeNull();
+    // The files that would go are counted first and nothing is saved until the user says yes.
     await me.selectOptions(choice, "30");
+    const ask = await screen.findByRole("alertdialog", { name: "Remove older media" });
+    expect(ask.textContent).toContain("This removes 3 files older than 30 days from storage, and it cannot be undone.");
+    expect(fake.client.saveHousekeeping).toHaveBeenCalledTimes(1);
+    expect(fake.client.saveHousekeeping).toHaveBeenLastCalledWith(30, true);
+    await me.click(within(ask).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(choice.value).toBe("0");
+    await me.selectOptions(choice, "30");
+    await me.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Remove them" }));
     expect(fake.client.saveHousekeeping).toHaveBeenLastCalledWith(30);
     expect(await screen.findByText("Removed 3 files.")).toBeTruthy();
+    expect(choice.value).toBe("30");
     await me.selectOptions(choice, "90");
+    expect((await screen.findByRole("alertdialog")).textContent).toContain("removes 1 file older than 90 days");
+    await me.click(screen.getByRole("button", { name: "Remove them" }));
     expect(await screen.findByText("Removed 1 file.")).toBeTruthy();
+    // Nothing to remove: it is just saved.
+    await me.selectOptions(choice, "365");
+    expect((await screen.findByRole("alertdialog")).textContent).toContain("removes 2 files older than 1 year");
+    await me.click(screen.getByRole("button", { name: "Cancel" }));
     await me.selectOptions(choice, "0");
+    await waitFor(() => expect(fake.client.saveHousekeeping).toHaveBeenLastCalledWith(0));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
     await waitFor(() => expect(screen.queryByText(/Removed/)).toBeNull());
   });
 

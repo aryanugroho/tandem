@@ -114,7 +114,8 @@ export function createClient(daemon: Connection, fetcher: typeof fetch = fetch) 
     botRules: () => json<BotRules>("/bot-rules"),
     saveBotRules: (change: Partial<BotRules>) => json<BotRules>("/bot-rules", change),
     housekeeping: () => json<Housekeeping>("/housekeeping"),
-    saveHousekeeping: (keepMediaDays: number) => json<Housekeeping & { removed: number }>("/housekeeping", { keepMediaDays }),
+    /** With `dryRun`, only how many files would go: nothing is saved or removed. */
+    saveHousekeeping: (keepMediaDays: number, dryRun = false) => json<Housekeeping & { removed: number }>("/housekeeping", dryRun ? { keepMediaDays, dryRun } : { keepMediaDays }),
     botPrefs: () => json<BotPrefs>("/bot-prefs"),
     saveBotPrefs: (change: Partial<BotPrefs>) => json<BotPrefs>("/bot-prefs", change),
     events: (id: string, after = 0) => json<StoredEvent[]>(`/sessions/${id}/events?after=${after}`),
