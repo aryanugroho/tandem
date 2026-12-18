@@ -5,7 +5,11 @@ describe("parseAddress", () => {
   it("makes what was typed into an address, and says which pages are on this Mac", () => {
     expect(parseAddress("localhost:5173/settings")).toEqual({ url: "http://localhost:5173/settings", local: true });
     expect(parseAddress("  127.0.0.1:3000 ")).toEqual({ url: "http://127.0.0.1:3000/", local: true });
-    expect(parseAddress("http://[::1]:8080/")).toEqual({ url: "http://[::1]:8080/", local: true });
+    expect(parseAddress("2130706433:5173")).toEqual({ url: "http://127.0.0.1:5173/", local: true });
+    expect(parseAddress("localhost.:3000")).toEqual({ url: "http://localhost.:3000/", local: true });
+    // The CSP cannot name an IPv6 literal, so it is not shown here.
+    expect(parseAddress("http://[::1]:8080/")).toEqual({ url: "http://[::1]:8080/", local: false });
+    expect(parseAddress("http://localhost@evil.com/")).toEqual({ url: "http://localhost@evil.com/", local: false });
     // A name under .localhost could be the app's own address on another system, so it is not shown here.
     expect(parseAddress("http://app.localhost:1234")).toEqual({ url: "http://app.localhost:1234/", local: false });
     expect(parseAddress("localhost")).toEqual({ url: "http://localhost/", local: true });

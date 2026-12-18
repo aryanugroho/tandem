@@ -5,6 +5,8 @@ export type Mark = { kind: Exclude<Tool, "select">; points: Point[]; comment: st
 export type BrowserState = { history: string[]; index: number; marks: Mark[] };
 export const emptyBrowser: BrowserState = { history: [], index: -1, marks: [] };
 
+const isLocal = (host: string) => ["localhost", "127.0.0.1"].includes(host.replace(/\.$/, ""));
+
 /**
  * An address the user typed, as one the panel may show. Only http and https; a scheme-less one is http for this Mac
  * and https for anything else. `local` pages are shown in the panel, the rest are opened in the user's browser.
@@ -15,15 +17,16 @@ export function parseAddress(input: string): { url: string; local: boolean } | {
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(typed) ? !/^https?:\/\//i.test(typed) : /^(javascript|data|file|blob|about|mailto):/i.test(typed)) {
     return { error: "Only http and https addresses." };
   }
-  const withScheme = /^https?:\/\//i.test(typed) ? typed : `${/^(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i.test(typed) ? "http" : "https"}://${typed}`;
+  const schemed = /^https?:\/\//i.test(typed);
   let url: URL;
   try {
-    url = new URL(withScheme);
+    // Without a scheme, the Mac itself is http and anything else https; the parsed host decides, so 2130706433 and localhost. count.
+    url = new URL(schemed ? typed : `http://${typed}`);
+    if (!schemed && !isLocal(url.hostname)) url = new URL(`https://${typed}`);
   } catch {
     return { error: "That is not an address." };
   }
-  const host = url.hostname;
-  return { url: url.href, local: host === "localhost" || host === "127.0.0.1" || host === "[::1]" };
+  return { url: url.href, local: isLocal(url.hostname) };
 }
 
 const percent = (point: Point) => `${Math.round(point.x * 100)}%,${Math.round(point.y * 100)}%`;

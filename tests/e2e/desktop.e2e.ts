@@ -413,7 +413,7 @@ describe("the desktop UI, end to end", () => {
     // A page on this Mac is shown in the Browser tab; marks and comments go to the coordinator as words.
     await page.getByRole("button", { name: /^Browser/ }).click();
     const tab = page.getByRole("complementary", { name: "Browser" });
-    await tab.getByRole("textbox", { name: "Address" }).fill("localhost:1420/");
+    await tab.getByRole("textbox", { name: "Address" }).fill("127.0.0.1:1420/");
     await page.keyboard.press("Enter");
     await tab.locator("iframe[title=Page]").waitFor();
     await tab.getByRole("button", { name: "Rectangle" }).click();
@@ -425,7 +425,7 @@ describe("the desktop UI, end to end", () => {
     await tab.getByRole("textbox", { name: "Comment on mark 1" }).fill("Give these 8 px more");
     await shot("browser");
     await tab.getByRole("button", { name: "Send to coordinator" }).click();
-    await page.getByText(/I'm looking at http:\/\/localhost:1420\/ in the Tandem browser/).waitFor();
+    await page.getByText(/I'm looking at http:\/\/127\.0\.0\.1:1420\/ in the Tandem browser/).waitFor();
     await page.getByText(/1\. rectangle from .*: Give these 8 px more/).waitFor();
     await tab.getByRole("button", { name: /^Threads/ }).click();
 

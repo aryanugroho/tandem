@@ -11,7 +11,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-type Spies = { onOpen: Mock<(url: string) => void>; onSend: Mock<(text: string) => void>; onClose: Mock<() => void>; seen: BrowserState[] };
+type Spies = { onOpen: Mock<(url: string) => void>; onSend: Mock<(text: string) => Promise<boolean>>; onClose: Mock<() => void>; seen: BrowserState[] };
 
 function Harness({ spies, start = emptyBrowser, full = false, running = false }: { spies: Spies; start?: BrowserState; full?: boolean; running?: boolean }) {
   const [state, setState] = useState(start);
@@ -20,7 +20,7 @@ function Harness({ spies, start = emptyBrowser, full = false, running = false }:
 }
 
 const show = (props: Partial<Parameters<typeof Harness>[0]> = {}) => {
-  const spies: Spies = { onOpen: vi.fn(), onSend: vi.fn(), onClose: vi.fn(), seen: [] };
+  const spies: Spies = { onOpen: vi.fn(), onSend: vi.fn(async () => true), onClose: vi.fn(), seen: [] };
   render(<Harness spies={spies} {...props} />);
   return { spies, me: userEvent.setup() };
 };
@@ -57,9 +57,9 @@ describe("the Browser tab", () => {
     expect(screen.getByRole("alert").textContent).toBe("Only http and https addresses.");
     expect(screen.queryByTitle("Page")).toBeNull();
     await me.clear(address());
-    await me.type(address(), "localhost:3000{Enter}");
+    await me.type(address(), "localhost:3001{Enter}");
     expect(screen.queryByRole("alert")).toBeNull();
-    expect(frame().getAttribute("src")).toBe("http://localhost:3000/");
+    expect(frame().getAttribute("src")).toBe("http://localhost:3001/");
   });
 
   it("opens a page from elsewhere in the user's own browser and does not show it", async () => {
@@ -143,7 +143,11 @@ describe("the Browser tab", () => {
     expect(spies.seen.at(-1)!.marks).toEqual([]);
     fireEvent.mouseDown(marks(), { clientX: 0, clientY: 0 });
     fireEvent.mouseUp(marks());
-    expect(spies.seen.at(-1)!.marks[0]!.points).toEqual([{ x: 0, y: 0 }]);
+    // Nothing was dragged, so there is nothing to keep.
+    expect(spies.seen.at(-1)!.marks).toEqual([]);
+    fireEvent.click(button("Comment"));
+    fireEvent.mouseDown(marks(), { clientX: 0, clientY: 0 });
+    expect(spies.seen.at(-1)!.marks).toHaveLength(1);
   });
 
   it("leaves the page alone with the pointer tool, and puts a pin or a note where it was clicked", async () => {
@@ -199,7 +203,28 @@ describe("the Browser tab", () => {
     expect(text).toContain("I'm looking at http://localhost:5173/settings in the Tandem browser");
     expect(text).toContain("1. rectangle from 10%,20% to 30%,40%: Too close");
     expect(text).toContain("I did not attach a screenshot.");
-    expect(screen.getByText("0 marks · 0 comments")).toBeTruthy();
+    await vi.waitFor(() => expect(screen.getByText("0 marks · 0 comments")).toBeTruthy());
+  });
+
+  it("keeps the marks when the send did not go", async () => {
+    const { me, spies } = show({ start: at("http://localhost:1/", [{ kind: "pin", points: [{ x: 0.1, y: 0.1 }], comment: "" }]) });
+    spies.onSend.mockResolvedValueOnce(false);
+    await me.click(button("Send to coordinator"));
+    await vi.waitFor(() => expect(spies.onSend).toHaveBeenCalled());
+    expect(screen.getByText("1 mark · 0 comments")).toBeTruthy();
+  });
+
+  it("will not show the app's own address in a frame", async () => {
+    const { me } = show();
+    const own = location.origin;
+    (window as unknown as { happyDOM: { setURL(url: string): void } }).happyDOM.setURL("http://localhost:1420/");
+    try {
+      await me.type(address(), "localhost:1420/{Enter}");
+      expect(screen.getByRole("alert").textContent).toBe("That is this app's own address.");
+      expect(screen.queryByTitle("Page")).toBeNull();
+    } finally {
+      (window as unknown as { happyDOM: { setURL(url: string): void } }).happyDOM.setURL(own === "null" ? "about:blank" : own);
+    }
   });
 
   it("does not send while the coordinator is busy", () => {

@@ -23,7 +23,8 @@ type Props = {
   onClose(): void;
   /** The page in the user's own browser. */
   onOpen(url: string): void;
-  onSend(text: string): void;
+  /** Whether it went; the marks stay if it did not. */
+  onSend(text: string): Promise<boolean>;
 };
 
 function Drawn({ mark }: { mark: Mark }) {
@@ -45,6 +46,8 @@ export function BrowserPanel({ state, onChange, tabs, full, running, onClose, on
   const [draft, setDraft] = useState<Mark | null>(null);
   const [reloads, setReloads] = useState(0);
   const stage = useRef<HTMLDivElement>(null);
+  const latest = useRef(state);
+  latest.current = state;
   useEffect(() => setTyped(url ?? ""), [url]);
   const parsed = url ? parseAddress(url) : null;
   const local = parsed !== null && "local" in parsed && parsed.local;
@@ -52,6 +55,7 @@ export function BrowserPanel({ state, onChange, tabs, full, running, onClose, on
   const go = (address: string) => {
     const found = parseAddress(address);
     if ("error" in found) return setProblem(found.error);
+    if (new URL(found.url).origin === location.origin) return setProblem("That is this app's own address.");
     setProblem("");
     // A new page starts without the old page's marks.
     onChange({ history: [...history.slice(0, index + 1), found.url], index: index + 1, marks: [] });
@@ -64,6 +68,8 @@ export function BrowserPanel({ state, onChange, tabs, full, running, onClose, on
   };
   const finish = () => {
     if (!draft) return;
+    // A click that never moved draws nothing.
+    if (draft.points.every((point) => point.x === draft.points[0]!.x && point.y === draft.points[0]!.y)) return setDraft(null);
     onChange({ ...state, marks: [...marks, draft] });
     setDraft(null);
   };
@@ -126,8 +132,7 @@ export function BrowserPanel({ state, onChange, tabs, full, running, onClose, on
             type="button"
             disabled={marks.length === 0 || running}
             onClick={() => {
-              onSend(describeMarks(url!, marks));
-              onChange({ ...state, marks: [] });
+              void onSend(describeMarks(url!, marks)).then((sent) => sent && onChange({ ...latest.current, marks: [] }));
             }}
             className="flex h-[28px] items-center gap-space-1 rounded-radius-md bg-primary px-space-3 text-ui-strong text-on-primary disabled:opacity-40"
           >
@@ -176,7 +181,7 @@ export function BrowserPanel({ state, onChange, tabs, full, running, onClose, on
                 ))}
               </svg>
               {marks.map((mark, each) => (
-                <span key={each} style={{ left: `${mark.points[0]!.x * 100}%`, top: `${mark.points[0]!.y * 100}%` }} className="absolute flex -translate-x-1/2 -translate-y-1/2 items-center gap-space-1">
+                <span key={each} aria-hidden="true" style={{ left: `${mark.points[0]!.x * 100}%`, top: `${mark.points[0]!.y * 100}%` }} className="absolute flex -translate-x-1/2 -translate-y-1/2 items-center gap-space-1">
                   <span className="flex size-[20px] items-center justify-center rounded-radius-full bg-danger text-ui-label text-on-primary">{each + 1}</span>
                   {mark.kind === "text" && mark.comment && <span className="rounded-radius-sm bg-surface px-space-1 text-ui-small text-ink">{mark.comment}</span>}
                 </span>

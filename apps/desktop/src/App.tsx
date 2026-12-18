@@ -595,7 +595,7 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
       onSend={(text) => {
         // Marks go to the coordinator as a message; in the small window that means going back to the chat.
         setOnThreads(false);
-        void send(text);
+        return send(text);
       }}
     />
   );
