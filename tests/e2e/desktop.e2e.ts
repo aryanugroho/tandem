@@ -491,6 +491,16 @@ describe("the desktop UI, end to end", () => {
     await page.getByText(/^Ran \d\d:\d\d$/).waitFor();
     await page.getByRole("complementary", { name: "Morning brief" }).getByText("All quiet. Nothing changed.").waitFor();
     await shot("jobs");
+    // Beside the chat, Tandem Bot shows what it looks at: its jobs, and watches once there is a server that can be read.
+    await page.getByRole("button", { name: "Chat" }).click();
+    const watching = page.getByRole("complementary", { name: "Watching" });
+    await watching.getByText("Nothing watched yet.").waitFor();
+    await watching.getByRole("region", { name: "On a schedule" }).getByText("Morning brief").waitFor();
+    await watching.getByRole("button", { name: "Add watch" }).click();
+    await page.getByRole("dialog", { name: "New watch" }).getByText(/No MCP server that is on for this project/).waitFor();
+    await shot("watch-new");
+    await page.getByRole("dialog", { name: "New watch" }).getByRole("button", { name: "Cancel" }).click();
+    await shot("watching");
     await page.getByRole("button", { name: "Rules" }).click();
     await page.getByRole("combobox", { name: "Merge, deploy, comment or send as you" }).waitFor();
     await shot("bot-rules");

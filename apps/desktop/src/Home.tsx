@@ -2,7 +2,9 @@ import type { Home } from "@tandem/core";
 import type { Project } from "@tandem/store";
 import { CircleAlert, MessageCircle, SquarePen } from "@wonderblok/icons/react";
 import { useState } from "react";
+import type { InboxCard, JobView } from "./api.ts";
 import { StateIcon, stateLabel } from "./parts.tsx";
+import { InboxCards } from "./Watching.tsx";
 import { ago, clock, type ThreadState } from "./view.ts";
 import { Companion } from "./Companion.tsx";
 
@@ -16,6 +18,12 @@ type Props = {
   onNewChat(): void;
   onOpen(sessionId: string, projectId: string | null, threadId: string | null): void;
   onAllow(approvalId: string): void;
+  /** What Tandem Bot's watches found, and the jobs it has left to run today. */
+  news: InboxCard[];
+  jobsToday: JobView[];
+  onBot(): void;
+  onShow(url: string): void;
+  onDismiss(card: InboxCard): void;
 };
 
 export const greeting = (hour: number) => (hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening");
@@ -23,7 +31,7 @@ export const greeting = (hour: number) => (hour < 12 ? "morning" : hour < 18 ? "
 const card = "rounded-radius-ml border border-line bg-island";
 const button = "h-[28px] shrink-0 rounded-radius-md px-space-3 text-ui-strong";
 
-export function HomeScreen({ home, projects, leftAt, quota, onNewChat, onOpen, onAllow }: Props) {
+export function HomeScreen({ home, projects, leftAt, quota, onNewChat, onOpen, onAllow, news, jobsToday, onBot, onShow, onDismiss }: Props) {
   const [filter, setFilter] = useState<string | null>(null);
   const now = Date.now();
   const nameOf = (id: string | null) => projects.find((project) => project.id === id)?.name ?? "No project";
@@ -83,6 +91,30 @@ export function HomeScreen({ home, projects, leftAt, quota, onNewChat, onOpen, o
               <h3 className="text-ui-title">All caught up</h3>
               <p className="text-ink-2">Nothing needs you.</p>
             </div>
+          )}
+
+          {news.length > 0 && (
+            <section aria-label="From Tandem Bot" className={`${card} flex flex-col px-space-4 py-space-2`}>
+              <h3 className="flex items-center pt-space-2 text-ui-title">
+                <span className="flex-1">From Tandem Bot</span>
+                <button type="button" onClick={onBot} className="h-[26px] px-space-2 text-ui-strong">
+                  Open Tandem Bot
+                </button>
+              </h3>
+              <InboxCards cards={news.slice(0, 3)} places={projects} onShow={onShow} onDismiss={onDismiss} />
+            </section>
+          )}
+
+          {jobsToday.length > 0 && (
+            <section aria-label="Jobs today" className="flex flex-col gap-space-1">
+              <h3 className="text-ui-title">Jobs today</h3>
+              {jobsToday.map((job) => (
+                <p key={job.id} className="flex items-center gap-space-2 text-ink-2">
+                  <span className="flex-1 truncate text-ink">{job.name}</span>
+                  {clock(job.next!)}
+                </p>
+              ))}
+            </section>
           )}
 
           {home.chats.length > 0 && (

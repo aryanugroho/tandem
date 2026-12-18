@@ -90,6 +90,13 @@ describe("the desktop client against a real daemon", () => {
     expect((await client.saveJob(job.id, { enabled: false })).enabled).toBe(false);
     await client.runJob(job.id);
     await client.removeJob(job.id);
+    expect(await client.watches()).toEqual([]);
+    expect(await client.inbox()).toEqual([]);
+    await expect(client.createWatch({ name: "CI", kind: "ci", projectId: "nope", server: "GitHub", tool: "list_runs", args: {}, everyMinutes: 10 })).rejects.toThrow();
+    await expect(client.saveWatch("nope", { enabled: false })).rejects.toThrow();
+    await expect(client.checkWatch("nope")).rejects.toThrow();
+    await expect(client.removeWatch("nope")).rejects.toThrow();
+    await expect(client.dismissInbox(1)).rejects.toThrow("nothing to dismiss");
     expect((await client.saveBotRules({ read: "ask" })).read).toBe("ask");
     expect((await client.botRules()).read).toBe("ask");
     expect((await client.continueQuota("Claude Code")).atLimit).toBe("pause");
