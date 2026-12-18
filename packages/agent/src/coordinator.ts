@@ -690,6 +690,8 @@ export async function runTurn(asked: TurnOptions): Promise<void> {
       ...(project && !options.bot ? [rememberTool(options, project, null, "a chat")] : []),
       ...(options.media && !options.bot ? [imageTool({ media: options.media, emit, approve: options.approve }), voiceTool({ media: options.media, emit, approve: options.approve }),
         videoTool({ media: options.media, emit, approve: options.approve, resolve: (file) => {
+          // Starting the converter is running a program, which the Settings switch can turn off.
+          if (policy.asks?.commands === "never") throw new Error("running programs is turned off in Settings");
           const decision = decide("coordinator", { type: "read", path: path.resolve(cwd, file) }, policy);
           if (decision.kind !== "allow") throw new Error(decision.reason);
           return decision.path!;

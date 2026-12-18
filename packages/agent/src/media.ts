@@ -161,8 +161,10 @@ export function videoTool(options: Paid & { resolve(path: string): string }): To
       // Which file it may be is the policy's to say, the same as for reading.
       const source = options.resolve(parsed.path);
       const request: VideoRequest = { source, start: parsed.start, duration: parsed.duration, preset: parsed.preset };
-      const preview = `${request.duration} s from ${request.start} s · ${request.preset} · makes a new file, no cost\n\n${parsed.path}`;
-      const set = await paid(options, signal, { kind: "video", tool: "trim_video", where: "macOS video converter", reason: "this runs macOS's converter on your file and keeps a new video", preview, usd: 0 }, () => options.media.trim(request, signal));
+      // The card names the file that will really be read, not the words the model used for it.
+      const preview = `${request.duration} s from ${request.start} s · ${request.preset} · makes a new file, no cost\n\n${source}`;
+      // The card can wait, so the file is checked again just before it is used.
+      const set = await paid(options, signal, { kind: "video", tool: "trim_video", where: "macOS video converter", reason: "this runs macOS's converter on your file and keeps a new video", preview, usd: 0 }, () => options.media.trim({ ...request, source: options.resolve(parsed.path) }, signal));
       return `Trimmed ${set.items[0]!.name} (${set.size}). The user watches it in the chat.`;
     },
   };

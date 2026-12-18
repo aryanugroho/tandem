@@ -1859,7 +1859,7 @@ describe("pictures", () => {
       await until(async () => (pending = (await call(`/sessions/${id}`)).body.pending).length === 1);
       const asked = (await eventsOf(id)).find((entry) => entry.event.type === "approval")!.event as any;
       expect(asked).toMatchObject({ tool: "trim_video", path: "macOS video converter" });
-      expect(asked.preview).toBe("3 s from 2 s · 1080p · makes a new file, no cost\n\ndemo.mov");
+      expect(asked.preview).toBe(`3 s from 2 s · 1080p · makes a new file, no cost\n\n${realpathSync(path.join(folder, "demo.mov"))}`);
       await call(`/approvals/${pending[0]}`, { body: { approved: true } });
       const events = answers((await turn).body as any[]);
       const set = events.find((event) => event.type === "media").set;

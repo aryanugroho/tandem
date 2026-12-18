@@ -3585,7 +3585,7 @@ describe("clips", () => {
     expect(fake.client.media).toHaveBeenCalledWith("c1");
     await me.click(card.getByRole("button", { name: "Change the range" }));
     await waitFor(() => expect(fake.client.send).toHaveBeenCalledTimes(2));
-    expect(vi.mocked(fake.client.send).mock.calls[1]![1]).toBe('Trim "demo.mov" again with a different range or size. Ask me what to change.');
+    expect(vi.mocked(fake.client.send).mock.calls[1]![1]).toBe("Trim that clip again with a different range or size. Ask me what to change.");
     await fake.finish();
     await me.click(card.getByRole("button", { name: "Save" }));
     expect(await screen.findByText(/already there/)).toBeTruthy();

@@ -60,6 +60,7 @@ function runConverter(binary: string, args: string[], signal: AbortSignal, timeo
     signal.addEventListener("abort", kill);
     child.on("error", (error) => {
       clearTimeout(timer);
+      signal.removeEventListener("abort", kill);
       reject(error);
     });
     child.on("close", (code) => {
@@ -232,6 +233,11 @@ export function createMedia({ storageRoot, key, room, fetch: get = fetch, conver
       } catch (error) {
         if (signal.aborted) throw error;
         throw new MediaError("The converter could not start.");
+      }
+      // A stop is passed on, and leaves nothing behind.
+      if (signal.aborted) {
+        rmSync(output, { force: true });
+        signal.throwIfAborted();
       }
       const size = existsSync(output) ? lstatSync(output).size : 0;
       const done = Buffer.alloc(8);

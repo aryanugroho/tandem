@@ -363,6 +363,14 @@ describe("trimming a video", () => {
     expect(existsSync(folder) ? readdirSync(folder) : []).toEqual([]);
   });
 
+  it("passes a stop on and keeps no half-made clip", async () => {
+    const stop = new AbortController();
+    const { media, folder } = setup({ converter: converter("late", `${writes}\nsleep 30`) });
+    setTimeout(() => stop.abort(), 100);
+    await expect(media.service.trim({ source: video(), ...cut }, stop.signal)).rejects.toThrow();
+    expect(readdirSync(folder)).toEqual([]);
+  });
+
   it("says why a clip could not be made, keeps nothing, and passes on a stop", async () => {
     const source = video();
     const fails = async (body: string, why: string, options: { convertMs?: number } = {}) => {

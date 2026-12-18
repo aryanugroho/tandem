@@ -1,11 +1,11 @@
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { AgentEvent, MediaSet } from "@tandem/core";
+import { type AgentEvent, defaultPermissions, type MediaSet } from "@tandem/core";
 import { ensureStorage, openStore } from "@tandem/store";
 import { defaultBotRules } from "@tandem/tools";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { MediaError, type MediaService, runTurn, type TurnOptions } from "../src/index.ts";
+import { MediaError, type MediaService, runTurn, type TurnOptions, videoTool } from "../src/index.ts";
 import { callTool, fakeProvider, say } from "./fake.ts";
 
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "tandem-media-")));
@@ -41,7 +41,7 @@ const set: MediaSet = {
   ],
 };
 
-function setup(media: Partial<MediaService> = {}, answer: "once" | "deny" = "once") {
+function setup(media: Partial<MediaService> = {}, answer: "once" | "deny" = "once", permissions?: TurnOptions["permissions"]) {
   const service: MediaService = {
     blocked: vi.fn(() => null),
     estimateImages: vi.fn((request) => ({ usd: request.count * 0.04, model: "image-model" })),
@@ -67,6 +67,7 @@ function setup(media: Partial<MediaService> = {}, answer: "once" | "deny" = "onc
       approve: async () => answer,
       emit: (_, event) => events.push(event),
       media: service,
+      ...(permissions ? { permissions } : {}),
     };
     return runTurn(options).then(() => fake);
   };
@@ -211,7 +212,7 @@ describe("the trim_video tool", () => {
     expect(fake.requests[0]!.tools.map((tool) => tool.name)).toContain("trim_video");
     const asked = events.find((event) => event.type === "approval") as Extract<AgentEvent, { type: "approval" }>;
     expect(asked).toMatchObject({ tool: "trim_video", path: "macOS video converter" });
-    expect(asked.preview).toBe("15 s from 42.46 s · 720p · makes a new file, no cost\n\ndemo.mov");
+    expect(asked.preview).toBe(`15 s from 42.46 s · 720p · makes a new file, no cost\n\n${demo}`);
     expect(service.trim).toHaveBeenCalledWith({ source: demo, start: 42.46, duration: 15, preset: "720p" }, expect.any(AbortSignal));
     expect(events).toContainEqual({ type: "media", set: clip });
     expect(outputs()[0]).toBe("Trimmed demo-42s-15s.mp4 (0:42 in · 15 s clip · 0:57 out · 1080p). The user watches it in the chat.");
@@ -237,6 +238,21 @@ describe("the trim_video tool", () => {
       expect(service.trim).not.toHaveBeenCalled();
       expect(events.some((event) => event.type === "approval")).toBe(false);
     }
+  });
+
+  it("checks the file again after the card, and refuses when running programs is off", async () => {
+    const resolve = vi.fn().mockReturnValueOnce(demo).mockImplementationOnce(() => { throw new Error("outside the project folders"); });
+    const trim = vi.fn(async () => clip);
+    const events: AgentEvent[] = [];
+    const tool = videoTool({ media: { blocked: () => null, estimateImages: () => ({ usd: 0, model: "m" }), images: async () => set, estimateVoice: () => ({ usd: 0, model: "m" }), voice: async () => take, trim }, emit: (_, event) => events.push(event), approve: async () => "once", resolve });
+    await expect(tool.run({ path: "demo.mov", duration: 3 }, new AbortController().signal)).rejects.toThrow("outside the project folders");
+    expect(resolve).toHaveBeenCalledTimes(2);
+    expect(trim).not.toHaveBeenCalled();
+    expect(events.some((event) => event.type === "approval")).toBe(true);
+    const off = setup({}, "once", { ...defaultPermissions, commands: "never" });
+    await off.run(callTool("trim_video", { path: "demo.mov", duration: 3 }));
+    expect(off.outputs()[0]).toContain("running programs is turned off in Settings");
+    expect(off.service.trim).not.toHaveBeenCalled();
   });
 
   it("makes nothing when denied or when trimming is not possible here", async () => {

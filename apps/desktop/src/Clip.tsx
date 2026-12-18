@@ -57,7 +57,7 @@ export function Clip({ set, client, projectId, running, onMore, onError }: Props
         <button
           type="button"
           disabled={running}
-          onClick={() => onMore(`Trim ${JSON.stringify(set.prompt)} again with a different range or size. Ask me what to change.`)}
+          onClick={() => onMore("Trim that clip again with a different range or size. Ask me what to change.")}
           className="h-[26px] rounded-radius-md border border-line bg-surface px-space-3 disabled:opacity-50"
         >
           Change the range

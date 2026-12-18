@@ -381,7 +381,7 @@ describe("the desktop UI, end to end", () => {
     await page.getByRole("textbox", { name: "Message" }).fill("Cut the demo");
     await page.keyboard.press("Enter");
     const cutting = page.getByRole("region", { name: "Coordinator needs you" });
-    await cutting.getByText(/3 s from 2 s · 1080p · makes a new file, no cost/).waitFor();
+    await cutting.getByText(/3 s from 2 s · 1080p · makes a new file, no cost\n\n.*demo\.mov/).waitFor();
     await shot("clip-ask");
     await cutting.getByRole("button", { name: "Allow once" }).click();
     const clip = page.getByRole("region", { name: "Clip" });
