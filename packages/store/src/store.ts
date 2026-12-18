@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
-import type { AgentEvent, Message, ProjectSettings, QuotaReading } from "@tandem/core";
+import { type AgentEvent, type Message, parseSchedule, type ProjectSettings, type QuotaReading, type Schedule } from "@tandem/core";
 import { type Worktree, canonicalPath, type Change, type Folder } from "@tandem/tools";
 
 export type Project = { id: string; name: string; folders: Folder[] };
@@ -75,7 +75,29 @@ const migrations = [
    CREATE INDEX imports_hash ON imports (hash);`,
   // Tandem Bot's own conversations: one for everything, one per project.
   `ALTER TABLE sessions ADD COLUMN bot INTEGER NOT NULL DEFAULT 0;`,
+  // Work Tandem Bot starts on a schedule, and how each run ended.
+  `CREATE TABLE jobs (id TEXT PRIMARY KEY, name TEXT NOT NULL, prompt TEXT NOT NULL, schedule TEXT NOT NULL,
+     project_id TEXT REFERENCES projects(id) ON DELETE CASCADE, model TEXT, enabled INTEGER NOT NULL DEFAULT 1,
+     last_due INTEGER NOT NULL, created_at INTEGER NOT NULL);
+   CREATE TABLE job_runs (id INTEGER PRIMARY KEY, job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+     at INTEGER NOT NULL, status TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '');`,
 ];
+
+/** Something Tandem Bot does on a schedule. `lastDue` is the latest run time it has been started for. */
+export type Job = {
+  id: string;
+  name: string;
+  prompt: string;
+  schedule: Schedule;
+  projectId: string | null;
+  model: string | null;
+  enabled: boolean;
+  lastDue: number;
+  createdAt: number;
+};
+export type JobRunStatus = "running" | "done" | "failed" | "held" | "skipped" | "interrupted";
+export type JobRun = { id: number; at: number; status: JobRunStatus; summary: string };
+type JobRow = Omit<Job, "schedule" | "enabled"> & { schedule: string; enabled: number };
 
 /** One piece of work another tool made, as Tandem knows it. */
 export type Imported = {
@@ -110,6 +132,9 @@ export type StoredChange = Change & { sessionId: string; undone: boolean; replac
 /** A conversation is named after its first message. */
 const titleOf = (body: string) => (JSON.parse(body) as { text: string }).text.split("\n")[0]!.slice(0, 80);
 
+const jobColumns = "id, name, prompt, schedule, project_id AS projectId, model, enabled, last_due AS lastDue, created_at AS createdAt";
+const toJob = ({ schedule, enabled, ...job }: JobRow): Job => ({ ...job, schedule: parseSchedule(JSON.parse(schedule))!, enabled: enabled === 1 });
+
 export function openStore(file: string) {
   const database = new DatabaseSync(file);
   database.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
@@ -118,7 +143,7 @@ export function openStore(file: string) {
     database.exec(`BEGIN; ${migrations[index]}; PRAGMA user_version = ${index + 1}; COMMIT;`);
   }
   // Work that was running when the process stopped is not successful; say so.
-  database.exec("UPDATE threads SET status = 'interrupted' WHERE status = 'running'");
+  database.exec("UPDATE threads SET status = 'interrupted' WHERE status = 'running'; UPDATE job_runs SET status = 'interrupted' WHERE status = 'running'");
 
   const run = (sql: string, ...values: SQLInputValue[]) => database.prepare(sql).run(...values);
   const all = <T>(sql: string, ...values: SQLInputValue[]) => database.prepare(sql).all(...values) as T[];
@@ -270,6 +295,48 @@ export function openStore(file: string) {
       return { id, projectId };
     },
     isBot: (id: string): boolean => all("SELECT 1 FROM sessions WHERE id = ? AND bot = 1", id).length > 0,
+
+    jobs: (): Job[] => all<JobRow>(`SELECT ${jobColumns} FROM jobs ORDER BY created_at, rowid`).map(toJob),
+    job: (id: string): Job | undefined => all<JobRow>(`SELECT ${jobColumns} FROM jobs WHERE id = ?`, id).map(toJob)[0],
+    addJob(job: Omit<Job, "id" | "enabled" | "createdAt">, createdAt: number): Job {
+      const id = randomUUID();
+      run(
+        "INSERT INTO jobs (id, name, prompt, schedule, project_id, model, last_due, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        id,
+        job.name,
+        job.prompt,
+        JSON.stringify(job.schedule),
+        job.projectId,
+        job.model,
+        job.lastDue,
+        createdAt,
+      );
+      return this.job(id)!;
+    },
+    updateJob(id: string, change: Partial<Omit<Job, "id" | "createdAt">>): Job | undefined {
+      const current = this.job(id);
+      if (!current) return undefined;
+      const next = { ...current, ...change };
+      run(
+        "UPDATE jobs SET name = ?, prompt = ?, schedule = ?, project_id = ?, model = ?, enabled = ?, last_due = ? WHERE id = ?",
+        next.name,
+        next.prompt,
+        JSON.stringify(next.schedule),
+        next.projectId,
+        next.model,
+        next.enabled ? 1 : 0,
+        next.lastDue,
+        id,
+      );
+      return this.job(id);
+    },
+    removeJob: (id: string): boolean => run("DELETE FROM jobs WHERE id = ?", id).changes > 0,
+    startRun: (jobId: string, at: number): number => Number(run("INSERT INTO job_runs (job_id, at, status) VALUES (?, ?, 'running')", jobId, at).lastInsertRowid),
+    finishRun(id: number, status: JobRunStatus, summary: string): void {
+      run("UPDATE job_runs SET status = ?, summary = ? WHERE id = ?", status, summary, id);
+    },
+    /** The latest runs of a job, newest first. */
+    runs: (jobId: string, limit: number): JobRun[] => all<JobRun>("SELECT id, at, status, summary FROM job_runs WHERE job_id = ? ORDER BY id DESC LIMIT ?", jobId, limit),
 
     /** Conversations that have at least one message, newest first, named after the first one. */
     sessions: (): SessionSummary[] =>

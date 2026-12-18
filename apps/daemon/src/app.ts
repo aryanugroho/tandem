@@ -7,9 +7,9 @@ import type { Roots } from "@tandem/importers";
 import { createImports } from "./imports.ts";
 import { holdsWork, storageUse } from "./storage.ts";
 import { type Contender, findInstructions, findProgram, type PreparedRuntime, type Runtime, runtimes as installable, runAcp, signInCommand, runTurn } from "@tandem/agent";
-import { type AgentEvent, type Answer, type ModelProvider, type ProjectSettings, replyLanguages, type UndoMode } from "@tandem/core";
+import { type AgentEvent, type Answer, describeSchedule, lastRun, type ModelProvider, nextRun, parseSchedule, type ProjectSettings, replyLanguages, type UndoMode } from "@tandem/core";
 import { isModelSpec, type ProviderName, providerNames } from "@tandem/providers";
-import { addMemory, editMemory, listMemory, removeMemory, type Store } from "@tandem/store";
+import { addMemory, editMemory, type Job, listMemory, removeMemory, type Store } from "@tandem/store";
 import {
   canonicalPath,
   describeChanges,
@@ -26,6 +26,7 @@ import {
 import { loadAgentSettings, saveAgentSettings } from "./agents.ts";
 import type { McpService } from "./mcp.ts";
 import { createActivity, firstName } from "./home.ts";
+import { createJobs } from "./jobs.ts";
 import { isEditor, openWith, reveal } from "./open.ts";
 import { search } from "./search.ts";
 import type { BotService } from "./bot.ts";
@@ -63,6 +64,8 @@ export type AppOptions = {
   providers: ProviderService;
   permissions: PermissionService;
   bot: BotService;
+  /** The time, in milliseconds. Only tests replace it. */
+  clock?: () => number;
   quota: QuotaService;
   /** Where other tools keep their work. */
   importRoots: Roots;
@@ -122,7 +125,7 @@ function projectFolder(value: unknown, own: string[]): Folder {
   return { path: real, access: input["access"] === "ro" ? "ro" : "rw", trusted: input["trusted"] === true };
 }
 
-export function createApp({ store, storageRoot, chooseStorage, denied, provider, model, open = openWith, show = reveal, browse, runtimes: builtIn = installable, customFile, secret, agentHomes, mcp, agentsFile, providers, permissions, bot, quota, importRoots }: AppOptions): Handler & { stop(): Promise<void> } {
+export function createApp({ store, storageRoot, chooseStorage, denied, provider, model, open = openWith, show = reveal, browse, runtimes: builtIn = installable, customFile, secret, agentHomes, mcp, agentsFile, providers, permissions, bot, clock = Date.now, quota, importRoots }: AppOptions): Handler & { stop(): Promise<void>; tick(): void } {
   const running = new Map<string, AbortController>();
   const ends = new Set<Promise<void>>();
   // Keyed by plan or approval id. A client that reconnects finds what is still waiting on its session.
@@ -207,6 +210,33 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
       ends.delete(end.promise);
       end.resolve();
     }
+  }
+
+  const jobs = createJobs({ store, clock, busy: (id) => running.has(id), run: (id, text, chosen, write) => turn(id, text, undefined, chosen, write) });
+  const jobView = (job: Job) => ({ ...job, summary: describeSchedule(job.schedule), next: job.enabled ? nextRun(job.schedule, clock()) : null, runs: store.runs(job.id, 3) });
+  /** The fields of a job in a request, checked. */
+  function jobChange(body: Record<string, unknown>): Partial<Pick<Job, "name" | "prompt" | "schedule" | "projectId" | "model" | "enabled">> {
+    const change: ReturnType<typeof jobChange> = {};
+    if (body["name"] !== undefined) change.name = text(body["name"], "name");
+    if (body["prompt"] !== undefined) change.prompt = text(body["prompt"], "prompt");
+    if (body["schedule"] !== undefined) {
+      const schedule = parseSchedule(body["schedule"]);
+      if (!schedule) throw new HttpError(400, "schedule is not valid");
+      change.schedule = schedule;
+    }
+    if (body["projectId"] !== undefined) {
+      if (body["projectId"] !== null && !store.project(String(body["projectId"]))) throw new HttpError(404, "unknown project");
+      change.projectId = body["projectId"] === null ? null : String(body["projectId"]);
+    }
+    if (body["model"] !== undefined) {
+      if (body["model"] !== null && !isModelSpec(body["model"])) throw new HttpError(400, "unknown model");
+      change.model = body["model"] as string | null;
+    }
+    if (body["enabled"] !== undefined) {
+      if (typeof body["enabled"] !== "boolean") throw new HttpError(400, '"enabled" must be true or false');
+      change.enabled = body["enabled"];
+    }
+    return change;
   }
 
   /** Every outside agent, the built-in ones and those the user added, without the values they are given. */
@@ -553,6 +583,36 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
         if (projectId !== null && !store.project(String(projectId))) throw new HttpError(404, "unknown project");
         return sendJson(response, 200, store.botSession(projectId === null ? null : String(projectId)));
       }
+      case "GET jobs":
+        return sendJson(response, 200, store.jobs().map(jobView));
+      case "POST jobs": {
+        const body = await readBody(request);
+        const change = jobChange({ projectId: null, model: null, ...body });
+        text(body["name"], "name");
+        text(body["prompt"], "prompt");
+        if (!change.schedule) throw new HttpError(400, "schedule is not valid");
+        // Not run for the time it was made before.
+        const lastDue = lastRun(change.schedule, clock());
+        return sendJson(response, 201, jobView(store.addJob({ name: change.name!, prompt: change.prompt!, schedule: change.schedule, projectId: change.projectId!, model: change.model!, lastDue }, clock())));
+      }
+      case "POST jobs/:id": {
+        const job = store.job(id!);
+        if (!job) throw new HttpError(404, "unknown job");
+        const change = jobChange(await readBody(request));
+        // Turning it on, or moving it, does not run what came due before.
+        const lastDue = change.schedule || change.enabled ? lastRun(change.schedule ?? job.schedule, clock()) : undefined;
+        return sendJson(response, 200, jobView(store.updateJob(id!, { ...change, ...(lastDue === undefined ? {} : { lastDue }) })!));
+      }
+      case "POST jobs/:id/run": {
+        const job = store.job(id!);
+        if (!job) throw new HttpError(404, "unknown job");
+        if (running.has(store.botSession(job.projectId).id)) throw new HttpError(409, "Tandem Bot is busy in this chat");
+        jobs.start(job);
+        return sendJson(response, 200, {});
+      }
+      case "POST jobs/:id/remove":
+        if (!store.removeJob(id!)) throw new HttpError(404, "unknown job");
+        return sendJson(response, 200, {});
       case "GET sessions":
         return sendJson(response, 200, store.sessions());
       case "POST sessions": {
@@ -702,6 +762,7 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
   const stop = async () => {
     for (const controller of running.values()) controller.abort();
     await Promise.all(ends);
+    await jobs.settled();
   };
-  return Object.assign(handle, { stop });
+  return Object.assign(handle, { stop, tick: jobs.tick });
 }

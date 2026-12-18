@@ -93,6 +93,7 @@ function reply(request: ModelRequest): ModelEvent[] {
     return [call("guarded", "write_file", { path: "guard.ts", content: "export const guard = () => {};" }), usage];
   }
   if (request.messages.findLast((message) => message.role === "user")!.text === "Anything I should know?") return [{ type: "text", text: "Nothing needs you right now." }, usage];
+  if (request.messages.findLast((message) => message.role === "user")!.text.startsWith("Job: ")) return [{ type: "text", text: "All quiet. Nothing changed." }, usage];
   if (request.system.startsWith("You are the coordinator")) {
     if (results > 0) return [{ type: "text", text: "Both threads are back: restore() overwrites without asking." }, usage];
     const tasks = [
@@ -476,6 +477,20 @@ describe("the desktop UI, end to end", () => {
     await page.getByText("Anything I should know?").waitFor();
     await page.getByText("Working").waitFor({ state: "hidden" });
     await shot("bot");
+    // A job is the user's own text on a schedule; running it now puts the answer in the bot's chat.
+    await page.getByRole("button", { name: "Jobs" }).click();
+    await page.getByText(/No jobs yet/).waitFor();
+    await page.getByRole("button", { name: "New job" }).click();
+    const jobForm = page.getByRole("dialog", { name: "New job" });
+    await jobForm.getByRole("textbox", { name: "Name" }).fill("Morning brief");
+    await jobForm.getByRole("textbox", { name: "What to do" }).fill("Tell me what changed in my projects.");
+    await jobForm.getByRole("combobox", { name: "Repeats" }).selectOption("weekdays");
+    await shot("job-new");
+    await jobForm.getByRole("button", { name: "Add job" }).click();
+    await page.getByRole("complementary", { name: "Morning brief" }).getByRole("button", { name: "Run now" }).click();
+    await page.getByText(/^Ran \d\d:\d\d$/).waitFor();
+    await page.getByRole("complementary", { name: "Morning brief" }).getByText("All quiet. Nothing changed.").waitFor();
+    await shot("jobs");
     await page.getByRole("button", { name: "Rules" }).click();
     await page.getByRole("combobox", { name: "Merge, deploy, comment or send as you" }).waitFor();
     await shot("bot-rules");

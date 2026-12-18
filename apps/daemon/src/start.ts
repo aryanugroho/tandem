@@ -50,6 +50,10 @@ export type StartOptions = ReturnType<typeof defaultPaths> & {
   secret?: (name: string) => string | undefined;
   /** Opens a sign-in page. Only tests replace it. */
   browse?: (url: string) => unknown;
+  /** How often jobs that came due are started, in milliseconds. */
+  jobsEvery?: number;
+  /** The time, in milliseconds. Only tests replace it. */
+  clock?: () => number;
 };
 
 // Only accounts made for MCP: a server's config can never name one of Tandem's model keys.
@@ -95,7 +99,9 @@ export async function start(options: StartOptions) {
   const signIns = vault ? { oauth: (server: McpServer) => keychainKeep(vault, serverKey(server)) } : {};
   const host = { home: path.join(agentHomes, "mcp"), denied, secret: options.secret ?? keychain, env, ...signIns };
   const mcp = createMcpService({ file: path.join(dataDirectory, "mcp.json"), host, store, storageRoot: storage, browse: options.browse ?? openPage });
-  const handle = createApp({ store, storageRoot: storage, chooseStorage: (folder) => chooseStorage(dataDirectory, folder, denied), browse: options.browse ?? openPage, importRoots: defaultRoots(options.userHome ?? homedir()), denied, agentHomes, provider, model, mcp, agentsFile, providers, permissions, bot: createBot(path.join(dataDirectory, "bot.json")), quota: createQuota(store, permissions), customFile: path.join(dataDirectory, "custom-agents.json"), secret: host.secret, ...open, ...agents });
+  const handle = createApp({ store, storageRoot: storage, chooseStorage: (folder) => chooseStorage(dataDirectory, folder, denied), browse: options.browse ?? openPage, importRoots: defaultRoots(options.userHome ?? homedir()), denied, agentHomes, provider, model, mcp, agentsFile, providers, permissions, bot: createBot(path.join(dataDirectory, "bot.json")), ...(options.clock ? { clock: options.clock } : {}), quota: createQuota(store, permissions), customFile: path.join(dataDirectory, "custom-agents.json"), secret: host.secret, ...open, ...agents });
+  // Unref'd: only the server keeps the daemon alive.
+  const timer = setInterval(handle.tick, options.jobsEvery ?? 30_000).unref();
   const server = createApiServer({ token, allowedOrigins: ["tauri://localhost", ...(options.origins ?? [])], handle });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -107,6 +113,7 @@ export async function start(options: StartOptions) {
   rmSync(info, { force: true });
   writeFileSync(info, JSON.stringify({ port, token }), { mode: 0o600 });
   const stop = async () => {
+    clearInterval(timer);
     rmSync(info, { force: true });
     server.close();
     const closed = once(server, "close");

@@ -5,7 +5,7 @@ import type { Memory, Rule, StoredEvent } from "@tandem/store";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AgentForm, Client, McpItem, McpRule, McpList, McpTest } from "../src/api.ts";
+import type { AgentForm, Client, JobDraft, JobView, McpItem, McpRule, McpList, McpTest } from "../src/api.ts";
 import { App, pollMilliseconds } from "../src/App.tsx";
 import { followTheme } from "../src/prefs.ts";
 import type { ProjectDetails } from "../src/api.ts";
@@ -56,6 +56,11 @@ function fakeClient(overrides: Partial<Client> = {}) {
     sessions: vi.fn(async () => [...sessions]),
     session: vi.fn(async (): Promise<{ running: boolean; messages: Message[]; bot: boolean }> => ({ running: state.running, messages: [], bot: false })),
     botSession: vi.fn(async (projectId: string | null) => ({ id: `bot-${projectId ?? "all"}`, projectId })),
+    jobs: vi.fn(async (): Promise<JobView[]> => []),
+    createJob: vi.fn(async (_job: JobDraft) => ({}) as JobView),
+    saveJob: vi.fn(async (_id: string, _change: Partial<JobDraft>) => ({}) as JobView),
+    runJob: vi.fn(async (_id: string) => ({})),
+    removeJob: vi.fn(async (_id: string) => ({})),
     botRules: vi.fn(async (): Promise<BotRules> => ({ read: "own", ownBranches: "own", outward: "ask" })),
     saveBotRules: vi.fn(async (change: Partial<BotRules>): Promise<BotRules> => ({ read: "own", ownBranches: "own", outward: "ask", ...change })),
     events: vi.fn(async () => [...log]),
@@ -581,6 +586,30 @@ describe("Tandem Bot", () => {
     await me.selectOptions(await screen.findByRole("combobox", { name: "Merge, deploy, comment or send as you" }), "never");
     expect(fake.client.saveBotRules).toHaveBeenLastCalledWith({ outward: "never" });
     expect(screen.getByText("Never", { selector: "span" })).toBeTruthy();
+  });
+
+  it("has its jobs beside the chat, without the threads panel", async () => {
+    const me = userEvent.setup();
+    const fake = fakeClient();
+    fake.client.session.mockImplementation(async () => ({ running: false, messages: [], bot: true }));
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.click(await screen.findByRole("button", { name: "Tandem Bot" }));
+    await screen.findByRole("combobox", { name: "Scope" });
+    // With the panel closed, the jobs do not bring its button back.
+    await me.click(screen.getByRole("button", { name: "Close threads" }));
+    fake.client.jobs.mockRejectedValueOnce(new Error("no jobs today"));
+    await me.click(screen.getByRole("button", { name: "Jobs" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("no jobs today");
+    await screen.findByText(/No jobs yet/);
+    expect(screen.queryByRole("combobox", { name: "Scope" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Show threads" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Jobs" }).getAttribute("aria-current")).toBe("page");
+    await me.click(screen.getByRole("button", { name: "Chat" }));
+    await screen.findByRole("combobox", { name: "Scope" });
+    await me.click(screen.getByRole("button", { name: "Jobs" }));
+    await me.click(screen.getByRole("button", { name: "Home" }));
+    await me.click(screen.getByRole("button", { name: "Tandem Bot" }));
+    expect((await screen.findByRole("button", { name: "Chat" })).getAttribute("aria-current")).toBe("page");
   });
 
   it("is in the minimized sidebar and the small window too", async () => {

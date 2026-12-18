@@ -182,4 +182,28 @@ describe("find", () => {
     expect(store.find("quokka", undefined, 10)).toEqual({ chats: [], threads: [] });
     store.close();
   });
+  it("keeps jobs and how their runs ended, and does not call a cut-off run done", () => {
+    const file = path.join(root, "jobs.db");
+    let store = openStore(file);
+    const project = store.createProject("jobs app", [folder]);
+    const schedule = { every: "day", at: "02:00" } as const;
+    const job = store.addJob({ name: "Nightly", prompt: "Check", schedule, projectId: project.id, model: null, lastDue: 5 }, 10);
+    expect(job).toEqual({ id: job.id, name: "Nightly", prompt: "Check", schedule, projectId: project.id, model: null, enabled: true, lastDue: 5, createdAt: 10 });
+    expect(store.updateJob("nope", { name: "x" })).toBeUndefined();
+    expect(store.updateJob(job.id, { enabled: false, model: "openai:gpt-test", lastDue: 9 })).toMatchObject({ enabled: false, model: "openai:gpt-test", lastDue: 9, name: "Nightly" });
+    const finished = store.startRun(job.id, 20);
+    store.finishRun(finished, "done", "ok");
+    store.startRun(job.id, 30);
+    expect(store.runs(job.id, 5).map((each) => [each.at, each.status])).toEqual([[30, "running"], [20, "done"]]);
+    expect(store.runs(job.id, 1)).toHaveLength(1);
+    store.close();
+
+    store = openStore(file);
+    expect(store.runs(job.id, 5).map((each) => each.status)).toEqual(["interrupted", "done"]);
+    expect(store.jobs().map((each) => each.id)).toEqual([job.id]);
+    expect(store.removeJob(job.id)).toBe(true);
+    expect(store.removeJob(job.id)).toBe(false);
+    expect([store.jobs(), store.runs(job.id, 5)]).toEqual([[], []]);
+    store.close();
+  });
 });

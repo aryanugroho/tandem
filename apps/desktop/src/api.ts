@@ -1,7 +1,11 @@
-import type { Answer, CheckpointFile, ProjectSettings, UndoMode, AgentSettings, ProviderCheck, ProviderInfo, PermissionSettings, BotRules, Spend, Quota, SearchResults, Home, Message, ImportFound, ImportMode, ImportResult, StorageUse, Artifact } from "@tandem/core";
-import type { Memory, Project, Rule, Session, SessionSummary, StoredEvent } from "@tandem/store";
+import type { Schedule, Answer, CheckpointFile, ProjectSettings, UndoMode, AgentSettings, ProviderCheck, ProviderInfo, PermissionSettings, BotRules, Spend, Quota, SearchResults, Home, Message, ImportFound, ImportMode, ImportResult, StorageUse, Artifact } from "@tandem/core";
+import type { Job, JobRun, Memory, Project, Rule, Session, SessionSummary, StoredEvent } from "@tandem/store";
 
 export type ProjectDetails = Project & { settings: ProjectSettings; instructions: string[]; memories: number; git: boolean };
+
+/** What the user decides about a job. */
+export type JobDraft = { name: string; prompt: string; schedule: Schedule; projectId: string | null };
+export type JobView = Job & { summary: string; next: number | null; runs: JobRun[] };
 
 export type AgentForm = { name: string; command: string; env: string[] };
 export type RuntimeChoice = { id: string; name: string; installed: boolean; install: string; signIn: string; added?: { line: string; missing: string[] } };
@@ -89,6 +93,11 @@ export function createClient(daemon: Connection, fetcher: typeof fetch = fetch) 
       json<Project>("/projects", { name, folders: [{ path, access: "rw", trusted: true }] }),
     session: (id: string) => json<{ running: boolean; messages: Message[]; bot: boolean }>(`/sessions/${id}`),
     botSession: (projectId: string | null) => json<Session>("/bot-session", { projectId }),
+    jobs: () => json<JobView[]>("/jobs"),
+    createJob: (job: JobDraft) => json<JobView>("/jobs", job),
+    saveJob: (id: string, change: Partial<JobDraft & Pick<Job, "enabled">>) => json<JobView>(`/jobs/${id}`, change),
+    runJob: (id: string) => json(`/jobs/${id}/run`, {}),
+    removeJob: (id: string) => json(`/jobs/${id}/remove`, {}),
     botRules: () => json<BotRules>("/bot-rules"),
     saveBotRules: (change: Partial<BotRules>) => json<BotRules>("/bot-rules", change),
     events: (id: string, after = 0) => json<StoredEvent[]>(`/sessions/${id}/events?after=${after}`),

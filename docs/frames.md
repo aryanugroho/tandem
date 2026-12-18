@@ -63,7 +63,7 @@ Milestones here are a plan, not the PRD's contract.
 | tdakOc | Daemon, Failed to start | M8 | done | Shows the real error and the end of the daemon's log. Restart closes the old daemon and starts one; the port is new each time, so there is no held-port case. |
 | POKRmn | Daemon, Back online | M8 | done | Does not count resumed threads. |
 | PJF0k5 | Tandem Bot | M9 | partial | Its own conversation for all projects or one, with the normal composer, approvals and threads (on tandem-bot/ branches). Missing: On switch, Jobs tab, Watching panel, morning brief card, signed messages with hats |
-| Sa8CCv | Tandem Bot, Jobs | M9 | todo |  |
+| Sa8CCv | Tandem Bot, Jobs | M9 | partial | List, detail, new job, run now, last runs, schedule (daily, weekdays, weekly) and project. "If it needs me" and "If quota runs low" are fixed text, not choices. No per-job model picker. |
 | EeATGB | Settings, Tandem Bot | M9 | partial | What it can do, enforced in the broker; runs on this Mac on the native runtime only (outside agents have tools the rules cannot see). Missing: when it messages you, quiet hours, scope, the half-window rule |
 | JaYCzK | Tandem Bot crew | M9 | todo |  |
 | VwymfW | Browser with annotate and comment | M10 | todo |  |

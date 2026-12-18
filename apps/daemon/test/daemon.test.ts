@@ -38,6 +38,8 @@ const reply = (...turns: ModelEvent[][]) => {
   };
 };
 
+// Jobs run by this clock: a test moves it to make them come due.
+let now = new Date("2026-12-18T07:00:00").getTime();
 let daemon: Awaited<ReturnType<typeof start>>;
 const opened: string[][] = [];
 const shown: string[] = [];
@@ -47,7 +49,7 @@ beforeAll(async () => {
     if (app === "vscode") throw new Error("not installed");
     opened.push([app, directory]);
   };
-  daemon = await start({ dataDirectory: path.join(root, "data"), storageRoot: path.join(root, "Tandem"), userHome: root, provider, open, show: async (file) => void shown.push(file), browse: (url) => void browsed.push(url), keychain: keychain.run, fetch: listing, env: {} });
+  daemon = await start({ dataDirectory: path.join(root, "data"), storageRoot: path.join(root, "Tandem"), userHome: root, clock: () => now, jobsEvery: 15, provider, open, show: async (file) => void shown.push(file), browse: (url) => void browsed.push(url), keychain: keychain.run, fetch: listing, env: {} });
 });
 afterAll(async () => {
   await daemon.stop();
@@ -1250,3 +1252,88 @@ describe("Tandem Bot", () => {
     rmSync(file);
   });
 });
+
+describe("Tandem Bot jobs", () => {
+  const jobs = async () => (await call("/jobs")).body as any[];
+  const at = (day: number, time: string) => new Date(`2026-12-${day}T${time}:00`).getTime();
+
+  it("run on their schedule in the bot's chat, and say how each one ended", async () => {
+    expect((await call("/jobs", { body: {} })).status).toBe(400);
+    const full = { name: "Brief", prompt: "Summarize what changed", schedule: { every: "day", at: "08:00" } };
+    for (const bad of [{ ...full, name: "" }, { ...full, prompt: 3 }, { ...full, schedule: { every: "hour", at: "08:00" } }, { ...full, model: "nope" }, { name: "x", prompt: "y" }, { ...full, enabled: "yes" }]) {
+      expect((await call("/jobs", { body: bad })).status).toBe(400);
+    }
+    expect((await call("/jobs", { body: { ...full, projectId: "nope" } })).status).toBe(404);
+    const made = await call("/jobs", { body: full });
+    expect(made.status).toBe(201);
+    expect(made.body).toMatchObject({ summary: "Daily at 08:00", enabled: true, next: at(18, "08:00"), runs: [], projectId: null });
+
+    // Not before it is due, and not for a time before it was made.
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect((await jobs())[0].runs).toEqual([]);
+    reply([{ type: "text", text: "\nAll quiet.\nNothing to report." }]);
+    now = at(18, "08:01");
+    await until(async () => (await jobs())[0].runs[0]?.status === "done");
+    expect((await jobs())[0].runs[0]).toMatchObject({ summary: "All quiet.", at: now });
+    const chat = (await call("/bot-session", { body: {} })).body;
+    expect((await call(`/sessions/${chat.id}`)).body.messages).toContainEqual({ role: "user", text: "Job: Brief\n\nSummarize what changed" });
+    // Once for that time, however many looks.
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect((await jobs())[0].runs).toHaveLength(1);
+
+    // A run that cannot start says why, and an empty answer is still done.
+    script = async function* () {
+      throw new Error("no model today");
+    };
+    now = at(19, "08:00");
+    await until(async () => (await jobs())[0].runs[0]?.status === "failed");
+    expect((await jobs())[0].runs[0].summary).toContain("no model today");
+    reply([{ type: "text", text: "" }]);
+    const id = made.body.id;
+    expect((await call(`/jobs/${id}/run`, { body: {} })).status).toBe(200);
+    await until(async () => (await jobs())[0].runs[0]?.status === "done");
+    expect((await jobs())[0].runs[0].summary).toBe("Done");
+    expect((await call("/jobs/nope/run", { body: {} })).status).toBe(404);
+
+    // The chat is busy: a run by hand is refused, one that came due is noted and skipped.
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    script = async function* () {
+      await gate;
+      yield { type: "text", text: "late" };
+    };
+    expect((await call(`/jobs/${id}/run`, { body: {} })).status).toBe(200);
+    await until(async () => (await jobs())[0].runs[0]?.status === "running");
+    expect((await call(`/jobs/${id}/run`, { body: {} })).status).toBe(409);
+    now = at(20, "08:00");
+    await until(async () => (await jobs())[0].runs[0]?.status === "skipped");
+    release();
+    await until(async () => (await jobs())[0].runs.some((run: any) => run.status === "done" && run.summary === "late"));
+  });
+
+  it("can be changed, turned off and removed", async () => {
+    const [job] = await jobs();
+    const change = (body: unknown) => call(`/jobs/${job.id}`, { body });
+    expect((await call("/jobs/nope", { body: {} })).status).toBe(404);
+    expect((await change({ enabled: 1 })).status).toBe(400);
+    const made = (await call("/projects", { body: { name: "jobs-app", folders: [{ path: project, trusted: true }] } })).body;
+    expect((await change({ projectId: made.id, model: "anthropic:claude-test", name: "Renamed" })).body).toMatchObject({ projectId: made.id, model: "anthropic:claude-test", name: "Renamed" });
+    // Off, it does not run; on again, it does not run for what it missed.
+    expect((await change({ enabled: false })).body).toMatchObject({ enabled: false, next: null });
+    const before = (await jobs())[0].runs.length;
+    now = at(21, "09:00");
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect((await jobs())[0].runs).toHaveLength(before);
+    await change({ enabled: true });
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect((await jobs())[0].runs).toHaveLength(before);
+    // A new time earlier today has passed already; it is not run for now.
+    expect((await change({ schedule: { every: "weekdays", at: "07:00" } })).body.summary).toBe("Weekdays at 07:00");
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect((await jobs())[0].runs).toHaveLength(before);
+    expect((await call(`/jobs/${job.id}/remove`, { body: {} })).status).toBe(200);
+    expect((await call(`/jobs/${job.id}/remove`, { body: {} })).status).toBe(404);
+    expect(await jobs()).toEqual([]);
+  });
+});
+

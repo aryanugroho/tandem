@@ -85,6 +85,11 @@ describe("the desktop client against a real daemon", () => {
     expect((await client.allowSpend()).limitUsd).toBe(4);
     expect((await client.quota()).windows).toEqual([]);
     expect(await client.botSession(null)).toMatchObject({ projectId: null });
+    expect(await client.jobs()).toEqual([]);
+    const job = await client.createJob({ name: "Brief", prompt: "Summarize", schedule: { every: "day", at: "08:00" }, projectId: null });
+    expect((await client.saveJob(job.id, { enabled: false })).enabled).toBe(false);
+    await client.runJob(job.id);
+    await client.removeJob(job.id);
     expect((await client.saveBotRules({ read: "ask" })).read).toBe("ask");
     expect((await client.botRules()).read).toBe("ask");
     expect((await client.continueQuota("Claude Code")).atLimit).toBe("pause");
