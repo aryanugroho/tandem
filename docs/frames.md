@@ -66,7 +66,7 @@ Milestones here are a plan, not the PRD's contract.
 | Sa8CCv | Tandem Bot, Jobs | M9 | partial | List, detail, new job, run now, last runs, schedule (daily, weekdays, weekly) and project. "If it needs me" and "If quota runs low" are fixed text, not choices. No per-job model picker. |
 | EeATGB | Settings, Tandem Bot | M9 | partial | What it can do, enforced in the broker; runs on this Mac on the native runtime only (outside agents have tools the rules cannot see). When it messages you: On, Something needs you (right away or in the next brief), quiet hours (may cross midnight; same two times mean none). Missing: morning brief schedule row, scope, the half-window rule |
 | JaYCzK | Tandem Bot crew | M9 | done | Hats for Duo, Miko and Kura generated from the frame by scripts/companion.py (crew-art.ts); the other companions stay plain |
-| VwymfW | Browser with annotate and comment | M10 | todo |  |
+| VwymfW | Browser with annotate and comment | M10 | partial | Browser tab (also in the small window): address bar, back, forward, reload, pages on this Mac shown in a sandboxed frame, other pages opened in the user's browser; pen, rectangle, arrow, note and comment pins; comments listed under the page (the frame has them beside it); Send to coordinator sends the marks as words with positions. Missing: no screenshot goes with it (WKWebView snapshot unproven), no page source or DOM, and no engine check on the real Mac. Browser automation stays a non-goal. |
 | tP2TNy | Image generation | M11 | todo |  |
 | WXCiJO | Voice-over | M11 | todo |  |
 | O3UBLs | Video clip | M11 | todo |  |

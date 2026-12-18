@@ -3017,6 +3017,35 @@ describe("artifacts", () => {
     expect(screen.queryByRole("complementary", { name: "Artifacts" })).toBeNull();
   });
 
+  it("opens a page on this Mac in the Browser tab, sends the marks to the coordinator, and hands other pages to the user's browser", async () => {
+    const fake = fakeClient();
+    const me = userEvent.setup();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await screen.findByRole("option", { name: "tandem" });
+    await me.type(message(), "hello{Enter}");
+    await me.click(await screen.findByRole("button", { name: /^Browser/ }));
+    const panel = within(screen.getByRole("complementary", { name: "Browser" }));
+    await me.type(panel.getByRole("textbox", { name: "Address" }), "localhost:5173/settings{Enter}");
+    expect(screen.getByTitle("Page").getAttribute("src")).toBe("http://localhost:5173/settings");
+    await me.click(panel.getByRole("button", { name: "Comment" }));
+    fireEvent.mouseDown(panel.getByTestId("marks"), { clientX: 0, clientY: 0 });
+    await me.type(panel.getByRole("textbox", { name: "Comment on mark 1" }), "Labels are missing");
+    await fake.finish();
+    await me.click(panel.getByRole("button", { name: "Send to coordinator" }));
+    await waitFor(() => expect(fake.client.send).toHaveBeenCalledTimes(2));
+    expect(fake.client.send.mock.calls[1]![1]).toContain("1. pin at 0%,0%: Labels are missing");
+    expect(fake.client.send.mock.calls[1]![1]).toContain("http://localhost:5173/settings");
+    await me.clear(panel.getByRole("textbox", { name: "Address" }));
+    await me.type(panel.getByRole("textbox", { name: "Address" }), "example.com{Enter}");
+    expect(fake.client.openLink).toHaveBeenCalledWith("https://example.com/");
+    fake.client.openLink.mockRejectedValueOnce(new Error("no browser"));
+    await me.click(panel.getAllByRole("button", { name: "Open in browser" })[0]!);
+    await screen.findByText("no browser");
+    await me.click(panel.getByRole("button", { name: "Close browser" }));
+    expect(screen.queryByRole("complementary", { name: "Browser" })).toBeNull();
+    await fake.finish();
+  });
+
   it("shows everything in a chat without a project, and says when there is nothing", async () => {
     const fake = fakeClient();
     const me = userEvent.setup();
@@ -3076,6 +3105,31 @@ describe("artifacts", () => {
       expect(screen.queryByRole("complementary", { name: "Artifacts" })).toBeNull();
       await me.click(screen.getByRole("button", { name: "Use as they are" }));
       await waitFor(() => expect(screen.queryByRole("region", { name: "Work from other tools" })).toBeNull());
+    } finally {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: before });
+    }
+  });
+
+  it("has a Browser tab in a small window, and sending marks goes back to the chat", async () => {
+    const before = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 500 });
+    try {
+      const fake = fakeClient();
+      const me = await inProject(fake);
+      await say(me);
+      await fake.finish();
+      const views = within(screen.getByRole("navigation", { name: "Views" }));
+      await me.click(views.getByRole("button", { name: "Browser" }));
+      expect(views.getByRole("button", { name: "Browser" }).getAttribute("aria-current")).toBe("page");
+      const panel = within(screen.getByRole("complementary", { name: "Browser" }));
+      expect(panel.queryByRole("button", { name: "Close browser" })).toBeNull();
+      await me.type(panel.getByRole("textbox", { name: "Address" }), "localhost:5173{Enter}");
+      await me.click(panel.getByRole("button", { name: "Comment" }));
+      fireEvent.mouseDown(panel.getByTestId("marks"), { clientX: 0, clientY: 0 });
+      await me.click(panel.getByRole("button", { name: "Send to coordinator" }));
+      await waitFor(() => expect(screen.queryByRole("complementary", { name: "Browser" })).toBeNull());
+      expect(views.getByRole("button", { name: "Chat" }).getAttribute("aria-current")).toBe("page");
+      await fake.finish();
     } finally {
       Object.defineProperty(window, "innerWidth", { configurable: true, value: before });
     }

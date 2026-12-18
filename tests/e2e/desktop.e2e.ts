@@ -410,6 +410,25 @@ describe("the desktop UI, end to end", () => {
     await page.getByText("echo: LIN-241").waitFor();
     await shot("mcp-calls");
 
+    // A page on this Mac is shown in the Browser tab; marks and comments go to the coordinator as words.
+    await page.getByRole("button", { name: /^Browser/ }).click();
+    const tab = page.getByRole("complementary", { name: "Browser" });
+    await tab.getByRole("textbox", { name: "Address" }).fill("127.0.0.1:1420/");
+    await page.keyboard.press("Enter");
+    await tab.locator("iframe[title=Page]").waitFor();
+    await tab.getByRole("button", { name: "Rectangle" }).click();
+    const area = (await tab.getByTestId("marks").boundingBox())!;
+    await page.mouse.move(area.x + 40, area.y + 40);
+    await page.mouse.down();
+    await page.mouse.move(area.x + 160, area.y + 100, { steps: 4 });
+    await page.mouse.up();
+    await tab.getByRole("textbox", { name: "Comment on mark 1" }).fill("Give these 8 px more");
+    await shot("browser");
+    await tab.getByRole("button", { name: "Send to coordinator" }).click();
+    await page.getByText(/I'm looking at http:\/\/127\.0\.0\.1:1420\/ in the Tandem browser/).waitFor();
+    await page.getByText(/1\. rectangle from .*: Give these 8 px more/).waitFor();
+    await tab.getByRole("button", { name: /^Threads/ }).click();
+
     await page.getByRole("button", { name: "Settings" }).click();
     await page.getByRole("button", { name: "Storage" }).click();
     await page.getByText(/used · .* free on this disk/).waitFor();
