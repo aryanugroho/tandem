@@ -34,6 +34,10 @@ Then add a project folder with the + next to Projects.
 
 `npx pnpm@12 check:shell` lints the Rust shell.
 
+### Releasing and updates
+
+Installed copies update themselves (Settings, General) from GitHub Releases, and only accept a download signed with the update key. To ship a version: `scripts/release.sh bump 0.2.0`, commit and merge that, then `scripts/release.sh --publish` on main. Without `--publish` it only builds `dist/release/`. The private key stays in `~/Library/Application Support/Tandem-release/updater.key`; back it up and never commit it.
+
 ## The CLI
 
 With the app open, or `node apps/daemon/src/bin.ts` running:

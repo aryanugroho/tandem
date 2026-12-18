@@ -1,5 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
+import { relaunch } from "@tauri-apps/plugin-process";
+import { check } from "@tauri-apps/plugin-updater";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
@@ -11,6 +13,7 @@ import { DaemonFailed } from "./Daemon.tsx";
 import type { Connection } from "./api.ts";
 import { FirstRun, needsOnboarding } from "./Onboarding.tsx";
 import { followTheme } from "./prefs.ts";
+import { UpdatesProvider, updaterFor } from "./Updates.tsx";
 
 // A file dropped outside the composer must not open in place of the app.
 for (const name of ["dragover", "drop"]) window.addEventListener(name, (event) => event.preventDefault());
@@ -40,13 +43,15 @@ async function launch() {
     const first = await needsOnboarding(client);
     root.render(
       <StrictMode>
-        {first ? (
-          <FirstRun client={client} shell={shell} pickFolder={pickStorage}>
-            {app}
-          </FirstRun>
-        ) : (
-          app
-        )}
+        <UpdatesProvider updater={updaterFor(check, relaunch)}>
+          {first ? (
+            <FirstRun client={client} shell={shell} pickFolder={pickStorage}>
+              {app}
+            </FirstRun>
+          ) : (
+            app
+          )}
+        </UpdatesProvider>
       </StrictMode>,
     );
   } catch (error) {

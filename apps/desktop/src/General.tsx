@@ -1,5 +1,6 @@
 import { type ReactNode, useState } from "react";
 import { setUpAgain } from "./Onboarding.tsx";
+import { type UpdateMode, useUpdates } from "./Updates.tsx";
 import { type OpenTo, openTo, saveOpenTo, saveTheme, type Theme, theme } from "./prefs.ts";
 
 const themes: [Theme, string][] = [
@@ -20,6 +21,16 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 export function General() {
   const [look, setLook] = useState(theme);
   const [start, setStart] = useState(openTo);
+  const updates = useUpdates();
+  const said = {
+    idle: "",
+    checking: "Checking…",
+    current: "You have the latest version.",
+    available: `Version ${updates?.version} is available.`,
+    installing: `Installing version ${updates?.version}…`,
+    ready: `Version ${updates?.version} is ready. Restart to use it.`,
+    failed: updates?.error,
+  };
   return (
     <>
       <Section title="Appearance">
@@ -62,6 +73,31 @@ export function General() {
           </select>
         </label>
       </Section>
+      {updates && (
+        <Section title="Updates">
+          <label className="flex h-[48px] items-center gap-space-3">
+            <span className="flex-1">Updates</span>
+            <select
+              value={updates.mode}
+              onChange={(event) => updates.setMode(event.target.value as UpdateMode)}
+              className="h-[28px] rounded-radius-md border border-line bg-surface px-space-2"
+            >
+              <option value="auto">Install automatically</option>
+              <option value="ask">Ask me first</option>
+              <option value="never">Never check</option>
+            </select>
+          </label>
+          <div className="flex min-h-[48px] items-center gap-space-3 border-t border-line">
+            <span className="flex-1">
+              Check now
+              <span className="block text-ui-meta text-ink-2">{said[updates.status]}</span>
+            </span>
+            <button type="button" disabled={["checking", "installing", "ready"].includes(updates.status)} onClick={updates.check} className="h-[28px] rounded-radius-md border border-line px-space-3">
+              Check
+            </button>
+          </div>
+        </Section>
+      )}
       <Section title="Setup">
         <div className="flex h-[48px] items-center gap-space-3">
           <span className="flex-1">Welcome, companion, storage and agents</span>
