@@ -19,6 +19,46 @@ function open(...events: Entry[]) {
   return within(screen.getByRole("region", { name: "Tasks" }));
 }
 
+describe("what a thread says to the coordinator", () => {
+  const start: Entry = [{ type: "thread-start", title: "Dirty-tree tests", brief: "b" }, "t1"];
+  const asked: Entry = [{ type: "thread-ask", askId: "q1", question: "Mark the two failing tests?" }, "t1"];
+
+  it("marks the thread as waiting for the user from the escalation until the answer", () => {
+    const waiting = deriveView(log(start, asked, [{ type: "thread-escalate", askId: "q1" }, "t1"]), true);
+    expect(waiting.threads.get("t1")!.needsYou).toBe(true);
+    expect(waiting.items.find((item) => item.kind === "ask")).toMatchObject({ escalated: true, answer: null });
+    const answered = deriveView(log(start, asked, [{ type: "thread-escalate", askId: "q1" }, "t1"], [{ type: "thread-answer", askId: "q1", answer: "Mark them.", source: "you", waitedMs: 8 }, "t1"]), true);
+    expect(answered.threads.get("t1")!.needsYou).toBe(false);
+    expect(answered.items.find((item) => item.kind === "ask")).toMatchObject({ answer: "Mark them.", source: "you" });
+  });
+
+  it("lists what it asked, what answered and its notes in the thread panel", () => {
+    const view = deriveView(
+      log(
+        start,
+        asked,
+        [{ type: "thread-answer", askId: "q1", answer: "Yes, mark them.", source: "coordinator", waitedMs: 2 }, "t1"],
+        [{ type: "thread-ask", askId: "q2", question: "Delete the lock?" }, "t1"],
+        [{ type: "thread-escalate", askId: "q2" }, "t1"],
+        [{ type: "thread-answer", askId: "q2", answer: "Keep it.", source: "you", waitedMs: 2 }, "t1"],
+        [{ type: "thread-ask", askId: "q3", question: "And the cache?" }, "t1"],
+        [{ type: "thread-answer", askId: "q3", answer: "", source: "none", waitedMs: 2 }, "t1"],
+        [{ type: "thread-note", text: "It also writes .tandem/lock." }, "t1"],
+      ),
+      true,
+    );
+    render(<ThreadsPanel threads={[...view.threads.values()]} selected="t1" model="claude" now={5_000} full={false} tabs={null} onSelect={vi.fn()} onClose={vi.fn()} onOpen={vi.fn()} onRemove={vi.fn()} onStop={vi.fn()} onAdd={vi.fn(async () => true)} onStartWaiting={vi.fn()} />);
+    const talk = within(screen.getByRole("region", { name: "With the coordinator" }));
+    expect(talk.getAllByText(/Asked the coordinator/)).toHaveLength(3);
+    talk.getByText("Yes, mark them.");
+    talk.getByText("Coordinator answered");
+    talk.getByText("You answered");
+    // Nobody answered the last one, so nothing is shown as an answer.
+    expect(talk.getAllByText(/answered$/)).toHaveLength(2);
+    talk.getByText("It also writes .tandem/lock.");
+  });
+});
+
 describe("a thread's tasks", () => {
   it("shows a failed task, the ones after it as skipped, and who each is for", () => {
     const tasks = open(

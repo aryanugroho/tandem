@@ -129,6 +129,8 @@ export function createClient(daemon: Connection, fetcher: typeof fetch = fetch) 
     /** Plans take yes or no; actions also take "turn". */
     approve: (id: string, approved: boolean | Answer) =>
       json(`/approvals/${id}`, { approved: approved === "once" ? true : approved === "deny" ? false : approved }),
+    /** The user's words for a thread's question, or null to let the coordinator decide. */
+    answerAsk: (askId: string, text: string | null) => json(`/asks/${askId}`, text === null ? { decide: true } : { text }),
     openWorktree: (threadId: string, app: string) => json(`/threads/${threadId}/open`, { app }),
     removeWorktree: (threadId: string) => json(`/threads/${threadId}/remove`, {}),
     project: (projectId: string) => json<ProjectDetails>(`/projects/${projectId}`),
