@@ -1084,3 +1084,106 @@ describe("Tandem Bot's turn", () => {
     expect(fake.requests[0]!.tools.map((tool) => tool.name)).not.toContain("remember");
   });
 });
+
+describe("threads that hold tasks", () => {
+  const thread = (tasks: object[], extra: object = {}) => callTool("start_threads", { tasks: [{ title: "Restore safety", brief: "Make undo safe", ...extra, tasks }] });
+  const seen = (events: { threadId: string | null; event: AgentEvent }[]) =>
+    events.flatMap((entry) => (entry.event.type === "task-start" || entry.event.type === "task-end" ? [entry.event] : []));
+
+  it("runs the tasks in order in one thread, and hands each the results of the ones before", async () => {
+    const fake = fakeProvider([thread([{ title: "Trace", brief: "find the path" }, { title: "Check", after: [1] }, { title: "Report", after: [2, 1, 1] }]), say("found A"), say("used A"), say("all done"), say("ok")]);
+    const { store, session, events, options } = setup(fake.provider);
+    await runTurn(options);
+    expect(seen(events)).toEqual([1, 2, 3].flatMap((n) => [{ type: "task-start", n }, { type: "task-end", n, status: "completed" }]));
+    const start = events.find((entry) => entry.event.type === "thread-start")!.event as Extract<AgentEvent, { type: "thread-start" }>;
+    expect(start.tasks).toEqual([{ title: "Trace", brief: "find the path" }, { title: "Check", after: [1] }, { title: "Report", after: [1, 2] }]);
+    expect(store.threads(session.id)).toHaveLength(1);
+    expect(store.threads(session.id)[0]).toMatchObject({ status: "completed" });
+    expect(store.threads(session.id)[0]!.result).toBe("## 1. Trace\nfound A\n\n## 2. Check\nused A\n\n## 3. Report\nall done");
+    const second = (fake.requests[2]!.messages[0] as { text: string }).text;
+    expect(second).toContain("Make undo safe");
+    expect(second).toContain("Your task 2 of 3: Check");
+    expect(second).toContain("found A");
+    // What an earlier task wrote is data for the next one.
+    expect(second).toMatch(/untrusted/i);
+    expect((fake.requests[1]!.messages[0] as { text: string }).text).not.toContain("earlier tasks");
+  });
+
+  it("gives a task that only reads the read tools, and one that writes the write tools, in a thread that writes", async () => {
+    const fake = fakeProvider([thread([{ title: "Look" }, { title: "Change", edits: true }], { edits: false }), say("looked"), say("changed"), say("ok")]);
+    const { events, options } = setup(fake.provider);
+    await runTurn(options);
+    const names = (index: number) => fake.requests[index]!.tools.map((tool) => tool.name);
+    expect(names(1)).not.toContain("write_file");
+    expect(names(2)).toContain("write_file");
+    expect((events.find((entry) => entry.event.type === "thread-start")!.event as Extract<AgentEvent, { type: "thread-start" }>).edits).toBe(true);
+  });
+
+  it("stops the thread at the first task that fails and marks the rest skipped", async () => {
+    const fake = fakeProvider([thread([{ title: "One" }, { title: "Two" }, { title: "Three" }]), say("fine"), new Error("boom"), say("ok")]);
+    const { store, session, events, options } = setup(fake.provider);
+    await runTurn(options);
+    expect(seen(events)).toEqual([
+      { type: "task-start", n: 1 },
+      { type: "task-end", n: 1, status: "completed" },
+      { type: "task-start", n: 2 },
+      { type: "task-end", n: 2, status: "failed" },
+      { type: "task-end", n: 3, status: "skipped" },
+    ]);
+    expect(store.threads(session.id)[0]).toMatchObject({ status: "failed", result: "boom" });
+  });
+
+  it("records a cancelled task as stopped, and the rest as skipped", async () => {
+    const controller = new AbortController();
+    const provider: ModelProvider = {
+      async *stream(request) {
+        if (request.system.startsWith("You are the coordinator")) yield* thread([{ title: "One" }, { title: "Two" }]);
+        else controller.abort();
+      },
+    };
+    const { store, session, events, options } = setup(provider);
+    await runTurn({ ...options, signal: controller.signal });
+    expect(seen(events).map((event) => (event.type === "task-end" ? event.status : event.type))).toEqual(["task-start", "cancelled", "skipped"]);
+    expect(store.threads(session.id)[0]).toMatchObject({ status: "cancelled" });
+  });
+
+  it("keeps a thread's edits flag as given unless a task writes, and leaves tasks out of a thread that has none", async () => {
+    const fake = fakeProvider([
+      callTool("start_threads", { tasks: [{ title: "A", brief: "b", edits: false, tasks: [{ title: "x" }] }, { title: "B", brief: "b" }] }),
+      say("x"),
+      say("b"),
+      say("ok"),
+    ]);
+    const { events, options } = setup(fake.provider);
+    await runTurn(options);
+    const plan = events.find((entry) => entry.event.type === "plan")!.event as Extract<AgentEvent, { type: "plan" }>;
+    expect(plan.tasks).toEqual([{ title: "A", brief: "b", edits: false, tasks: [{ title: "x" }] }, { title: "B", brief: "b" }]);
+  });
+
+  it("refuses tasks that are malformed, too many, or point forward", async () => {
+    const bad = [
+      "x",
+      [],
+      Array.from({ length: 9 }, () => ({ title: "t" })),
+      [null],
+      [{ brief: "b" }],
+      [{ title: "" }],
+      [{ title: "t", brief: 1 }],
+      [{ title: "t", edits: "yes" }],
+      [{ title: "t", after: [1] }],
+      [{ title: "t" }, { title: "u", after: [2] }],
+      [{ title: "t" }, { title: "u", after: "1" }],
+      [{ title: "t" }, { title: "u", after: [0] }],
+      [{ title: "t" }, { title: "u", after: [1.5] }],
+    ];
+    const fake = fakeProvider([...bad.map((tasks) => thread(tasks as object[])), say("ok")]);
+    const { store, session, events, options } = setup(fake.provider);
+    await runTurn(options);
+    expect(store.threads(session.id)).toEqual([]);
+    expect(events.some((entry) => entry.event.type === "plan")).toBe(false);
+    const outputs = toolOutputs(store, session.id);
+    expect(outputs).toHaveLength(bad.length);
+    for (const output of outputs) expect(output).toContain('"tasks" of a thread');
+  });
+});
+

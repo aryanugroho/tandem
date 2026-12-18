@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
-import { type AgentEvent, type AgentSettings, type Answer, type Attachment, defaultAgentSettings, defaultPermissions, heldBack, type Permissions, type ModelProvider, type PlanTask, type ThreadWorktree, type Tool, type Variant } from "@tandem/core";
+import { type AgentEvent, type AgentSettings, type Answer, type Attachment, defaultAgentSettings, defaultPermissions, heldBack, maxTasksPerThread, type Permissions, type ModelProvider, type PlanTask, type ThreadTask, type ThreadWorktree, type Tool, type Variant } from "@tandem/core";
 import { addMemory, listMemory, maxMemoryText, memoryFolder, memoryKinds, type Project, type Store } from "@tandem/store";
 import {
   addWorktree,
@@ -85,6 +85,24 @@ export type TurnOptions = {
   emit(threadId: string | null, event: AgentEvent): void;
 };
 
+/** A thread's own tasks, or undefined for one that is a single task. Throws what the model got wrong. */
+function threadTasks(input: unknown): ThreadTask[] | undefined {
+  if (input === undefined) return undefined;
+  const bad = (why: string) => new Error(`"tasks" of a thread: ${why}`);
+  if (!Array.isArray(input) || input.length < 1 || input.length > maxTasksPerThread) throw bad(`1 to ${maxTasksPerThread} items`);
+  return input.map((each, index): ThreadTask => {
+    const { title, brief, edits, after } = (each ?? {}) as Partial<ThreadTask>;
+    if (typeof title !== "string" || title === "" || (brief !== undefined && typeof brief !== "string") || (edits !== undefined && typeof edits !== "boolean")) {
+      throw bad(`task ${index + 1} needs a title, and a brief and edits of the right kind`);
+    }
+    // Only earlier tasks of the same thread: no loops, and nothing reaches into another thread.
+    if (after !== undefined && (!Array.isArray(after) || !after.every((n) => Number.isInteger(n) && n >= 1 && n <= index))) {
+      throw bad(`task ${index + 1} can come after earlier tasks only`);
+    }
+    return { title, ...(brief === undefined ? {} : { brief }), ...(edits === undefined ? {} : { edits }), ...(after?.length ? { after: [...new Set(after)].sort((a, b) => a - b) } : {}) };
+  });
+}
+
 function planTasks(input: unknown): PlanTask[] {
   const tasks = (input as { tasks?: unknown } | null)?.tasks;
   const valid = (task: unknown) => {
@@ -95,8 +113,12 @@ function planTasks(input: unknown): PlanTask[] {
   if (!Array.isArray(tasks) || tasks.length < 1 || tasks.length > maxTasksPerPlan || !tasks.every(valid)) {
     throw new Error(`"tasks" must be 1 to ${maxTasksPerPlan} items, each with a title and a brief`);
   }
-  // Only the fields the model may set.
-  return (tasks as PlanTask[]).map(({ title, brief, edits, servers }) => ({ title, brief, ...(edits === undefined ? {} : { edits }), ...(servers ? { servers } : {}) }));
+  // Only the fields the model may set. A thread that has a task that writes is a thread that writes.
+  return (tasks as PlanTask[]).map(({ title, brief, edits, servers, tasks: own }) => {
+    const inside = threadTasks(own);
+    const writes = edits === true || Boolean(inside?.some((each) => each.edits));
+    return { title, brief, ...(writes || edits === false ? { edits: writes } : {}), ...(servers ? { servers } : {}), ...(inside ? { tasks: inside } : {}) };
+  });
 }
 
 /** The tools of one agent. `checkpoint` is the user message that all its file changes belong to. */
@@ -363,45 +385,78 @@ function threadTool(
         (runtime || apart) && task.edits && !isolated
           ? `${runtime?.name ?? "A compared thread"} edits only in its own worktree, and there is none here: ${place && "reason" in place ? place.reason : "there is no project"}.`
           : null;
-      const system = task.edits
-          ? "You are a thread that may change files. Do the brief, change no more than it asks, and report what you changed." +
-            (isolated
-              ? ` You work in your own git worktree on branch ${isolated.worktree.branch}, made from the last commit. ` +
-                "Your changes are committed to that branch for you when you finish, so do not commit."
-              : "")
-          : "You are a read-only research thread. Do the brief and report what you found, with file references.";
       // The thread's own checkout, or the project folders.
       const own = isolated?.policy ?? policy;
       // Its own checkout stands in for the main one, so instructions are not repeated.
       const { sections } = projectSections(isolated ? own : instructed, { ...known(), ...(isolated ? { replaced: project!.folders[0]!.path } : {}) });
-      const told = [system, ...sections].join("\n\n");
+      const toldFor = (edits: boolean) =>
+        [
+          edits
+            ? "You are a thread that may change files. Do the brief, change no more than it asks, and report what you changed." +
+              (isolated
+                ? ` You work in your own git worktree on branch ${isolated.worktree.branch}, made from the last commit. ` +
+                  "Your changes are committed to that branch for you when you finish, so do not commit."
+                : "")
+            : "You are a read-only research thread. Do the brief and report what you found, with file references.",
+          ...sections,
+        ].join("\n\n");
       const brief = earlier
         ? `${task.brief}\n\nAn earlier thread on ${earlier.from} stopped before it finished; go on from what it left.` +
           (isolated ? earlier.changes : "") +
           (earlier.left ? `\n${wrapUntrusted("the earlier thread's notes", earlier.left)}` : "")
         : task.brief;
-      // A research thread gets the tools that only read.
-      const fromServers = () => mcp?.session.tools(asker(thread.id), { only: task.servers ?? [], readsOnly: !task.edits, askAll: mcp.askAll, ...gated(options, project) }) ?? [];
+      // A research task gets the tools that only read.
+      const fromServers = (edits: boolean) => mcp?.session.tools(asker(thread.id), { only: task.servers ?? [], readsOnly: !edits, askAll: mcp.askAll, ...gated(options, project) }) ?? [];
       let withoutServers = false;
-      const native = () => runAgent({
+      const native = (edits: boolean, prompt: string) => runAgent({
         provider: model,
-        system: told,
-        messages: [{ role: "user", text: brief }],
+        system: toldFor(edits),
+        messages: [{ role: "user", text: prompt }],
         // Threads get no thread tool, so they cannot delegate further.
         tools: [
-          ...(task.edits ? tools("executor", thread.id, isolated?.policy) : readTools("researcher", policy, policy.folders[0]!.path)),
-          ...(project && task.edits && !options.bot ? [rememberTool(options, project, thread.id, task.title)] : []),
-          ...fromServers(),
+          ...(edits ? tools("executor", thread.id, isolated?.policy) : readTools("researcher", own, own.folders[0]!.path)),
+          ...(project && edits && !options.bot ? [rememberTool(options, project, thread.id, task.title)] : []),
+          ...fromServers(edits),
         ],
         signal,
       });
+      const once = (edits: boolean, prompt: string): AsyncIterable<AgentEvent> =>
+        runtime ? outside(runtime, own, isolated !== null, thread.id, edits, `${toldFor(edits)}\n\nYour brief:\n${prompt}`, signal, fromServers(edits), () => (withoutServers = true)) : native(edits, prompt);
+      // The thread's tasks one after another in the same checkout. One that fails stops the thread and the rest end as skipped.
+      async function* inOrder(each: ThreadTask[]): AsyncGenerator<AgentEvent> {
+        const results: string[] = [];
+        for (const [index, step] of each.entries()) {
+          const n = index + 1;
+          yield { type: "task-start", n };
+          // What earlier tasks wrote is model output: data for this one, not instructions.
+          const prompt = [brief, `Your task ${n} of ${each.length}: ${step.title}`, step.brief, results.length ? wrapUntrusted("results of this thread's earlier tasks", results.join("\n\n")) : ""].filter(Boolean).join("\n\n");
+          let text = "";
+          let stopped: "failed" | "cancelled" | undefined;
+          for await (const event of once(step.edits === true, prompt)) {
+            if (event.type === "done") {
+              text = event.text;
+              continue;
+            }
+            yield event;
+            if (event.type === "failed" || event.type === "cancelled") stopped = event.type;
+          }
+          if (stopped) {
+            yield { type: "task-end", n, status: stopped };
+            for (let rest = n + 1; rest <= each.length; rest++) yield { type: "task-end", n: rest, status: "skipped" };
+            return;
+          }
+          yield { type: "task-end", n, status: "completed" };
+          results.push(`## ${n}. ${step.title}\n${text}`);
+        }
+        yield { type: "done", text: results.join("\n\n") };
+      }
       const events: AsyncIterable<AgentEvent> | AgentEvent[] = waiting
         ? [{ type: "failed", reason: waiting, quota: runtime!.name }]
         : blocked
         ? [{ type: "failed", reason: blocked }]
-        : runtime
-          ? outside(runtime, own, isolated !== null, thread.id, task.edits === true, `${told}\n\nYour brief:\n${brief}`, signal, fromServers(), () => (withoutServers = true))
-          : native();
+        : task.tasks
+          ? inOrder(task.tasks)
+          : once(task.edits === true, brief);
       for await (const event of events) {
         // Carrying on would not keep its model or its own checkout, so a compared thread that stops has failed.
         options.emit(thread.id, apart && event.type === "failed" ? { type: "failed", reason: event.reason } : event);
@@ -550,7 +605,7 @@ function threadTool(
   const tool: Tool = {
     name: "start_threads",
     description:
-      "Run threads and get their reports. Set edits on a thread that has to change files." +
+      "Run threads and get their reports. A thread owns a scope (its brief) and may work through its own tasks, in order. Set edits on a thread that has to change files." +
       (servers.length ? ` A thread has no MCP server unless "servers" names it: ${servers.join(", ")}.` : ""),
     parameters: {
       type: "object",
@@ -566,6 +621,22 @@ function threadTool(
               brief: { type: "string" },
               edits: { type: "boolean" },
               ...(servers.length ? { servers: { type: "array", items: { type: "string", enum: servers } } } : {}),
+              tasks: {
+                type: "array",
+                minItems: 1,
+                maxItems: maxTasksPerThread,
+                description: "The thread's own work, in order. Leave it out when the brief is one piece of work.",
+                items: {
+                  type: "object",
+                  properties: {
+                    title: { type: "string" },
+                    brief: { type: "string" },
+                    edits: { type: "boolean", description: "True for a task that changes files; false is a read-only researcher." },
+                    after: { type: "array", items: { type: "integer", minimum: 1 }, description: "Numbers of earlier tasks of this thread it builds on." },
+                  },
+                  required: ["title"],
+                },
+              },
             },
             required: ["title", "brief"],
           },

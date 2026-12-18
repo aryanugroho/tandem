@@ -185,6 +185,7 @@ describe("the app", () => {
     expect(fake.client.createSession).toHaveBeenCalledWith("p1");
     expect(fake.client.send.mock.calls[0]![1]).toBe("check restore\nthen report");
 
+    const inside = [{ title: "Look at restore", brief: "start in restore.ts" }, { title: "Fix it", edits: true, after: [1] }];
     fake.emit(user("check restore"), stored({ type: "context", files: [] }));
     expect(screen.getByText("Thinking…")).toBeTruthy();
     expect(screen.queryByRole("group", { name: "Instructions" })).toBeNull();
@@ -208,10 +209,12 @@ describe("the app", () => {
     fake.emit(
       say("Two "),
       say("threads."),
-      stored({ type: "plan", planId: "plan-1", tasks: [{ title: "Trace", brief: "Follow restore" }, { title: "Tests", brief: "Find tests" }] }),
+      stored({ type: "plan", planId: "plan-1", tasks: [{ title: "Trace", brief: "Follow restore", tasks: inside }, { title: "Tests", brief: "Find tests", tasks: [{ title: "Find them" }] }] }),
     );
     const plan = screen.getByRole("region", { name: "Plan" });
     expect(within(plan).getByText("0 of 2 done")).toBeTruthy();
+    expect(within(plan).getByText("2 tasks")).toBeTruthy();
+    expect(within(plan).getByText("1 task")).toBeTruthy();
     expect(screen.getByText("Two threads.")).toBeTruthy();
     await me.click(within(plan).getByRole("button", { name: "Start 2 threads" }));
     expect(fake.client.approve).toHaveBeenCalledWith("plan-1", true);
@@ -219,8 +222,9 @@ describe("the app", () => {
     const call = (id: string, name: string, input: unknown) => stored({ type: "tool-start", call: { id, name, input } }, "t1");
     fake.emit(
       stored({ type: "plan-answer", planId: "plan-1", approved: true }),
-      stored({ type: "thread-start", title: "Trace", brief: "Follow restore" }, "t1"),
+      stored({ type: "thread-start", title: "Trace", brief: "Follow restore", tasks: inside }, "t1"),
       stored({ type: "thread-start", title: "Tests", brief: "Find tests" }, "t2"),
+      stored({ type: "task-start", n: 1 }, "t1"),
       call("c1", "read_file", { path: "restore.ts" }),
     );
     const panel = screen.getByRole("complementary", { name: "Threads" });
@@ -230,7 +234,19 @@ describe("the app", () => {
     await me.click(within(plan).getAllByRole("button", { name: "Open thread" })[0]!);
     expect(within(panel).getByRole("heading", { name: "Trace" })).toBeTruthy();
     expect(within(panel).getByText("Running")).toBeTruthy();
+    const tasks = within(panel).getByRole("region", { name: "Tasks" });
+    expect(within(tasks).getByText("Tasks · 0 of 2 done")).toBeTruthy();
+    expect(within(tasks).getByText("Now on task 1")).toBeTruthy();
+    expect(within(tasks).getByText("Researcher · read only")).toBeTruthy();
+    expect(within(tasks).getByText("Executor · writes, asks first · after 1")).toBeTruthy();
     fake.emit(
+      stored({ type: "task-end", n: 1, status: "completed" }, "t1"),
+      stored({ type: "task-start", n: 2 }, "t1"),
+    );
+    expect(within(tasks).getByText("Tasks · 1 of 2 done")).toBeTruthy();
+    expect(within(tasks).getByText("Now on task 2")).toBeTruthy();
+    fake.emit(
+      stored({ type: "task-end", n: 2, status: "completed" }, "t1"),
       stored({ type: "tool-end", callId: "c1", name: "read_file", isError: false, durationMs: 1 }, "t1"),
       call("c2", "search_files", { query: "checkout" }),
       stored({ type: "tool-end", callId: "c2", name: "search_files", isError: true, durationMs: 1 }, "t1"),

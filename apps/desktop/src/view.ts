@@ -1,4 +1,4 @@
-import type { Attachment, ThreadWorktree, AgentEvent, FileTouch, Answer, HatName, MediaSet, PlanTask, ToolCall, Variant } from "@tandem/core";
+import type { Attachment, TaskStatus, ThreadWorktree, AgentEvent, FileTouch, Answer, HatName, MediaSet, PlanTask, ToolCall, Variant } from "@tandem/core";
 import type { StoredEvent } from "@tandem/store";
 
 export type ThreadState = "running" | "completed" | "failed" | "cancelled" | "interrupted" | "held" | "moved";
@@ -15,6 +15,8 @@ export type ThreadView = {
   report: string;
   steps: Step[];
   edits: boolean;
+  /** The thread's own tasks, when it has more than its one brief. */
+  tasks?: TaskView[];
   /** Its own checkout, until the user removes it. */
   worktree?: ThreadWorktree;
   /** The outside agent it runs on, when not the native loop. */
@@ -33,6 +35,8 @@ export type ThreadView = {
   /** Waiting for the user to answer an approval. */
   needsYou: boolean;
 };
+/** One task of a thread: it waits, runs, or ended. `after` counts from 1. */
+export type TaskView = { title: string; brief?: string; edits: boolean; after: number[]; status: "waiting" | "running" | TaskStatus };
 export type ApprovalItem = Omit<Extract<AgentEvent, { type: "approval" }>, "type"> & {
   kind: "approval";
   seq: number;
@@ -91,7 +95,7 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
     }
     if (event.type === "thread-start") {
       const id = threadId!;
-      const { title, brief, edits = false, worktree, inPlace, runtime, model, from, fromThread } = event;
+      const { title, brief, edits = false, worktree, inPlace, runtime, model, from, fromThread, tasks } = event;
       const place = { ...(worktree ? { worktree } : {}), ...(inPlace ? { inPlace } : {}), ...(runtime ? { runtime } : {}), ...(model ? { model } : {}), ...(from ? { from } : {}) };
       if (fromThread) {
         threads.get(fromThread)!.status = "moved";
@@ -101,7 +105,8 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
       }
       if (from) items.push({ kind: "handoff", seq, from, to: runtime ?? "Tandem's own agent" });
       const fresh = { status: "running" as const, startedAt: at, endedAt: null, report: "", steps: [], needsYou: false };
-      threads.set(id, { id, title, brief, edits, originAt, ...place, ...fresh });
+      const own = tasks?.map((task): TaskView => ({ title: task.title, ...(task.brief ? { brief: task.brief } : {}), edits: task.edits === true, after: task.after ?? [], status: "waiting" }));
+      threads.set(id, { id, title, brief, edits, originAt, ...place, ...(own ? { tasks: own } : {}), ...fresh });
       plan?.threads.push(id);
       continue;
     }
@@ -138,6 +143,8 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
     if (threadId) {
       const thread = threads.get(threadId)!;
       if (event.type === "text") thread.report += event.text;
+      if (event.type === "task-start") thread.tasks![event.n - 1]!.status = "running";
+      if (event.type === "task-end") thread.tasks![event.n - 1]!.status = event.status;
       if (event.type === "tool-start") thread.steps.push(started(event.call));
       if (event.type === "tool-end") ended(thread.steps, event);
       if (event.type === "failed" && event.quota) items.push({ kind: "quota", seq, agent: event.quota, threadId });
