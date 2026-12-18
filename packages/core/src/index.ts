@@ -54,6 +54,13 @@ export const attachmentTypes: readonly { mime: string; extensions: readonly stri
   { mime: "application/json", extensions: ["json"] },
 ];
 
+export const mediaKinds = ["image", "voice", "video"] as const;
+export type MediaKind = (typeof mediaKinds)[number];
+/** One file Tandem made, kept in storage and shown by id. */
+export type MediaItem = { id: string; name: string; mime: string; size: number };
+/** What a media request made: the words it was given, what made it, and what it cost in US dollars. */
+export type MediaSet = { kind: MediaKind; prompt: string; model: string; size: string; costUsd: number; items: MediaItem[] };
+
 export type AgentEvent =
   | { type: "user"; text: string; /** The job a watch's bot was on, when a card sent it. */ hat?: HatName; attachments?: Attachment[] }
   | { type: "context"; files: string[] }
@@ -76,6 +83,8 @@ export type AgentEvent =
   /** The same brief done by more than one, side by side. */
   | { type: "comparison"; title: string; variants: Variant[] }
   | { type: "text"; text: string }
+  /** Pictures, a recording or a clip the coordinator made, shown where it was asked for. */
+  | { type: "media"; set: MediaSet }
   | { type: "tool-start"; call: ToolCall }
   /** `output` is kept for commands and MCP tools, whose result the app shows. */
   /** `file` is what an outside agent says the step read or wrote; Tandem's own tools say it in their input. */

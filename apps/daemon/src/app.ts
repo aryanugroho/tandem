@@ -28,6 +28,7 @@ import { loadAgentSettings, saveAgentSettings } from "./agents.ts";
 import type { McpService } from "./mcp.ts";
 import { createActivity, firstName } from "./home.ts";
 import { AttachmentError, createAttachments } from "./attachments.ts";
+import { createMedia, MediaError } from "./media.ts";
 import { createJobs } from "./jobs.ts";
 import { createWatches } from "./watches.ts";
 import { isEditor, openWith, reveal } from "./open.ts";
@@ -66,6 +67,8 @@ export type AppOptions = {
   agentsFile: string;
   providers: ProviderService;
   permissions: PermissionService;
+  /** For the calls to a provider that make pictures. Only tests replace it. */
+  fetch?: typeof globalThis.fetch;
   bot: BotService;
   /** The time, in milliseconds. Only tests replace it. */
   clock?: () => number;
@@ -140,7 +143,7 @@ function projectFolder(value: unknown, own: string[]): Folder {
   return { path: real, access: input["access"] === "ro" ? "ro" : "rw", trusted: input["trusted"] === true };
 }
 
-export function createApp({ store, storageRoot, chooseStorage, denied, provider, model, open = openWith, show = reveal, browse, runtimes: builtIn = installable, customFile, secret, agentHomes, mcp, agentsFile, providers, permissions, bot, clock = Date.now, quota, importRoots }: AppOptions): Handler & { stop(): Promise<void>; tick(): void } {
+export function createApp({ store, storageRoot, chooseStorage, denied, provider, model, open = openWith, show = reveal, browse, runtimes: builtIn = installable, customFile, secret, agentHomes, mcp, agentsFile, providers, permissions, fetch: sendRequest, bot, clock = Date.now, quota, importRoots }: AppOptions): Handler & { stop(): Promise<void>; tick(): void } {
   const running = new Map<string, AbortController>();
   const ends = new Set<Promise<void>>();
   // Keyed by plan or approval id. A client that reconnects finds what is still waiting on its session.
@@ -205,6 +208,7 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
         ...(runtime ? { runtime } : {}),
         ...(servers ? { mcp: servers } : {}),
         agents: loadAgentSettings(agentsFile),
+        media: media.service,
         permissions: permissions.choices(),
         held: quota.held,
         switchTo,
@@ -230,6 +234,7 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
   }
 
   const attachments = createAttachments(storageRoot);
+  const media = createMedia({ storageRoot, key: () => providers.key("openai"), room: (usd) => permissions.room(usd), ...(sendRequest ? { fetch: sendRequest } : {}) });
   attachments.sweep((id) => store.mentions(id), clock(), 24 * 60 * 60_000);
   /** The files a message names, checked: only ones that were stored, each once. */
   const attachedFiles = (ids: unknown): AttachedFile[] => {
@@ -608,6 +613,26 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
         response.writeHead(200, { "content-type": type, "content-disposition": `inline; filename*=UTF-8''${encodeURIComponent(found.attachment.name)}`, "content-length": found.bytes.length, "x-content-type-options": "nosniff", "content-security-policy": "sandbox", "cache-control": "private, max-age=3600" });
         response.end(found.bytes);
         return;
+      }
+      case "GET media/:id": {
+        const found = media.read(id!);
+        if (!found) throw new HttpError(404, "unknown picture");
+        response.writeHead(200, { "content-type": found.item.mime, "content-disposition": `inline; filename*=UTF-8''${encodeURIComponent(found.item.name)}`, "content-length": found.bytes.length, "x-content-type-options": "nosniff", "content-security-policy": "sandbox" });
+        response.end(found.bytes);
+        return;
+      }
+      // A picture the user picked goes into the project's assets folder.
+      case "POST media/:id/use": {
+        const body = await readBody(request);
+        const project = store.project(String(body["projectId"] ?? ""));
+        if (!project?.folders[0]) throw new HttpError(404, "unknown project");
+        if (project.folders[0].access === "ro") throw new HttpError(409, "this project folder is read-only");
+        try {
+          return sendJson(response, 201, { path: media.use(id!, project.folders[0].path, typeof body["name"] === "string" ? body["name"] : undefined) });
+        } catch (error) {
+          // Only a MediaError comes out of `use`: it turns every file system failure into one.
+          throw new HttpError((error as Error).message === "unknown picture" ? 404 : 409, (error as Error).message);
+        }
       }
       case "GET artifacts":
         return sendJson(response, 200, await imports.artifacts());

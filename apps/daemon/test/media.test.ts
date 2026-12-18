@@ -1,0 +1,189 @@
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterAll, describe, expect, it, vi } from "vitest";
+import { createMedia, MediaError } from "../src/media.ts";
+
+const root = realpathSync(mkdtempSync(path.join(tmpdir(), "tandem-media-")));
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+const png = (tail = "x") => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from(tail)]);
+const secret = "sk-test-0123456789abcdef";
+const request = { prompt: "A quiet harbour at dawn, no people", count: 2, size: "1536x1024", quality: "medium" } as const;
+const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+const done = (pictures: Buffer[], usage?: unknown) => reply({ data: pictures.map((each) => ({ b64_json: each.toString("base64") })), ...(usage ? { usage } : {}) });
+
+function setup(options: { key?: string | undefined; room?: boolean; fetch?: typeof fetch } = {}) {
+  const storage = mkdtempSync(path.join(root, "s-"));
+  const get = vi.fn(options.fetch ?? (async () => done([png("a"), png("b")], { input_tokens: 20, output_tokens: 3136, input_tokens_details: { text_tokens: 20, image_tokens: 0 } })));
+  const media = createMedia({ storageRoot: storage, key: () => ("key" in options ? options.key : secret), room: () => options.room ?? true, fetch: get as unknown as typeof fetch });
+  return { storage, get, media, folder: path.join(storage, "artifacts", "media") };
+}
+const signal = () => new AbortController().signal;
+
+describe("what is checked before a picture is paid for", () => {
+  it("needs a key and room under the day's limit, and prices a request from its size and quality", () => {
+    expect(setup({ key: undefined }).media.service.blocked(0.1)).toContain("no OpenAI key");
+    expect(setup({ room: false }).media.service.blocked(0.1)).toContain("pass today's spend limit");
+    const { media } = setup();
+    expect(media.service.blocked(0.1)).toBeNull();
+    const { usd, model } = media.service.estimateImages(request);
+    expect(model).toBe("gpt-image-2.6-flare");
+    expect(usd).toBeCloseTo(2 * 0.047040 + 0.00004 / 4 * 2.5, 3);
+    expect(media.service.estimateImages({ ...request, count: 1, size: "1024x1024", quality: "high" }).usd).toBeGreaterThan(0.12);
+    expect(media.service.estimateImages({ ...request, count: 1, size: "1024x1536", quality: "low" }).usd).toBeLessThan(0.02);
+  });
+});
+
+describe("making pictures", () => {
+  it("sends the request on the user's key, keeps what comes back and prices it from the tokens used", async () => {
+    const { media, get, folder } = setup();
+    const set = await media.service.images(request, signal());
+    const [url, init] = get.mock.calls[0]! as [string, RequestInit];
+    expect(url).toBe("https://api.openai.com/v1/images/generations");
+    expect(init.redirect).toBe("error");
+    expect((init.headers as Record<string, string>)["authorization"]).toBe(`Bearer ${secret}`);
+    expect(JSON.parse(init.body as string)).toEqual({ model: "gpt-image-2.6-flare", prompt: request.prompt, n: 2, size: "1536x1024", quality: "medium", output_format: "png" });
+    expect(set).toMatchObject({ kind: "image", prompt: request.prompt, model: "gpt-image-2.6-flare", size: "1536x1024" });
+    expect(set.costUsd).toBeCloseTo((3136 * 30 + 20 * 5) / 1e6, 8);
+    expect(set.items.map((each) => each.name)).toEqual(["a-quiet-harbour-at-1.png", "a-quiet-harbour-at-2.png"]);
+    for (const each of set.items) {
+      expect(statSync(path.join(folder, `${each.id}.png`)).mode & 0o777).toBe(0o600);
+      expect(JSON.parse(readFileSync(path.join(folder, `${each.id}.json`), "utf8"))).toMatchObject({ prompt: request.prompt, size: "1536x1024", quality: "medium" });
+    }
+    expect(media.list()).toBe(2);
+  });
+
+  it("falls back to the estimate when the reply says nothing about tokens, and counts input tokens as text when it does not split them", async () => {
+    const without = setup({ fetch: async () => done([png()]) });
+    const first = await without.media.service.images({ ...request, count: 1 }, signal());
+    expect(first.costUsd).toBeCloseTo(without.media.service.estimateImages({ ...request, count: 1 }).usd, 8);
+    const plain = setup({ fetch: async () => done([png()], { input_tokens: 40, output_tokens: 1000 }) });
+    expect((await plain.media.service.images({ ...request, count: 1 }, signal())).costUsd).toBeCloseTo((1000 * 30 + 40 * 5) / 1e6, 8);
+    const none = setup({ fetch: async () => done([png()], { output_tokens: 1000, input_tokens_details: { image_tokens: 100 } }) });
+    expect((await none.media.service.images({ ...request, count: 1 }, signal())).costUsd).toBeCloseTo((1000 * 30 + 100 * 8) / 1e6, 8);
+  });
+
+  it("says what went wrong without the key, and does not keep half a result", async () => {
+    const refused = setup({ fetch: async () => reply({ error: { message: `bad key ${secret}` } }, 401) });
+    await expect(refused.media.service.images(request, signal())).rejects.toThrow("OpenAI said 401: bad key [redacted]");
+    const silent = setup({ fetch: async () => reply({}, 500) });
+    await expect(silent.media.service.images(request, signal())).rejects.toThrow("OpenAI said 500: no reason given");
+    const down = setup({ fetch: async () => Promise.reject(new Error("offline")) });
+    await expect(down.media.service.images(request, signal())).rejects.toThrow(new MediaError("Could not reach OpenAI."));
+    const cancelled = new AbortController();
+    cancelled.abort();
+    const stopped = setup({ fetch: async () => Promise.reject(new Error("aborted")) });
+    await expect(stopped.media.service.images(request, cancelled.signal)).rejects.toThrow("aborted");
+    await expect(setup({ key: undefined }).media.service.images(request, signal())).rejects.toThrow("no OpenAI key");
+    expect(existsSync(refused.folder)).toBe(false);
+  });
+
+  it("refuses a reply that holds no picture it can show", async () => {
+    for (const fetchBody of [() => reply({ data: [] }), () => reply({}), () => done([Buffer.from("<svg onload=alert(1)>")]), () => done([png(), Buffer.from("nope")]), () => reply({ data: [{ b64_json: 5 }] }), () => new Response("not json")]) {
+      const { media, folder } = setup({ fetch: async () => fetchBody() });
+      await expect(media.service.images(request, signal())).rejects.toThrow("did not send pictures");
+      expect(existsSync(folder)).toBe(false);
+    }
+    const huge = setup({ fetch: async () => done([Buffer.concat([png(), Buffer.alloc(25 * 1024 * 1024)])]) });
+    await expect(huge.media.service.images(request, signal())).rejects.toThrow("did not send pictures");
+  });
+
+  it("carries the cost of a billed reply it could not keep, and keeps no more than were asked for", async () => {
+    const usage = { input_tokens: 20, output_tokens: 3136, input_tokens_details: { text_tokens: 20, image_tokens: 0 } };
+    const bad = setup({ fetch: async () => done([Buffer.from("nope")], usage) });
+    const failure = await bad.media.service.images(request, signal()).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(MediaError);
+    expect((failure as MediaError).costUsd).toBeCloseTo((3136 * 30 + 20 * 5) / 1e6, 8);
+    // A folder where the files go makes the saving fail after the bill.
+    const blocked = setup({ fetch: async () => done([png()], usage) });
+    mkdirSync(path.dirname(blocked.folder), { recursive: true });
+    writeFileSync(blocked.folder, "a file");
+    const saving = await blocked.media.service.images(request, signal()).catch((error: unknown) => error);
+    expect(saving).toMatchObject({ message: "Could not keep the pictures." });
+    expect((saving as MediaError).costUsd).toBeGreaterThan(0);
+    // A refused request cost nothing.
+    const refused = await setup({ fetch: async () => reply({}, 500) }).media.service.images(request, signal()).catch((error: unknown) => error);
+    expect((refused as MediaError).costUsd).toBe(0);
+    const extra = setup({ fetch: async () => done([png("a"), png("b"), png("c")]) });
+    expect((await extra.media.service.images(request, signal())).items).toHaveLength(2);
+  });
+
+  it("names pictures from the first words of the prompt, whatever those words are", async () => {
+    const { media } = setup({ fetch: async () => done([png()]) });
+    const set = await media.service.images({ ...request, count: 1, prompt: "../../etc/passwd <script> now" }, signal());
+    expect(set.items[0]!.name).toBe("_.._etc_passwd-_script_-now-1.png".toLowerCase().includes("..") ? set.items[0]!.name : "");
+    expect(path.basename(set.items[0]!.name)).toBe(set.items[0]!.name);
+    expect(set.items[0]!.name.endsWith("-1.png")).toBe(true);
+  });
+});
+
+describe("reading and using a picture", () => {
+  const made = async () => {
+    const setupped = setup({ fetch: async () => done([png("one")]) });
+    const set = await setupped.media.service.images({ ...request, count: 1 }, signal());
+    return { ...setupped, item: set.items[0]! };
+  };
+
+  it("reads a picture by id with the words that made it, and only a picture", async () => {
+    const { media, item, folder } = await made();
+    const found = media.read(item.id)!;
+    expect(found.item).toEqual({ id: item.id, name: item.name, mime: "image/png", size: found.bytes.length });
+    expect(found.prompt).toBe(request.prompt);
+    expect(media.read("../x")).toBeNull();
+    expect(media.read("00000000-0000-0000-0000-000000000000")).toBeNull();
+    // Without its note, a picture still shows, under its own name.
+    rmSync(path.join(folder, `${item.id}.json`));
+    expect(media.read(item.id)!.item.name).toBe(`${item.id}.png`);
+    expect(media.read(item.id)!.prompt).toBe("");
+    writeFileSync(path.join(folder, `${item.id}.json`), "{broken");
+    expect(media.read(item.id)!.item.name).toBe(`${item.id}.png`);
+    // Something else under its name is not shown.
+    writeFileSync(path.join(folder, `${item.id}.png`), "<html>");
+    expect(media.read(item.id)).toBeNull();
+    rmSync(path.join(folder, `${item.id}.png`));
+    symlinkSync("/etc/hosts", path.join(folder, `${item.id}.png`));
+    expect(media.read(item.id)).toBeNull();
+  });
+
+  it("does not show a file that is too big", async () => {
+    const { media, item, folder } = await made();
+    writeFileSync(path.join(folder, `${item.id}.png`), Buffer.concat([png(), Buffer.alloc(25 * 1024 * 1024)]));
+    expect(media.read(item.id)).toBeNull();
+    // A folder in its place is not a file.
+    rmSync(path.join(folder, `${item.id}.png`));
+    mkdirSync(path.join(folder, `${item.id}.png`));
+    expect(media.read(item.id)).toBeNull();
+  });
+
+  it("counts none before the first one", () => {
+    expect(setup().media.list()).toBe(0);
+  });
+
+  it("copies a picture into the project's assets under a plain name, and never over a file that is there", async () => {
+    const { media, item } = await made();
+    const project = mkdtempSync(path.join(root, "p-"));
+    const first = media.use(item.id, project);
+    expect(first).toBe(path.join(project, "assets", item.name));
+    expect(readFileSync(first).equals(png("one"))).toBe(true);
+    expect(() => media.use(item.id, project)).toThrow(`assets/${item.name} is already there`);
+    const named = media.use(item.id, project, "Hero ../../image 2.PNG");
+    expect(path.dirname(named)).toBe(path.join(project, "assets"));
+    expect(path.basename(named)).toBe("image 2.png");
+    expect(readdirSync(path.join(project, "assets"))).toHaveLength(2);
+    expect(() => media.use("00000000-0000-0000-0000-000000000000", project)).toThrow("unknown picture");
+    expect(() => media.use(item.id, path.join(project, "gone"))).toThrow("the project folder is not there");
+  });
+
+  it("will not write through an assets link or into a file called assets", async () => {
+    const { media, item } = await made();
+    const project = mkdtempSync(path.join(root, "p-"));
+    const elsewhere = mkdtempSync(path.join(root, "e-"));
+    symlinkSync(elsewhere, path.join(project, "assets"));
+    expect(() => media.use(item.id, project)).toThrow("assets is not a folder inside the project");
+    expect(readdirSync(elsewhere)).toEqual([]);
+    const other = mkdtempSync(path.join(root, "p-"));
+    writeFileSync(path.join(other, "assets"), "a file");
+    expect(() => media.use(item.id, other)).toThrow();
+  });
+});

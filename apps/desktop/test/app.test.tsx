@@ -130,6 +130,8 @@ function fakeClient(overrides: Partial<Client> = {}) {
     removeAgent: vi.fn(async (_id: string) => ({ ok: true })),
     attach: vi.fn(async (file: File, _type: string) => ({ id: `id-${file.name}`, name: file.name, mime: "image/png", size: 4 })),
     attachment: vi.fn(async (_id: string) => new Blob(["png"], { type: "image/png" })),
+    media: vi.fn(async (_id: string) => new Blob(["png"], { type: "image/png" })),
+    useMedia: vi.fn(async (_id: string, _projectId: string, _name?: string) => ({ path: "/work/app/assets/harbour-1.png" })),
     send: vi.fn(
       (_id: string, _text: string, onEvent: (event: StoredEvent) => void, _runtime?: string, _model?: string, _hat?: HatName, _attachments?: string[]) =>
         new Promise<void>((resolve) => {
@@ -3268,5 +3270,134 @@ describe("attachments", () => {
     expect(errors).not.toHaveBeenCalled();
     errors.mockRestore();
     await fake.finish();
+  });
+});
+
+describe("pictures", () => {
+  afterEach(() => localStorage.clear());
+  const set = {
+    kind: "image" as const,
+    prompt: "A quiet harbour at dawn",
+    model: "image-model",
+    size: "1536x1024",
+    costUsd: 0.083,
+    items: [
+      { id: "m1", name: "harbour-1.png", mime: "image/png", size: 4 },
+      { id: "m2", name: "harbour-2.png", mime: "image/png", size: 4 },
+    ],
+  };
+  const stubUrls = () => {
+    const revoke = vi.fn();
+    Object.assign(URL, { createObjectURL: vi.fn(() => "blob:picture"), revokeObjectURL: revoke });
+    return revoke;
+  };
+
+  it("asks with the price first, and shows the pictures with their cost and prompt, one at a time", async () => {
+    const revoke = stubUrls();
+    const fake = fakeClient();
+    const me = userEvent.setup();
+    const { unmount } = render(<App client={fake.client} pickFolder={noFolder} />);
+    await screen.findByRole("option", { name: "tandem" });
+    await me.type(message(), "draw a harbour{Enter}");
+    await fake.emit(
+      user("draw a harbour"),
+      stored({ type: "approval", approvalId: "g1", tool: "generate_images", path: "OpenAI images", reason: "making pictures costs money on your key", preview: "2 images · 1536x1024 · medium · about $0.08 on image-model\n\nA quiet harbour at dawn" }),
+    );
+    const card = within(screen.getByRole("region", { name: "Coordinator needs you" }));
+    expect(card.getByText(/I want to make pictures with OpenAI images/)).toBeTruthy();
+    expect(card.getByText(/about \$0.08/)).toBeTruthy();
+    expect(card.getByText(/Every picture request asks first: making pictures costs money/)).toBeTruthy();
+    // A paid request is asked about each time: there is no "for this plan".
+    expect(card.queryByRole("button", { name: "Allow for this plan" })).toBeNull();
+    await me.click(card.getByRole("button", { name: "Allow once" }));
+    expect(fake.client.approve).toHaveBeenCalledWith("g1", "once");
+    await fake.emit(stored({ type: "approval-answer", approvalId: "g1", answer: "once" }), stored({ type: "media", set }));
+    expect(screen.getByText("Allowed: make pictures with OpenAI images")).toBeTruthy();
+
+    const gallery = within(screen.getByRole("region", { name: "Pictures" }));
+    expect(gallery.getByText("2 images · $0.08")).toBeTruthy();
+    expect(gallery.getByText("image-model")).toBeTruthy();
+    expect(gallery.getByText("1536 × 1024")).toBeTruthy();
+    expect(gallery.getByText("A quiet harbour at dawn")).toBeTruthy();
+    await waitFor(() => expect(screen.getAllByRole("img", { name: "harbour-1.png" })).toHaveLength(1));
+    expect(fake.client.media).toHaveBeenCalledWith("m1");
+    expect(gallery.getByRole("button", { name: "Option 1 of 2" }).getAttribute("aria-pressed")).toBe("true");
+    await me.click(gallery.getByRole("button", { name: "Option 2 of 2" }));
+    expect(gallery.getByRole("button", { name: "Option 2 of 2" }).getAttribute("aria-pressed")).toBe("true");
+    expect(gallery.getByRole("button", { name: "More like 2" })).toBeTruthy();
+    unmount();
+    expect(revoke).toHaveBeenCalled();
+    await fake.finish();
+  });
+
+  it("keeps the picked one in the project's assets, once, and asks for more in words", async () => {
+    stubUrls();
+    const fake = fakeClient();
+    const me = userEvent.setup();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await screen.findByRole("option", { name: "tandem" });
+    // Without a project there is nowhere to keep it.
+    await me.type(message(), "draw{Enter}");
+    await fake.emit(user("draw"), stored({ type: "media", set }));
+    await fake.finish();
+    const gallery = () => within(screen.getByRole("region", { name: "Pictures" }));
+    expect((gallery().getByRole("button", { name: "Use 1" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(gallery().getByRole("button", { name: "Use 1" }).getAttribute("title")).toBe("Open a project to keep a picture in it");
+
+    // "More like" is a message like any other, and waits while the coordinator is busy.
+    await me.click(gallery().getByRole("button", { name: "Option 2 of 2" }));
+    await me.click(gallery().getByRole("button", { name: "More like 2" }));
+    await waitFor(() => expect(fake.client.send).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(fake.client.send).mock.calls[1]![1]).toContain('like option 2 of the last set ("harbour-2.png")');
+    expect((gallery().getByRole("button", { name: "More like 2" }) as HTMLButtonElement).disabled).toBe(true);
+    await fake.finish();
+
+    await me.click(within(screen.getByRole("navigation", { name: "Conversations" })).getByRole("button", { name: "tandem" }));
+    await me.type(message(), "again{Enter}");
+    await fake.emit(user("again"), stored({ type: "media", set }));
+    await fake.finish();
+    const second = within(screen.getAllByRole("region", { name: "Pictures" }).at(-1)!);
+    await me.click(second.getByRole("button", { name: "Use 1" }));
+    expect(fake.client.useMedia).toHaveBeenCalledWith("m1", "p1");
+    expect(await second.findByText("Saved to assets/harbour-1.png")).toBeTruthy();
+    expect((second.getByRole("button", { name: "Use 1" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("drops a picture that arrives after the chat was left", async () => {
+    stubUrls();
+    let arrive: (blob: Blob) => void = () => {};
+    const fake = fakeClient({ media: vi.fn(() => new Promise<Blob>((resolve) => { arrive = resolve; })) });
+    const me = userEvent.setup();
+    const { unmount } = render(<App client={fake.client} pickFolder={noFolder} />);
+    await screen.findByRole("option", { name: "tandem" });
+    await me.type(message(), "draw{Enter}");
+    await fake.emit(user("draw"), stored({ type: "media", set: { ...set, items: [set.items[0]!] } }));
+    await waitFor(() => expect(fake.client.media).toHaveBeenCalled());
+    unmount();
+    arrive(new Blob(["png"]));
+    await Promise.resolve();
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+    await fake.finish();
+  });
+
+  it("says so when keeping a picture fails, and leaves a picture it cannot read empty", async () => {
+    stubUrls();
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const fake = fakeClient({ useMedia: vi.fn(async () => { throw new Error("assets/harbour-1.png is already there"); }), media: vi.fn(async () => { throw new Error("gone"); }) });
+    const me = userEvent.setup();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await screen.findByRole("option", { name: "tandem" });
+    await me.selectOptions(screen.getByRole("combobox"), "p1");
+    await me.type(message(), "draw{Enter}");
+    await fake.emit(user("draw"), stored({ type: "media", set: { ...set, items: [set.items[0]!] } }));
+    await fake.finish();
+    const gallery = within(screen.getByRole("region", { name: "Pictures" }));
+    expect(gallery.getByText("1 image · $0.08")).toBeTruthy();
+    await waitFor(() => expect(fake.client.media).toHaveBeenCalled());
+    expect(screen.queryByRole("img", { name: "harbour-1.png" })).toBeNull();
+    await me.click(gallery.getByRole("button", { name: "Use 1" }));
+    expect(await screen.findByText(/already there/)).toBeTruthy();
+    expect((gallery.getByRole("button", { name: "Use 1" }) as HTMLButtonElement).disabled).toBe(false);
+    errors.mockRestore();
   });
 });

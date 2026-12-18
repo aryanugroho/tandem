@@ -29,7 +29,7 @@ Milestones here are a plan, not the PRD's contract.
 | LzVLYQ | Settings, Permissions and quota | M5 | partial | Choices are only as strict as the default or stricter, bar the thread question. Project pages have no permissions of their own |
 | CgAfo7 | Quota guard | M5 | partial | Card, composer chip and waiting work for outside agents that report a plan window (Claude Code). No Context panel section |
 | Cl4IVF | Quota monitor | M5 | partial | Windows as agents report them, today's estimated API spend for Claude. No menu bar item; other providers' usage is not known |
-| fTetsr | Chat, held back by the spend limit | M5 | partial | Claude calls only; held once the limit is reached, not when a call would cross it; no composer chip or threads panel count yet |
+| fTetsr | Chat, held back by the spend limit | M5 | partial | Claude chat calls are held once the limit is reached, not when a call would cross it (picture requests are checked against their estimate first); no composer chip or threads panel count yet |
 | 0ACYb1 | Out of quota, switch and continue | M5 | partial | Switches between outside agents or to Tandem's own agent, in a new session with the brief, notes and branch. No per-model choices, no rejected-key row, no "N threads waiting" chip |
 | Gn1UMp | Model chooser | M5 | partial | No context size. Notes only for Claude models |
 | UiEjLh | Settings, Providers | M5 | partial | No usage bars (quota), ElevenLabs (media) or "Add provider". "Add ACP agent" (kWvqLL) is built: variables are named, not given values in the form, and Test reports only the asking mode. Ollama's "Models" is in the chooser |
@@ -67,7 +67,7 @@ Milestones here are a plan, not the PRD's contract.
 | EeATGB | Settings, Tandem Bot | M9 | partial | What it can do, enforced in the broker; runs on this Mac on the native runtime only (outside agents have tools the rules cannot see). When it messages you: On, Something needs you (right away or in the next brief), quiet hours (may cross midnight; same two times mean none). Missing: morning brief schedule row, scope, the half-window rule |
 | JaYCzK | Tandem Bot crew | M9 | done | Hats for Duo, Miko and Kura generated from the frame by scripts/companion.py (crew-art.ts); the other companions stay plain |
 | VwymfW | Browser with annotate and comment | M10 | partial | Browser tab (also in the small window): address bar, back, forward, reload, pages on this Mac shown in a sandboxed frame, other pages opened in the user's browser; pen, rectangle, arrow, note and comment pins; comments listed under the page (the frame has them beside it); Send to coordinator sends the marks as words with positions. Missing: no screenshot goes with it (WKWebView snapshot unproven), no page source or DOM, and no engine check on the real Mac. Browser automation stays a non-goal. |
-| tP2TNy | Image generation | M11 | todo |  |
+| tP2TNy | Image generation | M11 | partial | Coordinator tool asks first with the price, then a grid you pick from, More like N, Use N (copies to assets/), spend limit checked before the call; no right-hand detail panel, Warmer light, Crop for mobile, Change prompt, Download all, elapsed time, or inline timing; pictures are not listed in the Artifacts tab yet |
 | WXCiJO | Voice-over | M11 | todo |  |
 | O3UBLs | Video clip | M11 | todo |  |
 | vWRl7T | Terminal output block | M2 | partial | Panel with Find and Open in Terminal, live output and Stop, Run again, saved rule line, working directory |

@@ -1,0 +1,136 @@
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import type { AgentEvent, MediaSet } from "@tandem/core";
+import { ensureStorage, openStore } from "@tandem/store";
+import { defaultBotRules } from "@tandem/tools";
+import { afterAll, describe, expect, it, vi } from "vitest";
+import { MediaError, type MediaService, runTurn, type TurnOptions } from "../src/index.ts";
+import { callTool, fakeProvider, say } from "./fake.ts";
+
+const root = realpathSync(mkdtempSync(path.join(tmpdir(), "tandem-media-")));
+const storageRoot = ensureStorage(path.join(root, "Tandem"));
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+const set: MediaSet = {
+  kind: "image",
+  prompt: "a quiet harbour",
+  model: "image-model",
+  size: "1536x1024",
+  costUsd: 0.08,
+  items: [
+    { id: "a", name: "harbour-1.png", mime: "image/png", size: 10 },
+    { id: "b", name: "harbour-2.png", mime: "image/png", size: 10 },
+  ],
+};
+
+function setup(media: Partial<MediaService> = {}, answer: "once" | "deny" = "once") {
+  const service: MediaService = {
+    blocked: vi.fn(() => null),
+    estimateImages: vi.fn((request) => ({ usd: request.count * 0.04, model: "image-model" })),
+    images: vi.fn(async () => set),
+    ...media,
+  };
+  const store = openStore(":memory:");
+  const session = store.createSession(null);
+  const events: AgentEvent[] = [];
+  const outputs = () => store.messages(session.id).flatMap((message) => (message.role === "tool" ? [message.output] : []));
+  const run = (calls: ReturnType<typeof callTool>) => {
+    const fake = fakeProvider([calls, say("done")]);
+    const options: TurnOptions = {
+      store,
+      provider: fake.provider,
+      storageRoot,
+      sessionId: session.id,
+      text: "make some pictures",
+      signal: new AbortController().signal,
+      approve: async () => answer,
+      emit: (_, event) => events.push(event),
+      media: service,
+    };
+    return runTurn(options).then(() => fake);
+  };
+  return { service, events, outputs, run };
+}
+
+describe("the generate_images tool", () => {
+  it("asks first with the price and the words, makes the pictures, shows them and counts what they cost", async () => {
+    const { service, events, outputs, run } = setup();
+    const fake = await run(callTool("generate_images", { prompt: "  a quiet harbour  ", count: 2, size: "1536x1024", quality: "high" }));
+    expect(fake.requests[0]!.tools.map((tool) => tool.name)).toContain("generate_images");
+    const asked = events.find((event) => event.type === "approval") as Extract<AgentEvent, { type: "approval" }>;
+    expect(asked).toMatchObject({ tool: "generate_images", path: "OpenAI images" });
+    expect(asked.preview).toBe("2 images · 1536x1024 · high · about $0.08 on image-model\n\na quiet harbour");
+    expect(service.images).toHaveBeenCalledWith({ prompt: "a quiet harbour", count: 2, size: "1536x1024", quality: "high" }, expect.any(AbortSignal));
+    expect(events).toContainEqual({ type: "media", set });
+    expect(events).toContainEqual({ type: "usage", inputTokens: 0, outputTokens: 0, cost: 0.08 });
+    expect(outputs()[0]).toBe("Made 2 images for $0.08: harbour-1.png, harbour-2.png. The user sees them in the chat.");
+  });
+
+  it("uses one landscape picture of medium quality when only the words are given, and says one as one", async () => {
+    const { service, outputs, run } = setup({ images: vi.fn(async () => ({ ...set, items: [set.items[0]!] })) });
+    await run(callTool("generate_images", { prompt: "a harbour" }));
+    expect(service.estimateImages).toHaveBeenCalledWith({ prompt: "a harbour", count: 1, size: "1536x1024", quality: "medium" });
+    const asked = (service.images as ReturnType<typeof vi.fn>).mock.calls.length;
+    expect(asked).toBe(1);
+    expect(outputs()[0]).toContain("Made 1 image for");
+  });
+
+  it("makes nothing when the user says no, and tells the model so", async () => {
+    const { service, events, outputs, run } = setup({}, "deny");
+    await run(callTool("generate_images", { prompt: "a harbour" }));
+    expect(service.images).not.toHaveBeenCalled();
+    expect(events.some((event) => event.type === "media")).toBe(false);
+    expect(outputs()[0]).toContain("the user did not want these made");
+  });
+
+  it("counts what a billed reply cost even when its pictures could not be kept", async () => {
+    const { events, outputs, run } = setup({ images: vi.fn(async () => { throw new MediaError("OpenAI did not send pictures this can show.", 0.05); }) });
+    await run(callTool("generate_images", { prompt: "a harbour" }));
+    expect(events).toContainEqual({ type: "usage", inputTokens: 0, outputTokens: 0, cost: 0.05 });
+    expect(outputs()[0]).toContain("did not send pictures");
+    const free = setup({ images: vi.fn(async () => { throw new MediaError("nothing billed"); }) });
+    await free.run(callTool("generate_images", { prompt: "a harbour" }));
+    expect(free.events.some((event) => event.type === "usage")).toBe(false);
+    const plain = setup({ images: vi.fn(async () => { throw new Error("offline"); }) });
+    await plain.run(callTool("generate_images", { prompt: "a harbour" }));
+    expect(plain.events.some((event) => event.type === "usage")).toBe(false);
+  });
+
+  it("looks at the limit again after the card was answered", async () => {
+    const blocked = vi.fn().mockReturnValueOnce(null).mockReturnValueOnce("This would pass today's spend limit.");
+    const { service, outputs, run } = setup({ blocked });
+    await run(callTool("generate_images", { prompt: "a harbour" }));
+    expect(service.images).not.toHaveBeenCalled();
+    expect(outputs()[0]).toContain("pass today's spend limit");
+  });
+
+  it("does not even ask when there is no key or no room under the limit", async () => {
+    const { events, outputs, run } = setup({ blocked: vi.fn(() => "There is no OpenAI key yet.") });
+    await run(callTool("generate_images", { prompt: "a harbour" }));
+    expect(events.some((event) => event.type === "approval")).toBe(false);
+    expect(outputs()[0]).toContain("There is no OpenAI key yet.");
+  });
+
+  it("refuses a request that is empty, too long, too many or of a size it does not know", async () => {
+    for (const bad of [{ prompt: "" }, { prompt: "x".repeat(4001) }, { prompt: "a", count: 5 }, { prompt: "a", count: 1.5 }, { prompt: "a", count: "2" }, { prompt: "a", size: "9x9" }, { prompt: "a", quality: "ultra" }, undefined]) {
+      const { service, outputs, run } = setup();
+      await run(callTool("generate_images", bad));
+      expect(outputs()[0]).toContain("give a prompt of up to 4000 characters");
+      expect(service.images).not.toHaveBeenCalled();
+    }
+  });
+
+  it("is not offered without a service, or to Tandem Bot", async () => {
+    const fake = fakeProvider([say("hi")]);
+    const store = openStore(":memory:");
+    const session = store.createSession(null);
+    const options = { store, provider: fake.provider, storageRoot, sessionId: session.id, text: "hi", signal: new AbortController().signal, approve: async () => "once" as const, emit: () => {} };
+    await runTurn(options);
+    expect(fake.requests[0]!.tools.map((tool) => tool.name)).not.toContain("generate_images");
+    const bot = fakeProvider([say("hi")]);
+    const media: MediaService = { blocked: () => null, estimateImages: () => ({ usd: 0, model: "m" }), images: async () => set };
+    await runTurn({ ...options, provider: bot.provider, media, bot: defaultBotRules });
+    expect(bot.requests[0]!.tools.map((tool) => tool.name)).not.toContain("generate_images");
+  });
+});

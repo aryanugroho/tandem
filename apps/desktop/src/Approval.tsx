@@ -22,6 +22,7 @@ export function Approval({ item, who, running, onAnswer, project, onSaveRule }: 
   const memory = item.tool === "remember";
   const agent = item.tool === "agent";
   const mcp = item.tool === "mcp";
+  const pictures = item.tool === "generate_images";
   const action = command
     ? "run a command in"
     : memory
@@ -30,7 +31,9 @@ export function Approval({ item, who, running, onAnswer, project, onSaveRule }: 
         ? "use my own tools on"
         : mcp
           ? "call"
-          : item.tool === "write_file"
+          : pictures
+            ? "make pictures with"
+            : item.tool === "write_file"
             ? "write"
             : "edit";
   if (item.answer || !running) {
@@ -62,12 +65,12 @@ export function Approval({ item, who, running, onAnswer, project, onSaveRule }: 
       <p>
         I want to {action} {tilde(item.path)}. Allow it?
       </p>
-      <pre className={`selectable overflow-auto rounded-radius-md border border-line bg-surface p-space-3 font-mono text-ui-small whitespace-pre-wrap ${memory || agent || mcp ? "" : "max-h-[160px]"}`}>
+      <pre className={`selectable overflow-auto rounded-radius-md border border-line bg-surface p-space-3 font-mono text-ui-small whitespace-pre-wrap ${memory || agent || mcp || pictures ? "" : "max-h-[160px]"}`}>
         {item.preview}
       </pre>
       <p className="flex items-center gap-space-1 text-ui-meta text-ink-2">
         <CornerDownRight size={12} aria-hidden="true" />
-        Your safety rules ask first: {item.reason}.
+        {pictures ? "Every picture request asks first" : "Your safety rules ask first"}: {item.reason}.
       </p>
       {item.remember && (
         <p className="text-ui-meta text-ink-2">
@@ -79,7 +82,7 @@ export function Approval({ item, who, running, onAnswer, project, onSaveRule }: 
           Allow once
         </button>
         {/* Every memory is asked about on its own. */}
-        {!memory && (
+        {!memory && !pictures && (
           <button type="button" onClick={() => onAnswer(item.approvalId, "turn")} className="h-[26px] rounded-radius-md border border-line bg-surface px-space-3">
             Allow for this plan
           </button>

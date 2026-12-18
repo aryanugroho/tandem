@@ -1723,3 +1723,108 @@ describe("attachments", () => {
     expect(plain.find(({ event }) => event.type === "user")!.event.attachments).toBeUndefined();
   });
 });
+
+describe("pictures", () => {
+  const key = "sk-test-openai-0123456789";
+  const picture = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from("pixels")]);
+  const calls: { url: string; auth: string | null; body: any }[] = [];
+  const images = (async (url: string, init: RequestInit) => {
+    calls.push({ url, auth: new Headers(init.headers).get("authorization"), body: JSON.parse(init.body as string) });
+    return Response.json({ data: [{ b64_json: picture.toString("base64") }], usage: { input_tokens: 10, output_tokens: 1056 } });
+  }) as unknown as typeof fetch;
+  const ask = { type: "tool-call" as const, call: { id: "p1", name: "generate_images", input: { prompt: "a harbour at dawn", count: 1, quality: "medium" } } };
+
+  /** Runs `body` with a daemon of its own, which has (or has no) OpenAI key and makes pictures with `images`. */
+  async function within(name: string, withKey: boolean, body: () => Promise<void>) {
+    const own = await start({ dataDirectory: path.join(root, `${name}-data`), storageRoot: path.join(root, `${name}-storage`), userHome: root, provider, env: withKey ? { OPENAI_API_KEY: key } : {}, keychain: fakeKeychain().run, fetch: images });
+    const previous = daemon;
+    daemon = own;
+    try {
+      await body();
+    } finally {
+      daemon = previous;
+      await own.stop();
+    }
+  }
+  const answers = (events: any[]) => events.map((entry) => entry.event);
+
+  it("makes them only after the user has seen the price, shows them back, and counts what they cost", async () => {
+    await within("pictures", true, async () => {
+      const folder = path.join(root, "pictures-project");
+      mkdirSync(folder);
+      const created = (await call("/projects", { body: { name: "p", folders: [{ path: folder, trusted: true }] } })).body;
+      const id = await newSession(created.id);
+      reply([ask]);
+      const turn = call(`/sessions/${id}/messages`, { body: { text: "draw a harbour" } });
+      let pending: string[] = [];
+      await until(async () => (pending = (await call(`/sessions/${id}`)).body.pending).length === 1);
+      expect(calls).toEqual([]);
+      const asked = (await eventsOf(id)).find((entry) => entry.event.type === "approval")!.event as any;
+      expect(asked).toMatchObject({ tool: "generate_images", path: "OpenAI images" });
+      expect(asked.preview).toContain("1 image · 1536x1024 · medium · about $");
+      await call(`/approvals/${pending[0]}`, { body: { approved: true } });
+      const events = answers((await turn).body as any[]);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]).toMatchObject({ url: "https://api.openai.com/v1/images/generations", auth: `Bearer ${key}`, body: { prompt: "a harbour at dawn", n: 1, quality: "medium", output_format: "png" } });
+      const set = events.find((event) => event.type === "media").set;
+      expect(set).toMatchObject({ kind: "image", prompt: "a harbour at dawn", size: "1536x1024" });
+      expect(set.costUsd).toBeCloseTo((1056 * 30 + 10 * 5) / 1e6, 8);
+      expect(events).toContainEqual({ type: "usage", inputTokens: 0, outputTokens: 0, cost: set.costUsd });
+      expect(JSON.stringify(events)).not.toContain(key);
+
+      const shown = await fetchBytes(`/media/${set.items[0].id}`);
+      expect(shown.bytes).toEqual(picture);
+      expect(shown.headers).toMatchObject({ "content-type": "image/png", "x-content-type-options": "nosniff", "content-security-policy": "sandbox" });
+      expect((await fetchBytes("/media/not-an-id")).status).toBe(404);
+      expect((await call(`/media/${set.items[0].id}`, { auth: false })).status).toBe(401);
+
+      const used = await call(`/media/${set.items[0].id}/use`, { body: { projectId: created.id, name: "Hero 1" } });
+      expect(used).toMatchObject({ status: 201, body: { path: path.join(folder, "assets", "Hero 1.png") } });
+      expect(readFileSync(used.body.path)).toEqual(picture);
+      expect((await call(`/media/${set.items[0].id}/use`, { body: { projectId: created.id, name: "Hero 1" } })).status).toBe(409);
+      expect((await call(`/media/${set.items[0].id}/use`, { body: { projectId: "nope" } })).status).toBe(404);
+      expect((await call("/media/00000000-0000-0000-0000-000000000000/use", { body: { projectId: created.id } })).status).toBe(404);
+      expect((await call(`/media/${set.items[0].id}/use`, { body: {} })).status).toBe(404);
+      // A folder that is read-only is not written to.
+      const readonly = (await call("/projects", { body: { name: "ro", folders: [{ path: path.join(root, "ro"), access: "ro" }] } })).body;
+      const refused = await call(`/media/${set.items[0].id}/use`, { body: { projectId: readonly.id } });
+      expect([refused.status, refused.body.error]).toEqual([409, "this project folder is read-only"]);
+      expect(existsSync(path.join(root, "ro", "assets"))).toBe(false);
+    });
+  });
+
+  it("makes nothing when the user says no", async () => {
+    calls.length = 0;
+    await within("pictures-no", true, async () => {
+      const id = await newSession();
+      reply([ask]);
+      const turn = call(`/sessions/${id}/messages`, { body: { text: "draw" } });
+      let pending: string[] = [];
+      await until(async () => (pending = (await call(`/sessions/${id}`)).body.pending).length === 1);
+      await call(`/approvals/${pending[0]}`, { body: { approved: false } });
+      const events = answers((await turn).body as any[]);
+      expect(events.some((event) => event.type === "media")).toBe(false);
+      expect(calls).toEqual([]);
+    });
+  });
+
+  it("does not ask at all without a key, or when it would pass the day's limit", async () => {
+    calls.length = 0;
+    await within("pictures-nokey", false, async () => {
+      const id = await newSession();
+      reply([ask]);
+      const events = answers(((await call(`/sessions/${id}/messages`, { body: { text: "draw" } })).body) as any[]);
+      expect(events.some((event) => event.type === "approval")).toBe(false);
+      expect(JSON.stringify((await call(`/sessions/${id}`)).body.messages)).toContain("There is no OpenAI key yet");
+    });
+    await within("pictures-limit", true, async () => {
+      expect((await call("/permissions", { body: { dailyLimitUsd: 0.01, limitSpend: true } })).status).toBe(200);
+      const id = await newSession();
+      reply([ask]);
+      const events = answers(((await call(`/sessions/${id}/messages`, { body: { text: "draw" } })).body) as any[]);
+      expect(events.some((event) => event.type === "approval")).toBe(false);
+      expect(JSON.stringify((await call(`/sessions/${id}`)).body.messages)).toContain("pass today's spend limit");
+      expect(calls).toEqual([]);
+    });
+  });
+});

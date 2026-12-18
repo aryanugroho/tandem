@@ -173,6 +173,10 @@ export function createClient(daemon: Connection, fetcher: typeof fetch = fetch) 
     },
     /** What was attached, to show a picture of it. */
     attachment: async (id: string): Promise<Blob> => (await request(`/attachments/${id}`)).blob(),
+    /** A picture the coordinator made. */
+    media: async (id: string): Promise<Blob> => (await request(`/media/${id}`)).blob(),
+    /** Copies a picture into the project's assets folder; answers where it went. */
+    useMedia: (id: string, projectId: string, name?: string) => json<{ path: string }>(`/media/${id}/use`, { projectId, ...(name === undefined ? {} : { name }) }),
     /** Carries the held threads on, on an outside agent or Tandem's own, and reports like `send`. */
     resume: (id: string, onEvent: (event: StoredEvent) => void, runtime?: string, model?: string, from?: string) =>
       stream(`/sessions/${id}/continue`, { runtime, model, from }, onEvent),
