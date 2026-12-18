@@ -492,7 +492,7 @@ describe("the desktop UI, end to end", () => {
     await page.getByRole("complementary", { name: "Morning brief" }).getByText("All quiet. Nothing changed.").waitFor();
     await shot("jobs");
     // Beside the chat, Tandem Bot shows what it looks at: its jobs, and watches once there is a server that can be read.
-    await page.getByRole("button", { name: "Chat" }).click();
+    await page.getByRole("button", { name: "Chat", exact: true }).click();
     const watching = page.getByRole("complementary", { name: "Watching" });
     await watching.getByText("Nothing watched yet.").waitFor();
     await watching.getByRole("region", { name: "On a schedule" }).getByText("Morning brief").waitFor();
