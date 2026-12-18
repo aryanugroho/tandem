@@ -6,6 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AgentForm, Client, McpItem, McpRule, McpList, McpTest } from "../src/api.ts";
 import { App, pollMilliseconds } from "../src/App.tsx";
+import { followTheme } from "../src/prefs.ts";
 import type { ProjectDetails } from "../src/api.ts";
 import { connection } from "../src/connect.ts";
 import { BrandMark } from "../src/parts.tsx";
@@ -1129,6 +1130,78 @@ describe("what an answer drew on", () => {
   });
 });
 
+describe("appearance and startup", () => {
+  const mac = (dark: boolean) => {
+    const changed: (() => void)[] = [];
+    const query = { matches: dark, addEventListener: (_: string, heard: () => void) => changed.push(heard), removeEventListener: vi.fn() };
+    vi.spyOn(window, "matchMedia").mockReturnValue(query as unknown as MediaQueryList);
+    return {
+      turn: (next: boolean) =>
+        act(() => {
+          query.matches = next;
+          changed.forEach((heard) => heard());
+        }),
+    };
+  };
+  const theme = () => document.documentElement.dataset["theme"];
+  const general = async (me: ReturnType<typeof userEvent.setup>) => {
+    await me.click(screen.getByRole("button", { name: "Settings" }));
+    await me.click(screen.getByRole("button", { name: "General" }));
+  };
+
+  it("follows the Mac until a theme is chosen", async () => {
+    const me = userEvent.setup();
+    const system = mac(true);
+    const stop = followTheme();
+    const view = render(<App client={fakeClient().client} pickFolder={noFolder} />);
+    expect(theme()).toBe("dark");
+    system.turn(false);
+    expect(theme()).toBe("light");
+    await general(me);
+    await me.click(screen.getByRole("button", { name: "Dark" }));
+    expect(theme()).toBe("dark");
+    expect(screen.getByRole("button", { name: "Dark" }).getAttribute("aria-pressed")).toBe("true");
+    system.turn(false);
+    expect(theme()).toBe("dark");
+    await me.click(screen.getByRole("button", { name: "System" }));
+    expect(theme()).toBe("light");
+    view.unmount();
+    stop();
+    vi.restoreAllMocks();
+  });
+
+  it("opens at Home, or at the last chat when asked to", async () => {
+    const me = userEvent.setup();
+    const fake = fakeClient();
+    const first = render(<App start="home" client={fake.client} pickFolder={noFolder} />);
+    await general(me);
+    await me.selectOptions(screen.getByRole("combobox", { name: "Open to" }), "chat");
+    first.unmount();
+    // Nothing to go back to yet.
+    const second = render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.type(message(), "hi{Enter}");
+    await fake.finish();
+    second.unmount();
+    fake.client.events.mockResolvedValue([user("hi")]);
+    fake.sessions.push({ id: "s1", projectId: null, title: "An old chat" });
+    render(<App start="home" client={fake.client} pickFolder={noFolder} />);
+    expect(await screen.findByText("hi")).toBeTruthy();
+    expect(fake.client.events).toHaveBeenLastCalledWith("s1");
+    cleanup();
+
+    // A chat that is gone, or a choice this version does not know, leaves Home.
+    for (const [key, value] of [["tandem.lastChat", "gone"], ["tandem.openTo", "elsewhere"]] as const) {
+      localStorage.setItem(key, value);
+      fake.client.events.mockClear();
+      render(<App start="home" client={fake.client} pickFolder={noFolder} />);
+      expect(await screen.findByRole("heading", { name: "Home" })).toBeTruthy();
+      expect(fake.client.events).not.toHaveBeenCalled();
+      cleanup();
+    }
+    localStorage.clear();
+  });
+});
+
 describe("header and composer", () => {
   it("shows what the chat cost, and says so when a price is unknown", async () => {
     const me = userEvent.setup();
@@ -1885,6 +1958,27 @@ describe("search", () => {
     const active = () => dialog().getByRole("option", { selected: true }).textContent;
     return { me, fake, dialog, active };
   };
+
+  it("finds what agents and other tools made, and shows it in Finder", async () => {
+    const { me, fake, dialog } = await open();
+    const made = (path: string, projectId: string | null) => ({ path, tool: "tandem" as const, kind: "artifact" as const, title: path.split("/").at(-1)!, at: now, messages: 0, source: path, projectId, copied: true });
+    await me.keyboard("{Escape}");
+    fake.client.artifacts.mockResolvedValue([made("/store/artifacts/tandem/Restore plan.md", "p1"), made("/store/artifacts/restore notes.md", null)]);
+    await me.keyboard("{Meta>}k{/Meta}");
+    await me.type(dialog().getByRole("combobox"), "restore");
+    const group = await dialog().findByRole("group", { name: "Artifacts" });
+    expect(within(group).getAllByRole("option")).toHaveLength(2);
+    await me.click(dialog().getByRole("button", { name: "Artifacts" }));
+    await me.click(within(await dialog().findByRole("group", { name: "Artifacts" })).getByRole("option", { name: /Restore plan/ }));
+    expect(fake.client.revealArtifact).toHaveBeenLastCalledWith("/store/artifacts/tandem/Restore plan.md");
+
+    // In one project, only its own.
+    await me.click(screen.getByRole("button", { name: "tandem" }));
+    await me.keyboard("{Meta>}k{/Meta}");
+    await me.type(dialog().getByRole("combobox"), "restore");
+    await me.click(await dialog().findByRole("button", { name: "This project" }));
+    await waitFor(() => expect(within(dialog().getByRole("group", { name: "Artifacts" })).getAllByRole("option")).toHaveLength(1));
+  });
 
   it("lists where to jump with nothing typed", async () => {
     const { me, dialog } = await open();

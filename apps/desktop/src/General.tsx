@@ -1,0 +1,66 @@
+import { type ReactNode, useState } from "react";
+import { type OpenTo, openTo, saveOpenTo, saveTheme, type Theme, theme } from "./prefs.ts";
+
+const themes: [Theme, string][] = [
+  ["system", "System"],
+  ["light", "Light"],
+  ["dark", "Dark"],
+];
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section aria-label={title} className="flex flex-col gap-space-2">
+      <h3 className="text-ui-label text-ink-2">{title}</h3>
+      <div className="rounded-radius-ml border border-line px-space-4">{children}</div>
+    </section>
+  );
+}
+
+export function General() {
+  const [look, setLook] = useState(theme);
+  const [start, setStart] = useState(openTo);
+  return (
+    <>
+      <Section title="Appearance">
+        <div className="flex h-[48px] items-center gap-space-3">
+          <span id="theme" className="flex-1">
+            Theme
+          </span>
+          <div role="group" aria-labelledby="theme" className="flex gap-space-1 rounded-radius-md bg-bg p-space-1">
+            {themes.map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={look === value}
+                onClick={() => {
+                  saveTheme(value);
+                  setLook(value);
+                }}
+                className={`h-[24px] rounded-radius-sm border px-space-3 ${look === value ? "border-line bg-surface font-semibold shadow-sm" : "border-transparent text-ink-2"}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </Section>
+      <Section title="Startup">
+        <label className="flex h-[48px] items-center gap-space-3">
+          <span className="flex-1">Open to</span>
+          <select
+            value={start}
+            onChange={(event) => {
+              const value = event.target.value as OpenTo;
+              saveOpenTo(value);
+              setStart(value);
+            }}
+            className="h-[28px] rounded-radius-md border border-line bg-surface px-space-2"
+          >
+            <option value="home">Home</option>
+            <option value="chat">Last chat</option>
+          </select>
+        </label>
+      </Section>
+    </>
+  );
+}

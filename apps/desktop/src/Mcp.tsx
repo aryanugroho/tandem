@@ -152,7 +152,7 @@ function AddServer({ client, projectId, onClose, onAdded, onError }: FormProps) 
   const writes = tested && tested !== "testing" ? tested.tools.filter((tool) => tool.writes).map((tool) => tool.name) : [];
   const named = variable.trim().split(/[\s,]+/).filter(Boolean);
   return (
-    <div className="fixed inset-0 z-20 flex items-center justify-center bg-ink/30">
+    <div className="fixed inset-0 z-20 flex items-center justify-center bg-shadow">
       <form role="dialog" aria-modal="true" aria-label="Add an MCP server" onSubmit={add} className="flex max-h-[90vh] w-[480px] flex-col gap-space-3 overflow-y-auto rounded-radius-ml bg-surface p-space-5 shadow-xl">
         <div className="flex items-start gap-space-3">
           <span className="flex size-[28px] shrink-0 items-center justify-center rounded-radius-md bg-accent-bg text-accent">
@@ -227,7 +227,7 @@ function AddServer({ client, projectId, onClose, onAdded, onError }: FormProps) 
             <RefreshCw size={14} aria-hidden="true" />
             Test
           </button>
-          <button type="submit" className="h-[30px] rounded-radius-md bg-accent px-space-3 text-ui-strong text-surface">
+          <button type="submit" className="h-[30px] rounded-radius-md bg-primary px-space-3 text-ui-strong text-on-primary">
             Add server
           </button>
         </div>

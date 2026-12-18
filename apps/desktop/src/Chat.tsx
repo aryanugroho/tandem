@@ -92,7 +92,7 @@ function Plan({ item, view, running, onAnswer, onOpenThread }: PlanProps) {
       )}
       {waiting && (
         <div className="flex items-center gap-space-2">
-          <button type="button" onClick={() => onAnswer(item.planId, true)} className="h-[26px] rounded-radius-md bg-accent px-space-3 text-ui-strong text-surface">
+          <button type="button" onClick={() => onAnswer(item.planId, true)} className="h-[26px] rounded-radius-md bg-primary px-space-3 text-ui-strong text-on-primary">
             Start {item.tasks.length === 1 ? "thread" : `${item.tasks.length} threads`}
           </button>
           <button type="button" onClick={() => onAnswer(item.planId, false)} className="h-[26px] rounded-radius-md px-space-2">

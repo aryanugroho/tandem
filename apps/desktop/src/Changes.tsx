@@ -93,7 +93,7 @@ function Undo({ label, path, client, checkpoint, root, onDone, onError, classNam
           </ul>
           <div className="flex flex-wrap items-center gap-space-2">
             {safe > 0 && (
-              <button type="button" onClick={() => run("keep")} className="h-[28px] rounded-radius-md bg-accent px-space-3 text-ui-strong text-surface">
+              <button type="button" onClick={() => run("keep")} className="h-[28px] rounded-radius-md bg-primary px-space-3 text-ui-strong text-on-primary">
                 Undo {plural(safe)}, keep my edit
               </button>
             )}

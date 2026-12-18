@@ -171,7 +171,7 @@ export function ProjectTab({ tab, client, projectId, pickFolder, onChanged, onEr
               onChange={(event) => setPinning(event.target.value)}
               className="h-[26px] flex-1 rounded-radius-md border border-line bg-surface px-space-2"
             />
-            <button type="submit" className="h-[26px] rounded-radius-md bg-accent px-space-3 text-ui-strong text-surface">
+            <button type="submit" className="h-[26px] rounded-radius-md bg-primary px-space-3 text-ui-strong text-on-primary">
               Add
             </button>
             <button type="button" onClick={() => setPinning(null)} className="h-[26px] px-space-3">

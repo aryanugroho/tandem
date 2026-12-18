@@ -14,6 +14,7 @@ import { Sidebar } from "./Sidebar.tsx";
 import { ThreadsPanel } from "./Threads.tsx";
 import { ArtifactsPanel, FoundCard, type PanelTab, PanelTabs } from "./Artifacts.tsx";
 import { type FileOpener, SourcesPanel } from "./Sources.tsx";
+import { lastChatKey, openTo } from "./prefs.ts";
 import { compactCount, deriveView, tilde, spent, type Source } from "./view.ts";
 import { filled, open, openWindows, resetText, usedText } from "./windows.ts";
 
@@ -287,6 +288,19 @@ export function App({ client, pickFolder, start }: { client: Client; pickFolder:
     show(null);
   };
 
+  // The chat last looked at is where the app opens again, when Settings says so.
+  useEffect(() => void (sessionId && localStorage.setItem(lastChatKey, sessionId)), [sessionId]);
+  const elsewhere = useRef(false);
+  elsewhere.current = !!settings || searching;
+  useEffect(() => {
+    if (start !== "home" || openTo() !== "chat") return;
+    // Only as the window opens, and only a chat that is still there, unless something else was opened by then.
+    void client.sessions().then((known) => {
+      const last = known.find((chat) => chat.id === localStorage.getItem(lastChatKey));
+      if (last && !shown.current && !elsewhere.current) openChat(last.id, last.projectId);
+    }, fail);
+  }, []);
+
   useEffect(() => {
     const keys = (event: KeyboardEvent) => {
       if (!event.metaKey || event.altKey || event.ctrlKey) return;
@@ -484,10 +498,10 @@ export function App({ client, pickFolder, start }: { client: Client; pickFolder:
       {!compact && nav}
       {drawer && (
         <div className="fixed inset-0 z-20 flex">
-          <div ref={drawerBox} role="dialog" aria-label="Navigation" onKeyDown={(event) => event.key === "Escape" && setDrawerOpen(false)} className="flex bg-bg shadow-lg">
+          <div ref={drawerBox} role="dialog" aria-label="Navigation" onKeyDown={(event) => event.key === "Escape" && setDrawerOpen(false)} className="flex bg-ground shadow-lg">
             {nav}
           </div>
-          <button type="button" aria-label="Hide sidebar" onClick={() => setDrawerOpen(false)} className="flex-1 bg-ink/20" />
+          <button type="button" aria-label="Hide sidebar" onClick={() => setDrawerOpen(false)} className="flex-1 bg-shadow" />
         </div>
       )}
       <main inert={drawer} className="flex min-w-0 flex-1 flex-col">

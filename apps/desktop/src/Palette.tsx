@@ -1,6 +1,6 @@
-import type { SearchResults } from "@tandem/core";
+import type { Artifact, SearchResults } from "@tandem/core";
 import type { Project } from "@tandem/store";
-import { Brain, Code, MessageCircle, Plus, Search, Split } from "@wonderblok/icons/react";
+import { Brain, Code, FileText, MessageCircle, Plus, Search, Split } from "@wonderblok/icons/react";
 import { type KeyboardEvent, type ReactNode, useEffect, useState } from "react";
 import type { Client } from "./api.ts";
 import { StateIcon, stateLabel } from "./parts.tsx";
@@ -11,6 +11,7 @@ const filters = [
   ["project", "This project"],
   ["chats", "Chats"],
   ["threads", "Threads"],
+  ["artifacts", "Artifacts"],
   ["files", "Files"],
   ["memory", "Memory"],
 ] as const;
@@ -42,6 +43,17 @@ export function Palette({ client, projects, projectId, sessionId, onClose, onCha
   const [filter, setFilter] = useState<Filter>("all");
   const [answer, setAnswer] = useState<{ query: string; scope: string | null; data: SearchResults } | null>(null);
   const [active, setActive] = useState(0);
+  const [artifacts, setArtifacts] = useState<Artifact[]>([]);
+  // Listed once per opening: it walks folders, and typing only narrows it.
+  useEffect(
+    () =>
+      void client.artifacts().then((found) => {
+        setArtifacts(found);
+        // Rows moved, so the one picked by place is another one now.
+        setActive(0);
+      }, onError),
+    [client, onError],
+  );
   const query = typed.trim();
   const scope = query && filter === "project" ? projectId : null;
 
@@ -101,6 +113,19 @@ export function Palette({ client, projects, projectId, sessionId, onClose, onCha
     return [
       ...(wanted("threads") ? next.threads.map((thread) => threadRow("Threads", thread, `${stateLabel(thread.status as ThreadState).toLowerCase()} · ${nameOf(thread.projectId)}`)) : []),
       ...(wanted("chats") ? next.chats.map((chat) => chatRow("Chats", chat, `${nameOf(chat.projectId)} · ${ago(chat.at, now)}`)) : []),
+      ...(wanted("artifacts") && query.length > 1
+        ? artifacts
+            .filter((each) => (!scope || each.projectId === scope) && each.title.toLowerCase().includes(query.toLowerCase()))
+            .slice(0, 8)
+            .map((each) => ({
+              id: `artifact ${each.path}`,
+              group: "Artifacts",
+              icon: icon(<FileText size={14} aria-hidden="true" />),
+              title: each.title,
+              meta: `${nameOf(each.projectId)} · ${ago(each.at, now)}`,
+              open: then(() => void client.revealArtifact(each.path).catch(onError)),
+            }))
+        : []),
       ...(wanted("files")
         ? next.files.map((file) => ({
             id: `file ${file.root}/${file.path}`,
@@ -179,7 +204,7 @@ export function Palette({ client, projects, projectId, sessionId, onClose, onCha
   };
 
   return (
-    <div className="fixed inset-0 z-30 flex items-start justify-center bg-ink/20 px-space-3 pt-[110px]" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+    <div className="fixed inset-0 z-30 flex items-start justify-center bg-shadow px-space-3 pt-[110px]" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
       <div role="dialog" aria-modal="true" aria-label="Search" onKeyDown={keys} className="flex max-h-[75vh] w-full max-w-[600px] flex-col overflow-hidden rounded-radius-ml bg-surface shadow-xl">
         <div className="flex items-center gap-space-2 px-space-4 py-space-3">
           <Search size={16} className="shrink-0 text-ink-2" aria-hidden="true" />
@@ -222,7 +247,7 @@ export function Palette({ client, projects, projectId, sessionId, onClose, onCha
               <div className="flex gap-space-4 overflow-x-auto">
                 {projects.map((project) => (
                   <button key={project.id} type="button" onClick={then(() => onProject(project.id))} className="flex w-[72px] shrink-0 flex-col items-center gap-space-1">
-                    <span aria-hidden="true" className={`flex size-[48px] items-center justify-center rounded-radius-md font-semibold ${project.id === projectId ? "bg-accent text-surface" : "border border-line"}`}>
+                    <span aria-hidden="true" className={`flex size-[48px] items-center justify-center rounded-radius-md font-semibold ${project.id === projectId ? "bg-primary text-on-primary" : "border border-line"}`}>
                       {project.name.slice(0, 1).toUpperCase()}
                     </span>
                     <span className="w-full truncate text-ui-meta">{project.name}</span>

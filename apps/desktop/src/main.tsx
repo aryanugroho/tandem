@@ -6,6 +6,10 @@ import { createClient } from "./api.ts";
 import { App } from "./App.tsx";
 import "./app.css";
 import { connection } from "./connect.ts";
+import { followTheme } from "./prefs.ts";
+
+// Before anything is drawn, the start-up error included.
+followTheme();
 
 const root = createRoot(document.getElementById("root")!);
 

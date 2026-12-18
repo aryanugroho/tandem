@@ -59,7 +59,7 @@ function Checkout({ thread, onOpen, onRemove }: { thread: ThreadView } & Pick<Pr
             if (event.target.value === "copy") void navigator.clipboard.writeText(worktree.path);
             else onOpen(thread.id, event.target.value);
           }}
-          className="h-[26px] rounded-radius-md bg-accent px-space-2 text-ui-strong text-surface"
+          className="h-[26px] rounded-radius-md bg-primary px-space-2 text-ui-strong text-on-primary"
         >
           <option value="" disabled>
             Open in

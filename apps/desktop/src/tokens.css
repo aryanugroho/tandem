@@ -138,3 +138,59 @@
   --font-sans: "Geist Variable", system-ui, sans-serif;
   --font-mono: "Geist Mono Variable", ui-monospace, monospace;
 }
+
+/* The window and sidebar, and the main action. The canvas names these ground and primary. */
+@theme {
+  --color-ground: #F4F3EF;
+  --color-primary: #3550D8;
+  --color-on-primary: #FFFFFF;
+  --color-island: #FFFFFF;
+  /* The Tandem mark, the same in every theme. */
+  --color-mark: #3550D8;
+  --color-on-mark: #FFFFFF;
+}
+
+/* Dark mode: the canvas "dk-" tokens under the same names. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-accent: #8CA2F0;
+  --color-accent-bg: #2B3150;
+  --color-bg: #232323;
+  --color-ground: #131313;
+  --color-surface: #181818;
+  --color-surface-0: #18181800;
+  --color-line: #333333;
+  --color-ink: #EDEDED;
+  --color-ink-2: #A0A0A0;
+  --color-primary: #ECECEC;
+  --color-on-primary: #141414;
+  --color-island: #232323;
+  --color-ok: #5CC48F;
+  --color-ok-bg: #1C2E24;
+  --color-warn: #E6B450;
+  --color-warn-bg: #332B1A;
+  --color-danger: #F07A6E;
+  --color-danger-bg: #3A2220;
+  --color-shadow: #00000080;
+  --color-brand-anthropic: #EDEDED;
+  --color-brand-cursor: #EDEDED;
+  --color-brand-elevenlabs: #EDEDED;
+  --color-brand-github: #EDEDED;
+  --color-brand-notion: #EDEDED;
+  --color-brand-ollama: #EDEDED;
+  --color-brand-openai: #EDEDED;
+  --color-pp-amber-bg: #33291D;
+  --color-pp-blue-bg: #272B3A;
+  --color-pp-dusk-bg: #272A33;
+  --color-pp-gold-bg: #332E1C;
+  --color-pp-lilac-bg: #2B2738;
+  --color-pp-mint-bg: #1F302A;
+  --color-pp-rose-bg: #352427;
+  --color-pp-sand-bg: #302A21;
+  --color-pp-sky-bg: #202D38;
+  --color-pp-teal-bg: #1F2E33;
+}
+/* A shadow hardly shows on dark, so what floats gets an edge. Its fill stays, so what is selected inside shows. */
+:root[data-theme="dark"] :is(.shadow-lg, .shadow-xl).bg-surface {
+  border: 1px solid var(--color-line);
+}

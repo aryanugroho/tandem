@@ -134,7 +134,7 @@ export function FoundCard({ count, project, busy, onUse }: { count: number; proj
       </h3>
       <p className="text-ink-2">Copy them into storage so that threads can read them, or only list them under Artifacts and leave them where they are.</p>
       <div className="flex gap-space-2">
-        <button type="button" disabled={busy} onClick={() => onUse("copy")} className="h-[28px] rounded-radius-md bg-accent px-space-3 font-semibold text-surface disabled:opacity-40">
+        <button type="button" disabled={busy} onClick={() => onUse("copy")} className="h-[28px] rounded-radius-md bg-primary px-space-3 font-semibold text-on-primary disabled:opacity-40">
           Import into storage
         </button>
         <button type="button" disabled={busy} onClick={() => onUse("link")} className="h-[28px] rounded-radius-md border border-line bg-surface px-space-3 disabled:opacity-40">
