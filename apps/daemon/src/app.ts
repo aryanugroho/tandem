@@ -626,6 +626,7 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
         const body = await readBody(request);
         const project = store.project(String(body["projectId"] ?? ""));
         if (!project?.folders[0]) throw new HttpError(404, "unknown project");
+        if (project.folders[0].access === "ro") throw new HttpError(409, "this project folder is read-only");
         try {
           return sendJson(response, 201, { path: media.use(id!, project.folders[0].path, typeof body["name"] === "string" ? body["name"] : undefined) });
         } catch (error) {

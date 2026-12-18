@@ -2,12 +2,12 @@ import { randomUUID } from "node:crypto";
 import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { MediaItem, MediaSet } from "@tandem/core";
-import type { ImageRequest, MediaService } from "@tandem/agent";
+import { type ImageRequest, MediaError, type MediaService } from "@tandem/agent";
 import { apiHosts } from "@tandem/providers";
 import { canonicalPath, isInside, redact } from "@tandem/tools";
 import { safeName } from "./attachments.ts";
 
-export class MediaError extends Error {}
+export { MediaError };
 
 /** The model that makes pictures. */
 export const imageModel = "gpt-image-2.6-flare";
@@ -103,18 +103,25 @@ export function createMedia({ storageRoot, key, room, fetch: get = fetch }: Medi
         if (signal.aborted) throw error;
         throw new MediaError("Could not reach OpenAI.");
       }
-      const made = (reply.data ?? []).flatMap((each) => (typeof each.b64_json === "string" ? [Buffer.from(each.b64_json, "base64")] : []));
-      if (made.length === 0 || made.some((bytes) => bytes.length > maxImageBytes || !bytes.subarray(0, 8).equals(png))) throw new MediaError("OpenAI did not send pictures this can show.");
-      mkdirSync(folder, { recursive: true, mode: 0o700 });
-      const stem = safeName(request.prompt.split(/\s+/).slice(0, 4).join(" ")).replace(/\s+/g, "-").toLowerCase();
-      const items = made.map((bytes, index): MediaItem => {
-        const id = randomUUID();
-        const name = `${stem}-${index + 1}.png`;
-        writeFileSync(path.join(folder, `${id}.png`), bytes, { mode: 0o600 });
-        writeFileSync(path.join(folder, `${id}.json`), JSON.stringify({ kind: "image", name, prompt: request.prompt, model: imageModel, size: request.size, quality: request.quality }), { mode: 0o600 });
-        return { id, name, mime: "image/png", size: bytes.length };
-      });
-      return { kind: "image", prompt: request.prompt, model: imageModel, size: request.size, costUsd: costOf(reply.usage, request), items };
+      // OpenAI has billed for this reply, so a failure from here on still carries its cost.
+      const costUsd = costOf(reply.usage, request);
+      try {
+        // Only as many as were asked for are kept.
+        const made = (reply.data ?? []).flatMap((each) => (typeof each.b64_json === "string" ? [Buffer.from(each.b64_json, "base64")] : [])).slice(0, request.count);
+        if (made.length === 0 || made.some((bytes) => bytes.length > maxImageBytes || !bytes.subarray(0, 8).equals(png))) throw new MediaError("OpenAI did not send pictures this can show.", costUsd);
+        mkdirSync(folder, { recursive: true, mode: 0o700 });
+        const stem = safeName(request.prompt.split(/\s+/).slice(0, 4).join(" ")).replace(/\s+/g, "-").toLowerCase();
+        const items = made.map((bytes, index): MediaItem => {
+          const id = randomUUID();
+          const name = `${stem}-${index + 1}.png`;
+          writeFileSync(path.join(folder, `${id}.png`), bytes, { mode: 0o600 });
+          writeFileSync(path.join(folder, `${id}.json`), JSON.stringify({ kind: "image", name, prompt: request.prompt, model: imageModel, size: request.size, quality: request.quality }), { mode: 0o600 });
+          return { id, name, mime: "image/png", size: bytes.length };
+        });
+        return { kind: "image", prompt: request.prompt, model: imageModel, size: request.size, costUsd, items };
+      } catch (error) {
+        throw error instanceof MediaError ? error : new MediaError("Could not keep the pictures.", costUsd);
+      }
     },
   };
 

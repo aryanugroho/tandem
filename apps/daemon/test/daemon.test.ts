@@ -1785,6 +1785,11 @@ describe("pictures", () => {
       expect((await call(`/media/${set.items[0].id}/use`, { body: { projectId: "nope" } })).status).toBe(404);
       expect((await call("/media/00000000-0000-0000-0000-000000000000/use", { body: { projectId: created.id } })).status).toBe(404);
       expect((await call(`/media/${set.items[0].id}/use`, { body: {} })).status).toBe(404);
+      // A folder that is read-only is not written to.
+      const readonly = (await call("/projects", { body: { name: "ro", folders: [{ path: path.join(root, "ro"), access: "ro" }] } })).body;
+      const refused = await call(`/media/${set.items[0].id}/use`, { body: { projectId: readonly.id } });
+      expect([refused.status, refused.body.error]).toEqual([409, "this project folder is read-only"]);
+      expect(existsSync(path.join(root, "ro", "assets"))).toBe(false);
     });
   });
 

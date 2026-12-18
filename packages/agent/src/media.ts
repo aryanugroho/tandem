@@ -3,6 +3,14 @@ import type { AgentEvent, Answer, MediaSet, Tool } from "@tandem/core";
 
 export const imageSizes = ["1024x1024", "1536x1024", "1024x1536"] as const;
 export const imageQualities = ["low", "medium", "high"] as const;
+/** A request that could not be finished. `costUsd` is what a reply already billed before it failed. */
+export class MediaError extends Error {
+  costUsd: number;
+  constructor(message: string, costUsd = 0) {
+    super(message);
+    this.costUsd = costUsd;
+  }
+}
 export const maxImages = 4;
 export const maxPromptChars = 4000;
 export type ImageRequest = { prompt: string; count: number; size: (typeof imageSizes)[number]; quality: (typeof imageQualities)[number] };
@@ -61,7 +69,14 @@ export function imageTool(options: { media: MediaService; emit(threadId: string 
       const answer = await approve(approvalId, signal);
       emit(null, { type: "approval-answer", approvalId, answer });
       if (answer === "deny") throw new Error("the user did not want these made");
-      const set = await media.images(request, signal);
+      // The card may have waited a long time, so the day's limit is looked at again.
+      const late = media.blocked(usd);
+      if (late) throw new Error(late);
+      const set = await media.images(request, signal).catch((error: unknown) => {
+        // A reply that was billed counts, even when what came with it could not be kept.
+        if (error instanceof MediaError && error.costUsd > 0) emit(null, { type: "usage", inputTokens: 0, outputTokens: 0, cost: error.costUsd });
+        throw error;
+      });
       emit(null, { type: "media", set });
       // Counted with the day's other spending.
       emit(null, { type: "usage", inputTokens: 0, outputTokens: 0, cost: set.costUsd });

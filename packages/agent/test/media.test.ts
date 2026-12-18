@@ -5,7 +5,7 @@ import type { AgentEvent, MediaSet } from "@tandem/core";
 import { ensureStorage, openStore } from "@tandem/store";
 import { defaultBotRules } from "@tandem/tools";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { type MediaService, runTurn, type TurnOptions } from "../src/index.ts";
+import { MediaError, type MediaService, runTurn, type TurnOptions } from "../src/index.ts";
 import { callTool, fakeProvider, say } from "./fake.ts";
 
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "tandem-media-")));
@@ -82,6 +82,27 @@ describe("the generate_images tool", () => {
     expect(service.images).not.toHaveBeenCalled();
     expect(events.some((event) => event.type === "media")).toBe(false);
     expect(outputs()[0]).toContain("the user did not want these made");
+  });
+
+  it("counts what a billed reply cost even when its pictures could not be kept", async () => {
+    const { events, outputs, run } = setup({ images: vi.fn(async () => { throw new MediaError("OpenAI did not send pictures this can show.", 0.05); }) });
+    await run(callTool("generate_images", { prompt: "a harbour" }));
+    expect(events).toContainEqual({ type: "usage", inputTokens: 0, outputTokens: 0, cost: 0.05 });
+    expect(outputs()[0]).toContain("did not send pictures");
+    const free = setup({ images: vi.fn(async () => { throw new MediaError("nothing billed"); }) });
+    await free.run(callTool("generate_images", { prompt: "a harbour" }));
+    expect(free.events.some((event) => event.type === "usage")).toBe(false);
+    const plain = setup({ images: vi.fn(async () => { throw new Error("offline"); }) });
+    await plain.run(callTool("generate_images", { prompt: "a harbour" }));
+    expect(plain.events.some((event) => event.type === "usage")).toBe(false);
+  });
+
+  it("looks at the limit again after the card was answered", async () => {
+    const blocked = vi.fn().mockReturnValueOnce(null).mockReturnValueOnce("This would pass today's spend limit.");
+    const { service, outputs, run } = setup({ blocked });
+    await run(callTool("generate_images", { prompt: "a harbour" }));
+    expect(service.images).not.toHaveBeenCalled();
+    expect(outputs()[0]).toContain("pass today's spend limit");
   });
 
   it("does not even ask when there is no key or no room under the limit", async () => {

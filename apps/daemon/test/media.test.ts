@@ -89,6 +89,26 @@ describe("making pictures", () => {
     await expect(huge.media.service.images(request, signal())).rejects.toThrow("did not send pictures");
   });
 
+  it("carries the cost of a billed reply it could not keep, and keeps no more than were asked for", async () => {
+    const usage = { input_tokens: 20, output_tokens: 3136, input_tokens_details: { text_tokens: 20, image_tokens: 0 } };
+    const bad = setup({ fetch: async () => done([Buffer.from("nope")], usage) });
+    const failure = await bad.media.service.images(request, signal()).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(MediaError);
+    expect((failure as MediaError).costUsd).toBeCloseTo((3136 * 30 + 20 * 5) / 1e6, 8);
+    // A folder where the files go makes the saving fail after the bill.
+    const blocked = setup({ fetch: async () => done([png()], usage) });
+    mkdirSync(path.dirname(blocked.folder), { recursive: true });
+    writeFileSync(blocked.folder, "a file");
+    const saving = await blocked.media.service.images(request, signal()).catch((error: unknown) => error);
+    expect(saving).toMatchObject({ message: "Could not keep the pictures." });
+    expect((saving as MediaError).costUsd).toBeGreaterThan(0);
+    // A refused request cost nothing.
+    const refused = await setup({ fetch: async () => reply({}, 500) }).media.service.images(request, signal()).catch((error: unknown) => error);
+    expect((refused as MediaError).costUsd).toBe(0);
+    const extra = setup({ fetch: async () => done([png("a"), png("b"), png("c")]) });
+    expect((await extra.media.service.images(request, signal())).items).toHaveLength(2);
+  });
+
   it("names pictures from the first words of the prompt, whatever those words are", async () => {
     const { media } = setup({ fetch: async () => done([png()]) });
     const set = await media.service.images({ ...request, count: 1, prompt: "../../etc/passwd <script> now" }, signal());
