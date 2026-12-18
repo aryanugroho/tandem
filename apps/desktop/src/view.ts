@@ -1,4 +1,4 @@
-import type { ThreadWorktree, AgentEvent, FileTouch, Answer, HatName, PlanTask, ToolCall, Variant } from "@tandem/core";
+import type { Attachment, ThreadWorktree, AgentEvent, FileTouch, Answer, HatName, PlanTask, ToolCall, Variant } from "@tandem/core";
 import type { StoredEvent } from "@tandem/store";
 
 export type ThreadState = "running" | "completed" | "failed" | "cancelled" | "interrupted" | "held" | "moved";
@@ -43,7 +43,7 @@ export type ApprovalItem = Omit<Extract<AgentEvent, { type: "approval" }>, "type
 /** The files one message changed. `version` moves whenever they should be read again. */
 export type ChangesItem = { kind: "changes"; seq: number; at: number; checkpoint: number; version: number };
 export type Item =
-  | { kind: "user"; seq: number; at: number; text: string }
+  | { kind: "user"; seq: number; at: number; text: string; attachments?: Attachment[] }
   /** `hat` is the job of the watch whose card sent the message before it. */
   | { kind: "coordinator"; seq: number; at: number; text: string; hat?: HatName }
   | { kind: "context"; seq: number; files: string[] }
@@ -150,7 +150,7 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
     if (event.type === "user") {
       items.push(...unplaced.splice(0));
       originAt = at;
-      items.push({ kind: "user", seq, at, text: event.text });
+      items.push({ kind: "user", seq, at, text: event.text, ...(event.attachments ? { attachments: event.attachments } : {}) });
       hat = event.hat;
     }
     if (event.type === "context" && event.files.length > 0) items.push({ kind: "context", seq, files: event.files });

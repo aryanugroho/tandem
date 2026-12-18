@@ -128,8 +128,10 @@ function fakeClient(overrides: Partial<Client> = {}) {
     addAgent: vi.fn(async (_agent: AgentForm) => ({ ok: true })),
     testAgent: vi.fn(async (_agent: AgentForm) => ({ ok: true, message: "It speaks ACP." })),
     removeAgent: vi.fn(async (_id: string) => ({ ok: true })),
+    attach: vi.fn(async (file: File, _type: string) => ({ id: `id-${file.name}`, name: file.name, mime: "image/png", size: 4 })),
+    attachment: vi.fn(async (_id: string) => new Blob(["png"], { type: "image/png" })),
     send: vi.fn(
-      (_id: string, _text: string, onEvent: (event: StoredEvent) => void, _runtime?: string, _model?: string, _hat?: HatName) =>
+      (_id: string, _text: string, onEvent: (event: StoredEvent) => void, _runtime?: string, _model?: string, _hat?: HatName, _attachments?: string[]) =>
         new Promise<void>((resolve) => {
           state.running = true;
           emit = onEvent;
@@ -3038,5 +3040,125 @@ describe("artifacts", () => {
     } finally {
       Object.defineProperty(window, "innerWidth", { configurable: true, value: before });
     }
+  });
+});
+
+describe("attachments", () => {
+  afterEach(() => localStorage.clear());
+  const picture = new File(["png"], "hero.png", { type: "image/png" });
+  const notes = new File(["# notes"], "notes.md", { type: "" });
+  const stubUrls = () => {
+    const make = vi.fn(() => "blob:preview");
+    const revoke = vi.fn();
+    Object.assign(URL, { createObjectURL: make, revokeObjectURL: revoke });
+    return { make, revoke };
+  };
+
+  it("takes a picked, pasted or dropped file, shows it, lets one go, and sends the rest with the message", async () => {
+    const urls = stubUrls();
+    const fake = fakeClient();
+    const me = userEvent.setup();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await screen.findByRole("option", { name: "tandem" });
+    expect(screen.queryByRole("group", { name: "Attached files" })).toBeNull();
+    // The paperclip opens the picker; what it picks is shown as a chip with a thumbnail for pictures.
+    const picker = screen.getByLabelText("Attach files") as HTMLInputElement;
+    expect(picker.accept).toContain(".png");
+    const opened = vi.spyOn(picker, "click");
+    await me.click(screen.getByRole("button", { name: "Attach" }));
+    expect(opened).toHaveBeenCalled();
+    await me.upload(picker, [picture, notes]);
+    const group = screen.getByRole("group", { name: "Attached files" });
+    expect((within(group).getByAltText("hero.png") as HTMLImageElement).src).toBe("blob:preview");
+    expect(within(group).getByText("notes.md")).toBeTruthy();
+    // A pasted file is attached; pasted text is left alone.
+    fireEvent.paste(message(), { clipboardData: { files: [new File(["gif"], "pasted.gif", { type: "image/gif" })] } });
+    expect(within(group).getByText("pasted.gif")).toBeTruthy();
+    fireEvent.paste(message(), { clipboardData: { files: [] } });
+    expect(within(group).queryAllByRole("button")).toHaveLength(3);
+    // A dropped file is attached too.
+    fireEvent.dragOver(message());
+    fireEvent.drop(message(), { dataTransfer: { files: [new File(["x"], "dropped.txt", { type: "text/plain" })] } });
+    expect(within(group).getByText("dropped.txt")).toBeTruthy();
+    // Taking one out revokes its preview.
+    await me.click(within(group).getByRole("button", { name: "Remove hero.png" }));
+    expect(within(group).queryByText("hero.png")).toBeNull();
+    expect(urls.revoke).toHaveBeenCalledWith("blob:preview");
+    await me.type(message(), "see these{Enter}");
+    await waitFor(() => expect(fake.client.send).toHaveBeenCalled());
+    // The daemon is given each file with its type, a Markdown file with no type by its extension.
+    expect(fake.client.attach.mock.calls.map(([file, type]) => [file.name, type])).toEqual([["notes.md", "text/markdown"], ["pasted.gif", "image/gif"], ["dropped.txt", "text/plain"]]);
+    expect(fake.client.send.mock.calls[0]![6]).toEqual(["id-notes.md", "id-pasted.gif", "id-dropped.txt"]);
+    // Sent, the chips leave the composer.
+    expect(screen.queryByRole("group", { name: "Attached files" })).toBeNull();
+    await fake.finish();
+  });
+
+  it("keeps eight files at most", async () => {
+    stubUrls();
+    const fake = fakeClient();
+    const me = userEvent.setup();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await screen.findByRole("option", { name: "tandem" });
+    await me.upload(screen.getByLabelText("Attach files"), Array.from({ length: 10 }, (_, index) => new File(["x"], `f${index}.txt`, { type: "text/plain" })));
+    expect(within(screen.getByRole("group", { name: "Attached files" })).getAllByRole("button")).toHaveLength(8);
+  });
+
+  it("stops the message when the daemon refuses a file", async () => {
+    stubUrls();
+    const fake = fakeClient({ attach: vi.fn(async () => { throw new Error("the file is larger than 10 MB"); }) });
+    const me = userEvent.setup();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await screen.findByRole("option", { name: "tandem" });
+    // A file the system gives no type, with no known extension, goes with no type; the daemon decides.
+    await me.upload(screen.getByLabelText("Attach files"), [picture]);
+    fireEvent.paste(message(), { clipboardData: { files: [new File(["x"], "README", { type: "" })] } });
+    await me.type(message(), "go{Enter}");
+    expect(await screen.findByText(/larger than 10 MB/)).toBeTruthy();
+    expect(fake.client.send).not.toHaveBeenCalled();
+  });
+
+  it("shows what was sent with a message: a picture read back from the daemon, other files by name", async () => {
+    const urls = stubUrls();
+    const fake = fakeClient();
+    const me = userEvent.setup();
+    const { unmount } = render(<App client={fake.client} pickFolder={noFolder} />);
+    await screen.findByRole("option", { name: "tandem" });
+    await me.upload(screen.getByLabelText("Attach files"), [picture, notes]);
+    await me.type(message(), "see these{Enter}");
+    await waitFor(() => expect(fake.client.send).toHaveBeenCalled());
+    fake.emit(stored({ type: "user", text: "see these", attachments: [
+      { id: "i1", name: "hero.png", mime: "image/png", size: 4 },
+      { id: "i2", name: "notes.md", mime: "text/markdown", size: 7 },
+    ] }));
+    const sent = screen.getByRole("log", { name: "Conversation" });
+    const chips = within(within(sent).getByRole("group", { name: "Attached files" }));
+    expect(await chips.findByAltText("hero.png")).toBeTruthy();
+    expect(chips.getByText("notes.md")).toBeTruthy();
+    expect(fake.client.attachment).toHaveBeenCalledTimes(1);
+    expect(fake.client.attachment).toHaveBeenCalledWith("i1");
+    unmount();
+    expect(urls.revoke).toHaveBeenCalled();
+    await fake.finish();
+  });
+
+  it("keeps the name and icon when a picture cannot be read back, and when it is gone before it arrives", async () => {
+    stubUrls();
+    let arrive: (blob: Blob) => void = () => {};
+    const fake = fakeClient({ attachment: vi.fn(async (id: string) => { if (id === "i1") throw new Error("gone"); return new Promise<Blob>((resolve) => { arrive = resolve; }); }) });
+    const me = userEvent.setup();
+    const { unmount } = render(<App client={fake.client} pickFolder={noFolder} />);
+    await screen.findByRole("option", { name: "tandem" });
+    await me.type(message(), "hi{Enter}");
+    await waitFor(() => expect(fake.client.send).toHaveBeenCalled());
+    fake.emit(stored({ type: "user", text: "hi", attachments: [
+      { id: "i1", name: "broken.png", mime: "image/png", size: 4 },
+      { id: "i3", name: "late.png", mime: "image/png", size: 4 },
+    ] }));
+    expect(await screen.findByText("broken.png")).toBeTruthy();
+    expect(screen.queryByAltText("broken.png")).toBeNull();
+    unmount();
+    arrive(new Blob(["x"]));
+    await fake.finish();
   });
 });

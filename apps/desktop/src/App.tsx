@@ -4,6 +4,7 @@ import { ArrowDown, ArrowLeft, ChevronDown, LoaderCircle, MessageCircle, PanelLe
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { type HatName, shouldTell } from "@tandem/core";
 import type { Client, InboxCard, JobView, RuntimeChoice } from "./api.ts";
+import { typeOf } from "./Attachments.tsx";
 import { ChangesPanel } from "./Changes.tsx";
 import { Transcript } from "./Chat.tsx";
 import { Composer } from "./Composer.tsx";
@@ -181,7 +182,7 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
   );
 
   // `from` carries the threads held on that agent on, instead of sending a message.
-  const send = async (text: string, on = runtime, from?: string, hat?: HatName): Promise<boolean> => {
+  const send = async (text: string, on = runtime, from?: string, hat?: HatName, files: File[] = []): Promise<boolean> => {
     setError("");
     try {
       let id = shown.current;
@@ -192,6 +193,8 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
       setRunning(true);
       setStreaming(true);
       try {
+        // The daemon checks and keeps each file; a refused one stops the message before it goes.
+        const attached = await Promise.all(files.map((file) => client.attach(file, typeOf(file))));
         // A picked model is for one message.
         setPicked("");
         const onEvent = (event: StoredEvent) => {
@@ -200,6 +203,7 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
         // The bot runs on the native runtime only.
         const where = atBot ? undefined : on || undefined;
         if (from) await client.resume(id, onEvent, where, picked || undefined, from);
+        else if (attached.length) await client.send(id, text, onEvent, where, picked || undefined, hat, attached.map((each) => each.id));
         else if (hat) await client.send(id, text, onEvent, where, picked || undefined, hat);
         else await client.send(id, text, onEvent, where, picked || undefined);
       } finally {
@@ -434,7 +438,7 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
         onManageProviders={() => setSettings({ projectId: null, app: "providers" })}
         onError={fail}
         running={running}
-        onSend={(text) => void send(text)}
+        onSend={(text, files) => void send(text, undefined, undefined, undefined, files)}
         onStop={() => void client.cancel(sessionId!).catch(fail)}
       />
     </div>

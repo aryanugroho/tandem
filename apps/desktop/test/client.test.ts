@@ -52,6 +52,17 @@ describe("the desktop client against a real daemon", () => {
     expect(await client.sessions()).toEqual([{ id, projectId: null, title: "hi" }]);
     await client.cancel(id);
   });
+  it("attaches a file, reads it back, and sends its id with a message", async () => {
+    const png = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1])], "shot*é.png", { type: "image/png" });
+    const saved = await client.attach(png, "image/png");
+    expect(saved).toMatchObject({ name: "shot_é.png", mime: "image/png", size: 9 });
+    expect([...new Uint8Array(await (await client.attachment(saved.id)).arrayBuffer())]).toHaveLength(9);
+    await expect(client.attach(new File(["x"], "a.png", { type: "image/png" }), "image/png")).rejects.toThrow("is not image/png");
+    const { id } = await client.createSession(null);
+    const seen: { type: string; attachments?: unknown }[] = [];
+    await client.send(id, "look", (stored) => seen.push(stored.event), undefined, undefined, undefined, [saved.id]);
+    expect(seen[0]).toMatchObject({ type: "user", attachments: [saved] });
+  });
   it("lists, changes and tests MCP servers", async () => {
     expect((await client.mcp(null)).servers).toEqual([]);
     const { id } = await client.addProject("mcp", path.join(root, "app"));
