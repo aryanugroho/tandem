@@ -1252,6 +1252,20 @@ describe("Tandem Bot", () => {
     expect(signed.find(({ event }) => event.type === "user")!.event.hat).toBe("CI Watch");
     expect((await call(`/sessions/${first.id}/events`)).body.find(({ event }: { event: { type: string } }) => event.type === "user" && "hat" in event)).toBeTruthy();
 
+    // When it runs and when it speaks: on, right away, quiet at night.
+    expect((await call("/bot-prefs")).body).toEqual({ on: true, needsYou: "now", quietFrom: "22:00", quietTo: "07:00" });
+    for (const bad of [{ on: "yes" }, { needsYou: "later" }, { quietFrom: "25:00" }, { quietTo: "7:00" }, { quietFrom: 2200 }]) expect((await call("/bot-prefs", { body: bad })).status).toBe(400);
+    expect((await call("/bot-prefs", { body: { needsYou: "brief", quietFrom: "23:30" } })).body).toEqual({ on: true, needsYou: "brief", quietFrom: "23:30", quietTo: "07:00" });
+    expect((await call("/bot-prefs", { body: { needsYou: "now", quietFrom: "22:00" } })).status).toBe(200);
+    const prefsFile = path.join(root, "data", "bot-prefs.json");
+    expect(statSync(prefsFile).mode & 0o777).toBe(0o600);
+    // A file that cannot be read means off, never running on a guess.
+    for (const broken of ["{", '{"on":true}']) {
+      writeFileSync(prefsFile, broken);
+      expect((await call("/bot-prefs")).body).toMatchObject({ on: false });
+    }
+    rmSync(prefsFile);
+
     // A settings file that cannot be read is an error, never looser rules.
     const file = path.join(root, "data", "bot.json");
     expect(statSync(file).mode & 0o777).toBe(0o600);
@@ -1340,6 +1354,14 @@ describe("Tandem Bot jobs", () => {
     await new Promise((resolve) => setTimeout(resolve, 60));
     expect((await jobs())[0].runs).toHaveLength(before);
     await change({ enabled: true });
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect((await jobs())[0].runs).toHaveLength(before);
+    // The same for the whole bot: off over a due time, on again, nothing runs for what it missed.
+    await call("/bot-prefs", { body: { on: false } });
+    now = at(22, "09:00");
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect((await jobs())[0].runs).toHaveLength(before);
+    await call("/bot-prefs", { body: { on: true } });
     await new Promise((resolve) => setTimeout(resolve, 60));
     expect((await jobs())[0].runs).toHaveLength(before);
     // Saying "on" again for a job that is on does not forget a run that came due.
@@ -1533,12 +1555,20 @@ describe("Tandem Bot watches", () => {
     expect((await inbox())[0]!.detail).not.toBe("later");
     clockAt += 10 * 60_000;
     await until(async () => (await inbox())[0]!.detail === "later");
+    // With Tandem Bot off, nothing is looked at by the clock; on again, it catches up.
+    await call("/bot-prefs", { body: { on: false } });
+    seeing([{ id: "e8b", number: 58, title: "while off" }]);
+    clockAt += 10 * 60_000;
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect((await inbox())[0]!.detail).toBe("later");
+    await call("/bot-prefs", { body: { on: true } });
+    await until(async () => (await inbox())[0]!.detail === "while off");
     // Off, it is left alone.
     await change({ enabled: false });
     seeing([{ id: "e9", number: 49, title: "off" }]);
     clockAt += 10 * 60_000;
     await new Promise((resolve) => setTimeout(resolve, 60));
-    expect((await inbox())[0]!.detail).toBe("later");
+    expect((await inbox())[0]!.detail).toBe("while off");
   });
 
   it("is dismissed, and goes with its watch", async () => {

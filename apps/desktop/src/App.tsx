@@ -2,7 +2,7 @@ import type { Project, SessionSummary, StoredEvent } from "@tandem/store";
 import type { Artifact, Home, Quota, QuotaReading } from "@tandem/core";
 import { ArrowDown, ArrowLeft, ChevronDown, LoaderCircle, MessageCircle, PanelLeft, PanelRight, Search } from "@wonderblok/icons/react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import type { HatName } from "@tandem/core";
+import { type HatName, shouldTell } from "@tandem/core";
 import type { Client, InboxCard, JobView, RuntimeChoice } from "./api.ts";
 import { ChangesPanel } from "./Changes.tsx";
 import { Transcript } from "./Chat.tsx";
@@ -52,7 +52,10 @@ const merge = (known: StoredEvent[], more: StoredEvent[]) => {
 /** The shell's folder picker; null when the user closes it. */
 export type PickFolder = () => Promise<string | null>;
 
-export function App({ client, pickFolder, start, shell }: { client: Client; pickFolder: PickFolder; start?: "home"; shell?: Shell }) {
+/** Says a short line out loud (a system banner). The shell does it; there is none in a browser. */
+export type Notify = (title: string, body: string) => void;
+
+export function App({ client, pickFolder, start, shell, notify }: { client: Client; pickFolder: PickFolder; start?: "home"; shell?: Shell; notify?: Notify }) {
   const [model, setModel] = useState("");
   // A model picked in the composer for the next message. Empty follows the coordinator's.
   const [picked, setPicked] = useState("");
@@ -337,6 +340,31 @@ export function App({ client, pickFolder, start, shell }: { client: Client; pick
   // The chat last looked at is where the app opens again, when Settings says so.
   useEffect(() => void (sessionId && localStorage.setItem(lastChatKey, sessionId)), [sessionId]);
   const { peeks, quiet, name: botName } = useCompanion();
+  // A card that needs the user is said out loud once, when the preferences allow it. What was there at the start is
+  // not: Home shows it. The words are the card's template title, never what an event said.
+  const told = useRef<Set<number> | null>(null);
+  const looking = useRef(false);
+  useEffect(() => {
+    if (!notify) return;
+    // One look at a time, so that a second one never takes the cards of the first for new ones.
+    const look = () => {
+      if (looking.current) return;
+      looking.current = true;
+      void Promise.all([client.inbox(), client.botPrefs()]).then(([cards, prefs]) => {
+        const first = told.current === null;
+        const seen = (told.current ??= new Set());
+        const now = new Date();
+        for (const card of cards) {
+          if (seen.has(card.id)) continue;
+          seen.add(card.id);
+          if (!first && shouldTell(card.label, prefs, now.getHours(), now.getMinutes())) notify(card.hat && !quiet ? `${botName} from ${card.hat}` : "Tandem Bot", card.title);
+        }
+      }, () => undefined).finally(() => (looking.current = false));
+    };
+    look();
+    const timer = setInterval(look, pollMilliseconds * 15);
+    return () => clearInterval(timer);
+  }, [client, notify, botName, quiet]);
   const elsewhere = useRef(false);
   elsewhere.current = !!settings || searching;
   useEffect(() => {

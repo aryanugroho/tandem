@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
+import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { createClient } from "./api.ts";
@@ -20,11 +21,18 @@ const root = createRoot(document.getElementById("root")!);
 const daemon = {} as Connection;
 const shell = shellFor((command) => invoke(command), daemon);
 
+// The first banner asks macOS for permission, at the moment there is something to say.
+const say = (title: string, body: string) =>
+  void (async () => {
+    if (!(await isPermissionGranted()) && (await requestPermission()) !== "granted") return;
+    sendNotification({ title, body });
+  })().catch(() => undefined);
+
 async function launch() {
   try {
     Object.assign(daemon, await connection((command) => invoke(command)));
     const client = createClient(daemon);
-    const app = <App start="home" shell={shell} client={client} pickFolder={() => open({ directory: true, title: "Add a project folder" })} />;
+    const app = <App start="home" shell={shell} client={client} pickFolder={() => open({ directory: true, title: "Add a project folder" })} notify={say} />;
     const pickStorage = () => open({ directory: true, title: "Choose where Tandem keeps your work" });
     const first = await needsOnboarding(client);
     root.render(

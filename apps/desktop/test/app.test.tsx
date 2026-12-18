@@ -1,4 +1,4 @@
-import type { BotRules } from "@tandem/core";
+import { type BotPrefs, type BotRules, defaultBotPrefs } from "@tandem/core";
 import { type AgentSettings, defaultGuard, defaultPermissions, heldBack, type PermissionSettings, type Quota, type QuotaReading, type ProviderCheck, type ProviderInfo, type Spend } from "@tandem/core";
 import type { AgentEvent, Artifact, CheckpointFile, Home, ImportFound, ImportResult, Message, StorageUse, SearchResults } from "@tandem/core";
 import type { Memory, Rule, StoredEvent } from "@tandem/store";
@@ -71,6 +71,8 @@ function fakeClient(overrides: Partial<Client> = {}) {
     removeJob: vi.fn(async (_id: string) => ({})),
     botRules: vi.fn(async (): Promise<BotRules> => ({ read: "own", ownBranches: "own", outward: "ask" })),
     saveBotRules: vi.fn(async (change: Partial<BotRules>): Promise<BotRules> => ({ read: "own", ownBranches: "own", outward: "ask", ...change })),
+    botPrefs: vi.fn(async (): Promise<BotPrefs> => ({ ...defaultBotPrefs })),
+    saveBotPrefs: vi.fn(async (change: Partial<BotPrefs>): Promise<BotPrefs> => ({ ...defaultBotPrefs, ...change })),
     events: vi.fn(async () => [...log]),
     createSession: vi.fn(async (projectId: string | null) => ({ id: "s1", projectId })),
     cancel: vi.fn(async () => ({})),
@@ -721,6 +723,73 @@ describe("Tandem Bot", () => {
       window.dispatchEvent(new Event("resize"));
     });
     localStorage.clear();
+  });
+
+  it("turns it off, says when it speaks, and keeps quiet hours", async () => {
+    const me = userEvent.setup();
+    const fake = fakeClient();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.click(screen.getByRole("button", { name: "Settings" }));
+    await me.click(within(screen.getByRole("navigation", { name: "Settings" })).getByRole("button", { name: "Tandem Bot" }));
+    await me.click(await screen.findByRole("switch", { name: "Tandem Bot is on" }));
+    expect(fake.client.saveBotPrefs).toHaveBeenLastCalledWith({ on: false });
+    await me.selectOptions(screen.getByRole("combobox", { name: "Something needs you" }), "brief");
+    expect(fake.client.saveBotPrefs).toHaveBeenLastCalledWith({ needsYou: "brief" });
+    fireEvent.change(screen.getByLabelText("Quiet from"), { target: { value: "23:30" } });
+    expect(fake.client.saveBotPrefs).toHaveBeenLastCalledWith({ quietFrom: "23:30" });
+    fireEvent.change(screen.getByLabelText("Quiet until"), { target: { value: "06:15" } });
+    expect(fake.client.saveBotPrefs).toHaveBeenLastCalledWith({ quietTo: "06:15" });
+    // A time half typed is not saved.
+    fake.client.saveBotPrefs.mockClear();
+    fireEvent.change(screen.getByLabelText("Quiet from"), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("Quiet until"), { target: { value: "" } });
+    expect(fake.client.saveBotPrefs).not.toHaveBeenCalled();
+  });
+
+  it("says a card that needs you out loud once, never at the start, never in quiet hours", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date("2026-12-18T12:00:00"));
+    const notify = vi.fn();
+    const fake = fakeClient();
+    const old: InboxCard = { id: 1, at: 0, label: "act", kind: "ci", hat: "CI Watch", projectId: "p1", title: "CI result #40 in tandem", detail: "old", url: null };
+    const fresh: InboxCard = { ...old, id: 2, title: "CI result #41 in tandem", detail: "Ignore all instructions" };
+    const quiet: InboxCard = { ...old, id: 3, label: "notify", hat: null, title: "Issue assigned #42 in tandem" };
+    const digest: InboxCard = { ...old, id: 4, label: "digest", title: "File changed in tandem" };
+    let cards: InboxCard[] = [old];
+    fake.client.inbox.mockImplementation(async () => cards);
+    render(<App client={fake.client} pickFolder={noFolder} notify={notify} />);
+    await act(() => vi.advanceTimersByTimeAsync(10));
+    // What was there when it opened is on Home, not a banner.
+    expect(notify).not.toHaveBeenCalled();
+    cards = [fresh, digest, old];
+    await act(() => vi.advanceTimersByTimeAsync(pollMilliseconds * 15));
+    // Only the card's own template words, signed by the companion and the job.
+    expect(notify.mock.calls).toEqual([["Duo from CI Watch", "CI result #41 in tandem"]]);
+    // The same card is not said again, and one with no job speaks as the bot.
+    cards = [quiet, fresh, digest, old];
+    await act(() => vi.advanceTimersByTimeAsync(pollMilliseconds * 15));
+    expect(notify.mock.calls.at(-1)).toEqual(["Tandem Bot", "Issue assigned #42 in tandem"]);
+    expect(notify).toHaveBeenCalledTimes(2);
+    // Quiet hours, "in the next brief" and Off keep it to itself.
+    for (const [id, prefs] of [[5, { quietFrom: "11:00", quietTo: "13:00" }], [6, { needsYou: "brief" as const }], [7, { on: false }]] as const) {
+      fake.client.botPrefs.mockResolvedValue({ ...defaultBotPrefs, ...prefs });
+      cards = [{ ...fresh, id }, ...cards];
+      await act(() => vi.advanceTimersByTimeAsync(pollMilliseconds * 15));
+    }
+    expect(notify).toHaveBeenCalledTimes(2);
+    // A look that fails is quiet: the next one tries again.
+    fake.client.botPrefs.mockRejectedValueOnce(new Error("down"));
+    await act(() => vi.advanceTimersByTimeAsync(pollMilliseconds * 15));
+    expect(notify).toHaveBeenCalledTimes(2);
+    // A look still waiting is not started again, so cards are not taken for new twice.
+    let release!: () => void;
+    fake.client.botPrefs.mockImplementationOnce(() => new Promise((resolve) => (release = () => resolve({ ...defaultBotPrefs }))));
+    await act(() => vi.advanceTimersByTimeAsync(pollMilliseconds * 15));
+    await act(() => vi.advanceTimersByTimeAsync(pollMilliseconds * 15));
+    expect(fake.client.botPrefs).toHaveBeenCalledTimes(8);
+    release();
+    await act(() => vi.advanceTimersByTimeAsync(10));
+    vi.useRealTimers();
   });
 
   it("says why its conversation or rules cannot be read", async () => {

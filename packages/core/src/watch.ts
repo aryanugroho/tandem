@@ -106,3 +106,24 @@ const verbs: Record<WatchKind, string> = { ci: "CI result", sentry: "Sentry issu
 export function cardOf(kind: WatchKind, project: string, event: WatchEvent): { title: string; detail: string; url: string | null } {
   return { title: `${verbs[kind]}${event.ref === "" ? "" : ` ${event.ref}`} in ${plain(project, 60)}`, detail: event.title, url: event.url };
 }
+
+/** When Tandem Bot may tell the user, and whether it runs at all. Quiet hours with the same two times are off. */
+export type BotPrefs = { on: boolean; needsYou: "now" | "brief"; quietFrom: string; quietTo: string };
+export const defaultBotPrefs: BotPrefs = { on: true, needsYou: "now", quietFrom: "22:00", quietTo: "07:00" };
+const clock = /^([01]\d|2[0-3]):[0-5]\d$/;
+export const isClock = (value: unknown): value is string => typeof value === "string" && clock.test(value);
+
+/** Whether a clock time ("HH:MM") falls in the quiet hours, which may cross midnight. */
+export function isQuiet(prefs: BotPrefs, hours: number, minutes: number): boolean {
+  const now = hours * 60 + minutes;
+  const at = (text: string) => Number(text.slice(0, 2)) * 60 + Number(text.slice(3));
+  const from = at(prefs.quietFrom);
+  const to = at(prefs.quietTo);
+  if (from === to) return false;
+  return from < to ? now >= from && now < to : now >= from || now < to;
+}
+
+/** A card is said out loud only when it needs the user, the user wants that right away, and it is not quiet. */
+export function shouldTell(label: TriageLabel, prefs: BotPrefs, hours: number, minutes: number): boolean {
+  return prefs.on && prefs.needsYou === "now" && (label === "notify" || label === "act") && !isQuiet(prefs, hours, minutes);
+}

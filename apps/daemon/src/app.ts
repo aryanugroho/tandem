@@ -628,6 +628,16 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
         if (!saved) throw new HttpError(400, "unknown rule");
         return sendJson(response, 200, saved);
       }
+      case "GET bot-prefs":
+        return sendJson(response, 200, bot.prefs());
+      case "POST bot-prefs": {
+        const wasOn = bot.prefs().on;
+        const saved = bot.savePrefs(await readBody(request));
+        if (!saved) throw new HttpError(400, "unknown preference");
+        // Turned on again, it does not run what came due while it was off (as with one job turned on).
+        if (saved.on && !wasOn) for (const job of store.jobs()) store.updateJob(job.id, { lastDue: lastRun(job.schedule, clock()) });
+        return sendJson(response, 200, saved);
+      }
       case "POST bot-session": {
         const { projectId = null } = await readBody(request);
         if (projectId !== null && !store.project(String(projectId))) throw new HttpError(404, "unknown project");
@@ -858,6 +868,8 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
   };
   // A bad look at jobs does not stop the watches from being looked at.
   const tick = () => {
+    // Off, nothing of the bot's runs by itself; looking now by hand still works.
+    if (!bot.prefs().on) return;
     try {
       jobs.tick();
     } finally {

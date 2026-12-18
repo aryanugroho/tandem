@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cardOf, eventsFromResult, hatNames, hatOf, isHat, parseTriage, plain, type WatchEvent, watchKinds } from "../src/index.ts";
+import { cardOf, defaultBotPrefs, eventsFromResult, hatNames, hatOf, isClock, isHat, isQuiet, parseTriage, plain, shouldTell, type WatchEvent, watchKinds } from "../src/index.ts";
 
 const event = (id: string, title = "t"): WatchEvent => ({ id, title, url: null, ref: "" });
 
@@ -89,5 +89,33 @@ describe("cardOf", () => {
     expect(watchKinds.map(hatOf)).toEqual(["CI Watch", "Sentry Watch", "Review", "Planner", null]);
     expect(hatNames.every(isHat)).toBe(true);
     for (const other of ["Chef", "", null, 4, "ci watch"]) expect(isHat(other)).toBe(false);
+  });
+});
+
+describe("telling the user", () => {
+  const prefs = { ...defaultBotPrefs };
+  it("knows quiet hours, also across midnight, and none when both times are the same", () => {
+    expect(isQuiet(prefs, 22, 0)).toBe(true);
+    expect(isQuiet(prefs, 23, 59)).toBe(true);
+    expect(isQuiet(prefs, 0, 0)).toBe(true);
+    expect(isQuiet(prefs, 6, 59)).toBe(true);
+    expect(isQuiet(prefs, 7, 0)).toBe(false);
+    expect(isQuiet(prefs, 21, 59)).toBe(false);
+    const day = { ...prefs, quietFrom: "09:00", quietTo: "17:30" };
+    expect([isQuiet(day, 8, 59), isQuiet(day, 9, 0), isQuiet(day, 17, 29), isQuiet(day, 17, 30)]).toEqual([false, true, true, false]);
+    expect(isQuiet({ ...prefs, quietFrom: "08:00", quietTo: "08:00" }, 8, 0)).toBe(false);
+  });
+  it("says a card out loud only when it needs the user, right away, awake and on", () => {
+    expect(shouldTell("act", prefs, 12, 0)).toBe(true);
+    expect(shouldTell("notify", prefs, 12, 0)).toBe(true);
+    expect(shouldTell("digest", prefs, 12, 0)).toBe(false);
+    expect(shouldTell("ignore", prefs, 12, 0)).toBe(false);
+    expect(shouldTell("act", prefs, 23, 0)).toBe(false);
+    expect(shouldTell("act", { ...prefs, needsYou: "brief" }, 12, 0)).toBe(false);
+    expect(shouldTell("act", { ...prefs, on: false }, 12, 0)).toBe(false);
+  });
+  it("reads a clock time", () => {
+    expect(["00:00", "07:05", "23:59"].every(isClock)).toBe(true);
+    expect(["24:00", "7:00", "12:60", "1200", 700, null].some(isClock)).toBe(false);
   });
 });
