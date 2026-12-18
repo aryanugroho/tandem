@@ -5,6 +5,8 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import { type HatName, shouldTell } from "@tandem/core";
 import type { Client, InboxCard, JobView, RuntimeChoice } from "./api.ts";
 import { typeOf } from "./Attachments.tsx";
+import { BrowserPanel } from "./Browser.tsx";
+import { type BrowserState, emptyBrowser } from "./browser.ts";
 import { ChangesPanel } from "./Changes.tsx";
 import { Transcript } from "./Chat.tsx";
 import { Composer } from "./Composer.tsx";
@@ -85,6 +87,7 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
   const drawer = compact && drawerOpen;
   const [onThreads, setOnThreads] = useState(false);
   const [tab, setTab] = useState<PanelTab>("threads");
+  const [browser, setBrowser] = useState<BrowserState>(emptyBrowser);
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
   // What other tools did in a project that is not listed yet, and how many times the user has acted on it.
   const [found, setFound] = useState<{ projectId: string; count: number }>();
@@ -580,6 +583,22 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
       onClose={closePanel}
     />
   );
+  const browserPanel = (
+    <BrowserPanel
+      state={browser}
+      onChange={setBrowser}
+      tabs={tabs}
+      full={compact}
+      running={running}
+      onClose={closePanel}
+      onOpen={(url) => void client.openLink(url).catch(fail)}
+      onSend={(text) => {
+        // Marks go to the coordinator as a message; in the small window that means going back to the chat.
+        setOnThreads(false);
+        void send(text);
+      }}
+    />
+  );
   const threadsPanel = (
     <ThreadsPanel
       tabs={tabs}
@@ -704,6 +723,7 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
               ["Chat", undefined],
               ["Threads", "threads"],
               ["Artifacts", "artifacts"],
+              ["Browser", "browser"],
             ] as const).map(([name, wanted]) => {
               const current = !review && (wanted ? onThreads && tab === wanted : !onThreads);
               return (
@@ -860,7 +880,7 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
               {covered && (
                 <div className="absolute inset-0 flex flex-col bg-surface">
                   {alert && <div className="px-space-4 py-space-2">{alert}</div>}
-                  {review ? changes : (sourcesPanel ?? (tab === "artifacts" ? artifactsPanel : threadsPanel))}
+                  {review ? changes : (sourcesPanel ?? (tab === "artifacts" ? artifactsPanel : tab === "browser" ? browserPanel : threadsPanel))}
                 </div>
               )}
             </div>
@@ -918,7 +938,7 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
           onError={fail}
         />
       )}
-      {!compact && !settings && sessionId && !review && !(atBot && onJobs) && (sourcesPanel ?? (atBot && !onThreads ? panel && <WatchingPanel client={client} places={projects} onClose={() => setPanel(false)} onError={fail} /> : panel && (tab === "artifacts" ? artifactsPanel : threadsPanel)))}
+      {!compact && !settings && sessionId && !review && !(atBot && onJobs) && (sourcesPanel ?? (atBot && !onThreads ? panel && <WatchingPanel client={client} places={projects} onClose={() => setPanel(false)} onError={fail} /> : panel && (tab === "artifacts" ? artifactsPanel : tab === "browser" ? browserPanel : threadsPanel)))}
     </div>
   );
 }

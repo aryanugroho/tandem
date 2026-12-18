@@ -9,10 +9,10 @@ const vendors: Record<string, string> = { "claude-code": "anthropic", antigravit
 const day = (at: number) => new Date(at).toLocaleDateString("en", { day: "numeric", month: "short" });
 
 /** The right panel's tabs. */
-export function PanelTabs({ tab, counts, onTab }: { tab: PanelTab; counts: Record<PanelTab, number>; onTab(tab: PanelTab): void }) {
+export function PanelTabs({ tab, counts, onTab }: { tab: PanelTab; counts: Record<Exclude<PanelTab, "browser">, number>; onTab(tab: PanelTab): void }) {
   return (
     <div className="flex gap-space-1">
-      {(["threads", "artifacts"] as const).map((each) => (
+      {(["threads", "artifacts", "browser"] as const).map((each) => (
         <button
           key={each}
           type="button"
@@ -20,13 +20,14 @@ export function PanelTabs({ tab, counts, onTab }: { tab: PanelTab; counts: Recor
           onClick={() => onTab(each)}
           className={`flex h-[26px] items-center gap-space-1 rounded-radius-md px-space-2 text-ui-strong ${tab === each ? "bg-bg" : "text-ink-2"}`}
         >
-          {each === "threads" ? "Threads" : "Artifacts"} <span className="text-ui-meta font-normal text-ink-2">{counts[each]}</span>
+          {each === "threads" ? "Threads" : each === "artifacts" ? "Artifacts" : "Browser"}
+          {each !== "browser" && <span className="text-ui-meta font-normal text-ink-2"> {counts[each]}</span>}
         </button>
       ))}
     </div>
   );
 }
-export type PanelTab = "threads" | "artifacts";
+export type PanelTab = "threads" | "artifacts" | "browser";
 
 function Choice({ on, onClick, children }: { on: boolean; onClick(): void; children: ReactNode }) {
   return (
