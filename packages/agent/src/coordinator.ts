@@ -17,6 +17,8 @@ import {
   wrapUntrusted,
   writeTools,
   isInside,
+  botGate,
+  type BotRules,
 } from "@tandem/tools";
 import { type PreparedRuntime, runAcp } from "./acp.ts";
 import { history } from "./compact.ts";
@@ -57,6 +59,8 @@ export type TurnOptions = {
   resume?: boolean;
   /** With `resume`: only the threads that stopped on this agent are carried on. */
   from?: string;
+  /** Set when this is Tandem Bot's turn, with what it may do on its own. */
+  bot?: BotRules;
   /** The model was picked for this message, so routing stands aside. */
   picked?: boolean;
   /** Waits for the user's answer to a plan or an action. `deny` is also the answer after a cancel. */
@@ -95,7 +99,7 @@ function fileTools(options: TurnOptions, policy: Policy, cwd: string, checkpoint
     async function approve(asked: ApprovalRequest) {
       // Allowing a command in a worktree says nothing about the same command in the user's own checkout.
       const { argv, ...request } = asked;
-      const ruled = !scope.worktree && argv !== undefined && projectId !== null;
+      const ruled = !scope.bot && !scope.worktree && argv !== undefined && projectId !== null;
       const command = request.tool === "run_command";
       const allowed = command ? commands : files;
       const key = command ? JSON.stringify([request.path, request.preview]) : request.path;
@@ -198,6 +202,9 @@ function mcpAsker(options: TurnOptions) {
       return answer !== "deny";
     };
 }
+
+const gated = ({ bot }: TurnOptions) =>
+  bot ? { gate: (tool: string, writes: boolean, input: unknown) => botGate(bot, tool, writes, input) } : {};
 
 const tandem = "Tandem's own agent";
 
@@ -349,7 +356,7 @@ function threadTool(
           (earlier.left ? `\n${wrapUntrusted("the earlier thread's notes", earlier.left)}` : "")
         : task.brief;
       // A research thread gets the tools that only read.
-      const fromServers = () => mcp?.session.tools(asker(thread.id), { only: task.servers ?? [], readsOnly: !task.edits, askAll: mcp.askAll }) ?? [];
+      const fromServers = () => mcp?.session.tools(asker(thread.id), { only: task.servers ?? [], readsOnly: !task.edits, askAll: mcp.askAll, ...gated(options) }) ?? [];
       let withoutServers = false;
       const native = () => runAgent({
         provider: model,
@@ -596,6 +603,7 @@ export async function runTurn(options: TurnOptions): Promise<void> {
     denied: options.denied ?? [],
     asks: options.permissions ?? defaultPermissions,
     guarded,
+    ...(options.bot ? { bot: options.bot } : {}),
   };
   const cwd = policy.folders[0]!.path;
 
@@ -642,7 +650,7 @@ export async function runTurn(options: TurnOptions): Promise<void> {
     tools: [
       ...tools("coordinator", null),
       ...threads.tools,
-      ...(mcp?.coordinator ? mcp.session.tools(asker(null)) : []),
+      ...(mcp?.coordinator ? mcp.session.tools(asker(null), gated(options)) : []),
       ...(project ? [rememberTool(options, project, null, "a chat")] : []),
     ],
     signal: options.signal,

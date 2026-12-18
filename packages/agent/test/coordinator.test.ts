@@ -7,6 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AgentEvent, AgentSettings, ModelEvent, ModelProvider } from "@tandem/core";
 import { addMemory, ensureStorage, listMemory, openStore } from "@tandem/store";
+import { defaultBotRules } from "@tandem/tools";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { type McpSession, type PreparedRuntime, runTurn, type TurnOptions } from "../src/index.ts";
 import { callTool, fakeProvider, say } from "./fake.ts";
@@ -1020,5 +1021,22 @@ describe("MCP servers in a turn", () => {
     await runTurn({ ...options, approve: async () => "always", mcp: { session: rulable, coordinator: true, askAll: false } });
     expect(saved).toEqual(["the coordinator", "File it"]);
     expect(events.find((entry) => entry.event.type === "approval")!.event).toMatchObject({ remember: true });
+  });
+});
+
+describe("Tandem Bot's turn", () => {
+  it("obeys no injected command: it is refused, or asked without offering a rule", async () => {
+    const run = (...argv: string[]) => callTool("run_command", { argv });
+    const fake = fakeProvider([run("rm", "-rf", "."), run("git", "status"), say("done")]);
+    const { store, session, events, options } = setup(fake.provider);
+    store.saveRule(store.session(session.id)!.projectId!, ["git", "status"], "earlier", 0);
+    const gates: unknown[] = [];
+    const mcp: McpSession = { servers: [], failed: [], tools: (_ask, given) => (gates.push(given?.gate?.("merge_pull_request", true, {})), []), close: async () => {} };
+    await runTurn({ ...options, bot: defaultBotRules, approve: async () => "deny", mcp: { session: mcp, coordinator: true, askAll: false } });
+    const asked = events.flatMap(({ event }) => (event.type === "approval" ? [event] : []));
+    expect(asked.map((event) => event.preview)).toEqual([expect.stringContaining("status")]);
+    expect(asked[0]!.argv).toBeUndefined();
+    expect(toolOutputs(store, session.id)[0]).toContain("Tandem Bot never runs rm");
+    expect(gates).toEqual(["ask"]);
   });
 });

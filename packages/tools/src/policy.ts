@@ -1,4 +1,5 @@
 import path from "node:path";
+import type { BotRules } from "./bot.ts";
 import { isNeverRead } from "./never-read.ts";
 import { canonicalPath, isInside } from "./paths.ts";
 import { executableFiles, executableFolders, instructionFiles } from "./protected.ts";
@@ -24,6 +25,8 @@ export type Policy = {
   closed?: string[];
   /** Set for a thread that works in a git worktree, so its commands can commit there. */
   worktree?: { common: string; admin: string; branch: string };
+  /** Set when Tandem Bot is acting: no saved rule counts, and what it never does is refused. */
+  bot?: BotRules;
 };
 
 export function isDenied(policy: Policy, target: string): boolean {
@@ -82,6 +85,16 @@ export function whyNoRule(argv: string[]): string | null {
   return null;
 }
 
+// No answer from the user lets the bot delete data, change secrets or hide what it runs.
+function whyNotForBot(argv: string[]): string | null {
+  const [program = "", ...args] = argv;
+  const name = path.basename(program);
+  if (alwaysAskPrograms.has(name) || name === "unlink" || name === "shred" || name === "truncate") return `Tandem Bot never runs ${name}`;
+  if (name !== "git") return null;
+  const rewrites = args.includes("push") && args.some((arg) => /^(-f|-d|--force.*|--delete|--mirror|--prune|[+:].+)$/.test(arg));
+  return rewrites || args.includes("clean") ? "Tandem Bot never deletes or overwrites history" : null;
+}
+
 function decideCommand(argv: string[], cwd: string, policy: Policy): Decision {
   const [program] = argv;
   if (!program) return { kind: "deny", reason: "empty command" };
@@ -93,9 +106,11 @@ function decideCommand(argv: string[], cwd: string, policy: Policy): Decision {
   }
   const ask = (reason: string): Decision => ({ kind: "ask", reason, path: directory });
   if (policy.asks?.commands === "never") return { kind: "deny", reason: "running commands is turned off in Settings" };
+  const forbidden = policy.bot && whyNotForBot(argv);
+  if (forbidden) return { kind: "deny", reason: forbidden };
   const never = whyNoRule(argv);
   if (never) return ask(never);
-  const saved = policy.rules.some(
+  const saved = !policy.bot && policy.rules.some(
     (rule) => rule.argv.length === argv.length && rule.argv.every((part, index) => part === argv[index]),
   );
   return saved ? { kind: "allow", path: directory } : ask("running commands needs approval");
@@ -123,6 +138,7 @@ export function decide(role: Role, action: Action, policy: Policy): Decision {
   if (isDenied(policy, target)) return { kind: "deny", reason: "Tandem's own data is off limits" };
   const folder = folderFor(policy.folders, target);
   if (isClosed(policy, target, folder)) return { kind: "deny", reason: "another thread's worktree is off limits" };
+  if (action.type === "delete" && policy.bot) return { kind: "deny", reason: "Tandem Bot never deletes data" };
   if (action.type === "read") {
     return folder ? { kind: "allow", path: target } : { kind: "deny", reason: "outside the project folders" };
   }
