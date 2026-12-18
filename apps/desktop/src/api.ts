@@ -1,4 +1,4 @@
-import type { HatName, Schedule, TriageLabel, WatchKind, Answer, CheckpointFile, ProjectSettings, UndoMode, AgentSettings, ProviderCheck, ProviderInfo, PermissionSettings, BotRules, Spend, Quota, SearchResults, Home, Message, ImportFound, ImportMode, ImportResult, StorageUse, Artifact } from "@tandem/core";
+import type { BotPrefs, HatName, Schedule, TriageLabel, WatchKind, Answer, CheckpointFile, ProjectSettings, UndoMode, AgentSettings, ProviderCheck, ProviderInfo, PermissionSettings, BotRules, Spend, Quota, SearchResults, Home, Message, ImportFound, ImportMode, ImportResult, StorageUse, Artifact } from "@tandem/core";
 import type { Job, JobRun, Watch, Memory, Project, Rule, Session, SessionSummary, StoredEvent } from "@tandem/store";
 
 export type ProjectDetails = Project & { settings: ProjectSettings; instructions: string[]; memories: number; git: boolean };
@@ -113,6 +113,8 @@ export function createClient(daemon: Connection, fetcher: typeof fetch = fetch) 
     removeJob: (id: string) => json(`/jobs/${id}/remove`, {}),
     botRules: () => json<BotRules>("/bot-rules"),
     saveBotRules: (change: Partial<BotRules>) => json<BotRules>("/bot-rules", change),
+    botPrefs: () => json<BotPrefs>("/bot-prefs"),
+    saveBotPrefs: (change: Partial<BotPrefs>) => json<BotPrefs>("/bot-prefs", change),
     events: (id: string, after = 0) => json<StoredEvent[]>(`/sessions/${id}/events?after=${after}`),
     createSession: (projectId: string | null) => json<Session>("/sessions", { projectId }),
     cancel: (id: string) => json(`/sessions/${id}/cancel`, {}),

@@ -510,6 +510,12 @@ describe("the desktop UI, end to end", () => {
     await watching.getByText("Nothing watched yet.").waitFor();
     await page.getByRole("button", { name: "Rules" }).click();
     await page.getByRole("combobox", { name: "Merge, deploy, comment or send as you" }).waitFor();
+    // Off and on again: the daemon keeps it.
+    const power = page.getByRole("switch", { name: "Tandem Bot is on" });
+    await power.click();
+    await page.locator('[role="switch"][aria-label="Tandem Bot is on"][aria-checked="false"]').waitFor();
+    await power.click();
+    await page.locator('[role="switch"][aria-label="Tandem Bot is on"][aria-checked="true"]').waitFor();
     await shot("bot-rules");
     await page.getByRole("button", { name: /^Back/ }).click();
     await page.getByRole("navigation", { name: "Conversations" }).getByRole("button", { name: "Tag the bug" }).click();
