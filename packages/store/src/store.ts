@@ -84,7 +84,7 @@ const migrations = [
   `CREATE TABLE watches (id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL,
      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, server TEXT NOT NULL, tool TEXT NOT NULL,
      args TEXT NOT NULL, every_minutes INTEGER NOT NULL, enabled INTEGER NOT NULL DEFAULT 1,
-     last_polled INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
+     last_polled INTEGER NOT NULL DEFAULT 0, baselined INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
    CREATE TABLE inbox (watch_id TEXT NOT NULL REFERENCES watches(id) ON DELETE CASCADE, event_id TEXT NOT NULL,
      at INTEGER NOT NULL, label TEXT NOT NULL, title TEXT NOT NULL, url TEXT, ref TEXT NOT NULL,
      state TEXT NOT NULL DEFAULT 'new', PRIMARY KEY (watch_id, event_id));`,
@@ -103,11 +103,13 @@ export type Watch = {
   everyMinutes: number;
   enabled: boolean;
   lastPolled: number;
+  /** Whether what was there at the first successful look has been taken as background. */
+  baselined: boolean;
   createdAt: number;
 };
-type WatchRow = Omit<Watch, "args" | "enabled"> & { args: string; enabled: number };
-const watchColumns = "id, name, kind, project_id AS projectId, server, tool, args, every_minutes AS everyMinutes, enabled, last_polled AS lastPolled, created_at AS createdAt";
-const toWatch = ({ args, enabled, ...watch }: WatchRow): Watch => ({ ...watch, args: JSON.parse(args) as Record<string, unknown>, enabled: enabled === 1 });
+type WatchRow = Omit<Watch, "args" | "enabled" | "baselined"> & { args: string; enabled: number; baselined: number };
+const watchColumns = "id, name, kind, project_id AS projectId, server, tool, args, every_minutes AS everyMinutes, enabled, last_polled AS lastPolled, baselined, created_at AS createdAt";
+const toWatch = ({ args, enabled, baselined, ...watch }: WatchRow): Watch => ({ ...watch, args: JSON.parse(args) as Record<string, unknown>, enabled: enabled === 1, baselined: baselined === 1 });
 
 /** What a watch found. `state` is `new` until the user has dealt with it. */
 export type InboxItem = { id: number; watchId: string; eventId: string; at: number; label: TriageLabel; title: string; url: string | null; ref: string; state: "new" | "done" };
@@ -366,7 +368,7 @@ export function openStore(file: string) {
     },
     watches: (): Watch[] => all<WatchRow>(`SELECT ${watchColumns} FROM watches ORDER BY created_at, rowid`).map(toWatch),
     watch: (id: string): Watch | undefined => all<WatchRow>(`SELECT ${watchColumns} FROM watches WHERE id = ?`, id).map(toWatch)[0],
-    addWatch(watch: Omit<Watch, "id" | "enabled" | "lastPolled" | "createdAt">, createdAt: number): Watch {
+    addWatch(watch: Omit<Watch, "id" | "enabled" | "lastPolled" | "baselined" | "createdAt">, createdAt: number): Watch {
       const id = randomUUID();
       run(
         "INSERT INTO watches (id, name, kind, project_id, server, tool, args, every_minutes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -387,7 +389,7 @@ export function openStore(file: string) {
       if (!current) return undefined;
       const next = { ...current, ...change };
       run(
-        "UPDATE watches SET name = ?, kind = ?, project_id = ?, server = ?, tool = ?, args = ?, every_minutes = ?, enabled = ?, last_polled = ? WHERE id = ?",
+        "UPDATE watches SET name = ?, kind = ?, project_id = ?, server = ?, tool = ?, args = ?, every_minutes = ?, enabled = ?, last_polled = ?, baselined = ? WHERE id = ?",
         next.name,
         next.kind,
         next.projectId,
@@ -397,6 +399,7 @@ export function openStore(file: string) {
         next.everyMinutes,
         next.enabled ? 1 : 0,
         next.lastPolled,
+        next.baselined ? 1 : 0,
         id,
       );
       return this.watch(id);

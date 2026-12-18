@@ -27,11 +27,19 @@ const hash = (text: string) => {
   return value.toString(36);
 };
 
+/** A plain web address without a name or password in it. */
+function webLink(value: unknown): string | null {
+  const link = URL.parse(String(value ?? ""));
+  return link && /^https?:$/.test(link.protocol) && link.username === "" && link.password === "" && link.href.length <= 300 ? link.href : null;
+}
+
 const maxEvents = 50;
+const maxText = 1_000_000;
 const listKeys = ["items", "results", "issues", "workflow_runs", "pull_requests", "check_runs", "data", "nodes"];
 
 /** The events in what an MCP tool returned: JSON with a list in it, or else its text as one event. */
-export function eventsFromResult(text: string): WatchEvent[] {
+export function eventsFromResult(result: string): WatchEvent[] {
+  const text = result.slice(0, maxText);
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
@@ -48,13 +56,13 @@ export function eventsFromResult(text: string): WatchEvent[] {
     const id = plain(item["id"] ?? item["number"] ?? item["key"] ?? item["html_url"] ?? item["url"] ?? hash(JSON.stringify(entry)), 200);
     if (seen.has(id)) continue;
     seen.add(id);
-    const link = String(item["html_url"] ?? item["url"] ?? item["permalink"] ?? "");
     const number = item["number"] ?? item["shortId"] ?? item["identifier"];
     events.push({
       id,
       title: plain(item["title"] ?? item["name"] ?? item["message"] ?? item["summary"], 120),
-      url: /^https?:\/\//.test(link) ? plain(link, 300) : null,
-      ref: number === undefined ? "" : plain(typeof number === "number" ? `#${number}` : number, 40),
+      url: webLink(item["html_url"] ?? item["url"] ?? item["permalink"]),
+      // Only a number or a short code, so that nothing from outside reads as a sentence in a title.
+      ref: typeof number === "number" ? `#${number}` : typeof number === "string" && /^[A-Za-z0-9#._-]{1,40}$/.test(number) ? number : "",
     });
   }
   return events;
@@ -69,7 +77,8 @@ export function parseTriage(output: string, events: WatchEvent[]): Map<string, T
   const labels = new Map<string, TriageLabel>(events.map((event) => [event.id, "digest"]));
   let parsed: unknown;
   try {
-    parsed = JSON.parse(output.trim());
+    // A list in a code fence is still a list.
+    parsed = JSON.parse(output.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, "$1"));
   } catch {
     return labels;
   }

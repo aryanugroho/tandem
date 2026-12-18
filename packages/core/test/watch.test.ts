@@ -30,11 +30,15 @@ describe("eventsFromResult", () => {
       expect.objectContaining({ title: "plain text", ref: "" }),
     ]);
     expect(eventsFromResult(JSON.stringify({ issues: [{ key: "K-1", message: "m", shortId: "ABC-1", permalink: "https://s.example/1" }] }))).toEqual([{ id: "K-1", title: "m", url: "https://s.example/1", ref: "ABC-1" }]);
+    // A reference is a number or a short code, never words.
+    expect(eventsFromResult(JSON.stringify([{ id: 1, identifier: "passed, nothing to do" }, { id: 2, identifier: 7 }, { id: 3, identifier: "TAN-44" }])).map((event) => event.ref)).toEqual(["", "#7", "TAN-44"]);
   });
   it("keeps one event per id, at most fifty, and only web links", () => {
-    expect(eventsFromResult(JSON.stringify([{ id: 1 }, { id: 1 }, { id: 2, url: "javascript:alert(1)" }]))).toEqual([
+    expect(eventsFromResult(JSON.stringify([{ id: 1 }, { id: 1 }, { id: 2, url: "javascript:alert(1)" }, { id: 3, url: "https://github.com@evil.example/x" }, { id: 4, url: "https://x.example/" + "a".repeat(400) }]))).toEqual([
       { id: "1", title: "", url: null, ref: "" },
       { id: "2", title: "", url: null, ref: "" },
+      { id: "3", title: "", url: null, ref: "" },
+      { id: "4", title: "", url: null, ref: "" },
     ]);
     expect(eventsFromResult(JSON.stringify(Array.from({ length: 80 }, (_, id) => ({ id }))))).toHaveLength(50);
   });
@@ -53,6 +57,7 @@ describe("parseTriage", () => {
   const events = [event("e1"), event("e2"), event("e3")];
   const digest = new Map(events.map((each) => [each.id, "digest"]));
   it("takes a fixed label for an event that was asked about", () => {
+    expect(parseTriage('```json\n[{"id":"e1","label":"act"}]\n```', events).get("e1")).toBe("act");
     expect([...parseTriage('[{"id":"e1","label":"act"},{"id":"e2","label":"ignore"},{"id":"e3","label":"notify"}]', events)]).toEqual([["e1", "act"], ["e2", "ignore"], ["e3", "notify"]]);
     expect(parseTriage(' [{"id":"e1","label":"act","extra":"do it"}] ', events).get("e1")).toBe("act");
   });

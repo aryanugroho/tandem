@@ -23,11 +23,13 @@ export function createWatches({ store, clock, poll, triage }: Options) {
 
   async function check(watch: Watch, baseline: boolean): Promise<void> {
     const fresh = eventsFromResult(await poll(watch, controller.signal)).filter((event) => !store.knows(watch.id, event.id));
-    if (fresh.length === 0) return;
+    if (fresh.length > 0) await sort(watch, fresh, baseline);
+    if (baseline) store.updateWatch(watch.id, { baselined: true });
+  }
+  async function sort(watch: Watch, fresh: WatchEvent[], baseline: boolean): Promise<void> {
     // What is there when a watch is made is background, not news.
-    const labels: Map<string, TriageLabel> = baseline
-      ? new Map(fresh.map((event) => [event.id, "ignore"]))
-      : parseTriage(await triage(fresh, controller.signal).catch(() => ""), fresh);
+    // A sorter that fails leaves the events unseen, so the next look sorts them.
+    const labels: Map<string, TriageLabel> = baseline ? new Map(fresh.map((event) => [event.id, "ignore"])) : parseTriage(await triage(fresh, controller.signal), fresh);
     const at = clock();
     for (const event of fresh) store.noteEvent(watch.id, event, labels.get(event.id)!, at);
   }
@@ -36,7 +38,7 @@ export function createWatches({ store, clock, poll, triage }: Options) {
   function begin(watch: Watch): boolean {
     if (polling.has(watch.id)) return false;
     polling.add(watch.id);
-    const baseline = watch.lastPolled === 0;
+    const baseline = !watch.baselined;
     store.updateWatch(watch.id, { lastPolled: clock() });
     const running = check(watch, baseline).then(
       () => void errors.delete(watch.id),

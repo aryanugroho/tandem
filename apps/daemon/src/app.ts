@@ -11,6 +11,7 @@ import { type AgentEvent, type Answer, cardOf, describeSchedule, hatOf, lastRun,
 import { isModelSpec, type ProviderName, providerNames } from "@tandem/providers";
 import { addMemory, editMemory, type Job, listMemory, removeMemory, type Store, type Watch } from "@tandem/store";
 import {
+  botGate,
   canonicalPath,
   describeChanges,
   type Folder,
@@ -246,11 +247,11 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
   const watches = createWatches({
     store,
     clock,
-    poll: (watch, signal) => mcp.poll(watch.projectId, watch.server, watch.tool, watch.args, signal),
+    poll: (watch, signal) => mcp.poll(watch.projectId, watch.server, watch.tool, watch.args, signal, (tool, writes, input) => botGate(bot.rules(), tool, writes, input)),
     async triage(events: WatchEvent[], signal) {
       let answer = "";
       const sorter = permissions.guard(model(), provider());
-      for await (const event of sorter.stream({ system: triagePrompt, messages: [{ role: "user", text: JSON.stringify(events.map(({ id, title, ref }) => ({ id, title, ref }))) }], tools: [], signal })) {
+      for await (const event of sorter.stream({ system: triagePrompt, messages: [{ role: "user", text: JSON.stringify(events.map(({ id, title, ref }) => ({ id, title, ref }))) }], tools: [], signal: AbortSignal.any([signal, AbortSignal.timeout(120_000)]) })) {
         if (event.type === "text") answer += event.text;
       }
       return answer;
@@ -672,7 +673,10 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
       }
       case "POST watches/:id": {
         if (!store.watch(id!)) throw new HttpError(404, "unknown watch");
-        return sendJson(response, 200, watchView(store.updateWatch(id!, watchChange(await readBody(request)))!));
+        const change = watchChange(await readBody(request));
+        // Another place to look has its own background.
+        const moved = change.server !== undefined || change.tool !== undefined || change.args !== undefined;
+        return sendJson(response, 200, watchView(store.updateWatch(id!, { ...change, ...(moved ? { baselined: false } : {}) })!));
       }
       case "POST watches/:id/check": {
         const watch = store.watch(id!);
