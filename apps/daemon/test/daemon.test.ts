@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { execFileSync } from "node:child_process";
 import { homedir, tmpdir } from "node:os";
@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import type { ModelEvent, ModelProvider } from "@tandem/core";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { loadAgentSettings } from "../src/agents.ts";
+import { createAttachments } from "../src/attachments.ts";
 import { createApiServer } from "../src/server.ts";
 import { defaultPaths, start } from "../src/start.ts";
 import { openStore } from "@tandem/store";
@@ -74,7 +75,19 @@ function call(route: string, options: { method?: string; body?: unknown; headers
       });
     });
     outgoing.on("error", reject);
-    outgoing.end(typeof body === "string" ? body : body === undefined ? undefined : JSON.stringify(body));
+    outgoing.end(typeof body === "string" || Buffer.isBuffer(body) ? body : body === undefined ? undefined : JSON.stringify(body));
+  });
+}
+/** The bytes of a GET, with the headers that came with them. */
+function fetchBytes(route: string) {
+  return new Promise<{ status: number; headers: Record<string, unknown>; bytes: Buffer }>((resolve, reject) => {
+    request({ host: "127.0.0.1", port: daemon.port, path: route, headers: { authorization: `Bearer ${daemon.token}` } }, (response) => {
+      const chunks: Buffer[] = [];
+      response.on("data", (chunk) => chunks.push(chunk));
+      response.on("end", () => resolve({ status: response.statusCode!, headers: response.headers, bytes: Buffer.concat(chunks) }));
+    })
+      .on("error", reject)
+      .end();
   });
 }
 const newSession = async (projectId: string | null = null) => (await call("/sessions", { body: { projectId } })).body.id as string;
@@ -1578,5 +1591,134 @@ describe("Tandem Bot watches", () => {
     expect((await inbox()).map(({ id }) => id)).not.toContain(first!.id);
     expect((await call(`/watches/${watchId}/remove`, { body: {} })).status).toBe(200);
     expect(await inbox()).toEqual([]);
+  });
+});
+
+describe("attachments", () => {
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from("rest")]);
+  const send = (name: string, mime: string, bytes: Buffer | string) => call("/attachments", { body: Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes), headers: { "content-type": mime, "x-file-name": encodeURIComponent(name) } });
+
+  it("keeps a file as it is, under its own name, and shows it back with safe headers", async () => {
+    const saved = await send("Screenshot 14.32.png", "image/png", png);
+    expect(saved.status).toBe(201);
+    expect(saved.body).toMatchObject({ name: "Screenshot 14.32.png", mime: "image/png", size: png.length });
+    const stored = path.join(root, "Tandem", "attachments", `${saved.body.id}-Screenshot 14.32.png`);
+    expect(readFileSync(stored)).toEqual(png);
+    expect(statSync(stored).mode & 0o777).toBe(0o600);
+    const back = await fetchBytes(`/attachments/${saved.body.id}`);
+    expect(back.bytes).toEqual(png);
+    expect(back.headers).toMatchObject({ "content-type": "image/png", "x-content-type-options": "nosniff", "content-security-policy": "sandbox" });
+    // Text is shown as UTF-8; the name travels in a header that is safe for any characters.
+    const note = (await send("not\u00e9s.md", "text/markdown", "# hi")).body;
+    expect((await fetchBytes(`/attachments/${note.id}`)).headers).toMatchObject({ "content-type": "text/markdown; charset=utf-8", "content-disposition": "inline; filename*=UTF-8''not%C3%A9s.md" });
+    const data = (await send("d.json", "application/json", "{}")).body;
+    expect((await fetchBytes(`/attachments/${data.id}`)).headers["content-type"]).toBe("application/json; charset=utf-8");
+    // The name is made safe, and carries the extension of its type.
+    expect((await send("../../etc/<b>x</b>\u0007", "text/plain", "hello")).body.name).toBe("b__.txt");
+    expect((await send("notes.md", "text/markdown", "# hi")).body.name).toBe("notes.md");
+    expect((await send("", "application/json", "{}")).body.name).toBe("file.json");
+  });
+
+  it("refuses what is not what it says, too big, empty, or of a type it does not keep", async () => {
+    expect((await send("a.png", "image/png", "not a png")).body.error).toContain("is not image/png");
+    expect((await send("a.svg", "image/svg+xml", "<svg/>")).body.error).toContain("cannot be attached");
+    expect((await send("a.txt", "", "x")).status).toBe(400);
+    expect((await send("a.png", "image/png", Buffer.alloc(0))).body.error).toContain("empty");
+    expect((await send("a.txt", "text/plain", Buffer.from([0x68, 0x00, 0x69]))).body.error).toContain("is not text/plain");
+    expect((await send("a.txt", "text/plain", Buffer.from([0x68, 0xff, 0x69]))).body.error).toContain("is not text/plain");
+    expect((await send("a.pdf", "application/pdf", "%PDF-1.7 hi")).status).toBe(201);
+    // Each kind of image is known by its first bytes.
+    const bytesOf = (...values: (number | string)[]) => Buffer.concat(values.map((value) => (typeof value === "number" ? Buffer.from([value]) : Buffer.from(value, "latin1"))));
+    expect((await send("a.jpg", "image/jpeg", bytesOf(0xff, 0xd8, 0xff, "rest"))).body.name).toBe("a.jpg");
+    expect((await send("a.gif", "image/gif", bytesOf("GIF89a", "rest"))).body.name).toBe("a.gif");
+    expect((await send("a.webp", "image/webp", bytesOf("RIFF", "abcd", "WEBP", "rest"))).body.name).toBe("a.webp");
+    for (const [mime, wrong] of [["image/jpeg", "JFIF"], ["image/gif", "GIF90a"], ["image/webp", "RIFFabcdWAVE"], ["application/pdf", "PDF-"]]) {
+      expect((await send("x", mime!, wrong!)).body.error).toContain(`is not ${mime}`);
+    }
+    // A folder that cannot be written to is the daemon's own error, not the user's file being wrong.
+    const folder = path.join(root, "Tandem", "attachments");
+    chmodSync(folder, 0o500);
+    expect((await send("late.txt", "text/plain", "x")).status).toBe(500);
+    chmodSync(folder, 0o700);
+    expect((await send("a.png", "image/png", Buffer.concat([png, Buffer.alloc(10 * 1024 * 1024)]))).status).toBe(413);
+    expect((await call("/attachments", { body: Buffer.from("x"), headers: { "content-type": "text/plain" } })).status).toBe(400);
+    expect((await call("/attachments", { body: Buffer.from("x"), headers: { "content-type": "text/plain", "x-file-name": "%E0%A4%A" } })).status).toBe(400);
+    for (const id of ["nope", "../x", "00000000-0000-0000-0000-000000000000"]) expect((await call(`/attachments/${encodeURIComponent(id)}`)).status).toBe(404);
+    // What an agent put in a file's place is not served: a link, or a pipe that would never end.
+    const kept = (await send("kept.txt", "text/plain", "kept")).body;
+    const keptPath = path.join(root, "Tandem", "attachments", `${kept.id}-kept.txt`);
+    rmSync(keptPath);
+    symlinkSync(path.join(root, "Tandem", "attachments", "..", "..", "outside.txt"), keptPath);
+    expect((await call(`/attachments/${kept.id}`)).status).toBe(404);
+    rmSync(keptPath);
+    execFileSync("mkfifo", [keptPath]);
+    expect((await call(`/attachments/${kept.id}`)).status).toBe(404);
+    rmSync(keptPath);
+    // A file put in the folder by hand, of a kind that is never stored, is not served.
+    writeFileSync(path.join(root, "Tandem", "attachments", "11111111-1111-1111-1111-111111111111-tool.exe"), "MZ");
+    expect((await call("/attachments/11111111-1111-1111-1111-111111111111")).status).toBe(404);
+    // No type at all is a type that cannot be kept; and the store itself checks the size too.
+    expect((await call("/attachments", { body: Buffer.from("x"), headers: { "x-file-name": "a.txt" } })).body.error).toContain("cannot be attached");
+    expect(() => createAttachments(path.join(root, "direct")).save("big.txt", "text/plain", Buffer.alloc(10 * 1024 * 1024 + 1, "a"))).toThrow("larger than 10 MB");
+  });
+
+  it("removes old files that no message names, and only those", async () => {
+    const directory = path.join(root, "sweep");
+    const store = createAttachments(directory);
+    const old = store.save("old.txt", "text/plain", Buffer.from("old"));
+    const named = store.save("named.txt", "text/plain", Buffer.from("named"));
+    const fresh = store.save("fresh.txt", "text/plain", Buffer.from("fresh"));
+    const longAgo = new Date(Date.now() - 3 * 24 * 60 * 60_000);
+    for (const each of [old, named]) utimesSync(path.join(directory, "attachments", `${each.id}-${each.name}`), longAgo, longAgo);
+    writeFileSync(path.join(directory, "attachments", "stray.txt"), "not ours");
+    expect(store.sweep((id) => id === named.id, Date.now(), 24 * 60 * 60_000)).toBe(1);
+    expect([old, named, fresh].map((each) => store.find(each.id) !== null)).toEqual([false, true, true]);
+    expect(existsSync(path.join(directory, "attachments", "stray.txt"))).toBe(true);
+    expect(createAttachments(path.join(root, "nothing-yet")).sweep(() => false, Date.now(), 0)).toBe(0);
+  });
+
+  it("clears out old unsent files when the daemon starts, and keeps the ones a message names", async () => {
+    const storage = path.join(root, "Tandem6");
+    const folder = path.join(storage, "attachments");
+    mkdirSync(folder, { recursive: true });
+    const old = new Date(Date.now() - 3 * 24 * 60 * 60_000);
+    const stale = path.join(folder, "22222222-2222-2222-2222-222222222222-stale.txt");
+    const kept = path.join(folder, "33333333-3333-3333-3333-333333333333-kept.txt");
+    for (const file of [stale, kept]) {
+      writeFileSync(file, "x");
+      utimesSync(file, old, old);
+    }
+    const data = path.join(root, "data6");
+    mkdirSync(data, { recursive: true });
+    const store = openStore(path.join(data, "tandem.db"));
+    store.addMessage(store.createSession(null).id, { role: "user", text: "see 33333333-3333-3333-3333-333333333333-kept.txt" });
+    store.close();
+    // A message that names an id keeps its file, whatever its age.
+    const started = await start({ dataDirectory: data, storageRoot: storage, userHome: root, provider, env: {} });
+    expect([existsSync(stale), existsSync(kept)]).toEqual([false, true]);
+    await started.stop();
+  });
+
+  it("goes with a message: the model is told where it is, the transcript keeps the words", async () => {
+    const saved = (await send("hero-v1.png", "image/png", png)).body;
+    const id = await newSession();
+    reply([{ type: "text", text: "Got it." }]);
+    const events = (await call(`/sessions/${id}/messages`, { body: { text: "Keep the layout of hero-v1.png", attachments: [saved.id, saved.id] } })).body as { event: { type: string; text?: string; attachments?: unknown[] } }[];
+    const user = events.find(({ event }) => event.type === "user")!.event;
+    expect(user.text).toBe("Keep the layout of hero-v1.png");
+    expect(user.attachments).toEqual([saved]);
+    const told = (await call(`/sessions/${id}`)).body.messages[0].text as string;
+    expect(told).toContain("Keep the layout of hero-v1.png");
+    expect(told).toContain(`- "hero-v1.png" (image/png, 1 KB) at ${path.join(root, "Tandem", "attachments", `${saved.id}-hero-v1.png`)}`);
+    // Only stored files, in a short list.
+    const again = await newSession();
+    for (const attachments of ["x", [1], ["nope"], Array.from({ length: 9 }, () => saved.id)]) {
+      expect((await call(`/sessions/${again}/messages`, { body: { text: "hi", attachments } })).status).toBeGreaterThanOrEqual(400);
+    }
+    reply([{ type: "text", text: "ok" }]);
+    // A held thread is carried on without new files.
+    expect((await call(`/sessions/${again}/continue`, { body: { attachments: [saved.id] } })).status).toBe(400);
+    const plain = (await call(`/sessions/${again}/messages`, { body: { text: "no files" } })).body as { event: { type: string; attachments?: unknown } }[];
+    expect(plain.find(({ event }) => event.type === "user")!.event.attachments).toBeUndefined();
   });
 });

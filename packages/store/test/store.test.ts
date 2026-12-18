@@ -44,6 +44,7 @@ describe("store", () => {
     const session = store.createSession(project.id);
     const chat = store.createSession(null);
     const origin = store.addMessage(session.id, { role: "user", text: "hi" });
+    expect([store.mentions("hi"), store.mentions("nothing like this")]).toEqual([true, false]);
     const thread = store.createThread({ sessionId: session.id, originMessage: origin, title: "t", brief: "b" });
     const done = store.createThread({ sessionId: session.id, originMessage: origin, title: "u", brief: "b" });
     store.finishThread(done.id, "completed", "found it");

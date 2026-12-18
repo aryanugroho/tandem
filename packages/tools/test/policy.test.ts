@@ -30,6 +30,12 @@ const kind = (action: Action, role: Role = "executor") => decide(role, action, p
 const command = (argv: string[], cwd = at("project")) => kind({ type: "command", argv, cwd });
 
 describe("files", () => {
+  it("never lets a write change the files that were attached", () => {
+    const guarded = { ...policy, guarded: [at("project", "attachments")] };
+    expect(decide("executor", { type: "write", path: at("project", "attachments", "id-a.png") }, guarded)).toEqual({ kind: "deny", reason: "attached files stay as they were attached" });
+    expect(decide("executor", { type: "read", path: at("project", "attachments", "id-a.png") }, guarded).kind).toBe("allow");
+  });
+
   it("asks before writing into a guarded folder, also one that does not exist yet", () => {
     const guarded = { ...policy, guarded: [at("project", "memory")] };
     expect(decide("executor", { type: "write", path: at("project", "memory", "a.md") }, guarded).kind).toBe("deny");
