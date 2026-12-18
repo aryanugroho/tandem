@@ -7,7 +7,8 @@ import { ChangesCard } from "./Changes.tsx";
 import { Comparison } from "./Comparison.tsx";
 import { HeldCard } from "./HeldCard.tsx";
 import { QuotaCard } from "./QuotaCard.tsx";
-import { BrandMark, mcpCall, StateIcon, StepRow, TandemMark } from "./parts.tsx";
+import { BrandMark, mcpCall, StateIcon, StepRow } from "./parts.tsx";
+import { Companion } from "./Companion.tsx";
 import { AnswerChips, DocumentCard, type FileOpener, LinkCards } from "./Sources.tsx";
 import { clock, closesTurn, compactCount, type Item, linksIn, type Source, sourcesFor, tilde, type ThreadView, type View, writtenAt } from "./view.ts";
 
@@ -266,7 +267,7 @@ export function Transcript(props: Props) {
           <div key={item.seq} className="group flex flex-col gap-space-2">
             {header && (
               <div className="flex items-center gap-space-2">
-                <TandemMark />
+                <Companion size={24} />
                 <p className="text-ui-strong">Coordinator</p>
                 <BrandMark model={model} />
                 <p className="text-ui-meta text-ink-2">· {clock(item.at)}</p>

@@ -35,7 +35,7 @@ Milestones here are a plan, not the PRD's contract.
 | UiEjLh | Settings, Providers | M5 | partial | No usage bars (quota), ElevenLabs (media) or "Add provider". "Add ACP agent" (kWvqLL) is built: variables are named, not given values in the form, and Test reports only the asking mode. Ollama's "Models" is in the chooser |
 | RItons | Compare on request | M5 | partial | No Tests row (Tandem runs none, and a thread's own claim is not one) or Recommended badge. Cost only where a price is known. "Use this" shows the branch to merge; it merges nothing and is not remembered |
 | WF59LK | Settings, Providers, API key states | M5 | partial | No last-worked time, rejected-at time or "Open billing" |
-| B3fUFh | Home | M6 | partial | Greeting with what happened since the window was left, Needs you (only a short plain command can be allowed from here), Recent chats, Timeline and Running now, with the all-caught-up state. Missing: companion (M8), Tandem Bot block and Jobs today (M9), media in Recent (M11), profile row in the sidebar (M8) |
+| B3fUFh | Home | M6 | partial | Greeting with what happened since the window was left, Needs you (only a short plain command can be allowed from here), Recent chats, Timeline and Running now, with the all-caught-up state. Missing: Tandem Bot block and Jobs today (M9), media in Recent (M11), profile row in the sidebar (M8) |
 | eKpP69 | Global search | M6 | partial | ⌘K search over chats, threads, files and memory with filters, keyboard and "Start threads on". A file result is shown in Finder, not opened. Missing: artifacts (M7), "Switch model" ⌘M, agent mark on thread rows |
 | 36iAmp | Sidebar minimized | M6 | partial | Icon rail with Home, search, new chat, project tiles with waiting counts, plain chats with a hover card, expand, quota and settings; stays minimized. Missing: Tandem Bot (M9), profile (M8), model and date on the card |
 | RwSKJo | Small window, Chat | M6 | partial | Under 900px: compact header, tabs, sidebar slides over, diffs take the window; minimum width 480. Missing: Artifacts and Browser tabs (M7, M10) |
@@ -49,16 +49,17 @@ Milestones here are a plan, not the PRD's contract.
 | Ns5u3u | Onboarding 1, Companion | M8 | todo |  |
 | mkKbxQ | Onboarding 2, Storage folder | M8 | todo |  |
 | EKXjly | Onboarding 3, Agents and providers | M8 | todo |  |
-| hBJmRf | Companion in the app | M8 | todo |  |
-| HwLEQN | Companion, paper style options | M8 | todo |  |
-| eqF1CM | Where the companion shows up | M8 | todo |  |
-| GjfYZD | Dark mode, Home, Duo | M8 | partial | Dark theme for every screen, chosen in Settings, General. The companion's art and menu colour are not built yet. |
+| ZLMPlO | Settings, Companion | M8 | partial | Pick, rename, moods, peeking and quiet mode. No Dock or notification switches until those exist. |
+| hBJmRf | Companion in the app | M8 | partial | Blink, the hop on Home and the pop on news, off with Reduce motion. Missing: Dock icon and notification banner. |
+| HwLEQN | Companion, paper style options | M8 | done | All ten, four moods each, written from the canvas by scripts/companion.py. |
+| eqF1CM | Where the companion shows up | M8 | partial | Home greeting, empty chat, coordinator avatar, empty search, daemon states, peeking over the composer, quiet mode. Missing: Dock, menu bar, notifications, cards for quota, plan done and stuck threads, habits, rest mode and milestones. |
+| GjfYZD | Dark mode, Home, Duo | M8 | done | Dark theme for every screen, chosen in Settings, General, with the companion. |
 | YnmqCb | Dark mode, Home, Miko | M8 | todo |  |
 | cQT3TE | Dark mode, Home, Kura | M8 | todo |  |
 | 4zUb1w | Dark mode tokens | M8 | partial | Ground, island, primary, ink, status and brand colours. Duo's menu colour only until the companion is built. |
 | UAHfYE | Motion | M8 | todo |  |
 | Lwqmi9 | Settings, General | M8 | partial | Theme and Open to (Home or the last chat). No density, open at login, menu bar quota, notifications, updates, crash reports or export. |
-| VlNpOw | Daemon, Reconnecting | M8 | done | Tandem's mark stands in for the companion until it is drawn; thread counts are not claimed. |
+| VlNpOw | Daemon, Reconnecting | M8 | done | Thread counts are not claimed. |
 | tdakOc | Daemon, Failed to start | M8 | done | Shows the real error and the end of the daemon's log. Restart closes the old daemon and starts one; the port is new each time, so there is no held-port case. |
 | POKRmn | Daemon, Back online | M8 | done | Does not count resumed threads. |
 | PJF0k5 | Tandem Bot | M9 | todo |  |

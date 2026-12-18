@@ -14,9 +14,10 @@ import { Sidebar } from "./Sidebar.tsx";
 import { ThreadsPanel } from "./Threads.tsx";
 import { ArtifactsPanel, FoundCard, type PanelTab, PanelTabs } from "./Artifacts.tsx";
 import { type FileOpener, SourcesPanel } from "./Sources.tsx";
+import { Companion } from "./Companion.tsx";
 import type { Shell } from "./connect.ts";
 import { DaemonStatus } from "./Daemon.tsx";
-import { lastChatKey, openTo } from "./prefs.ts";
+import { lastChatKey, openTo, useCompanion } from "./prefs.ts";
 import { compactCount, deriveView, tilde, spent, type Source } from "./view.ts";
 import { filled, open, openWindows, resetText, usedText } from "./windows.ts";
 
@@ -300,6 +301,7 @@ export function App({ client, pickFolder, start, shell }: { client: Client; pick
 
   // The chat last looked at is where the app opens again, when Settings says so.
   useEffect(() => void (sessionId && localStorage.setItem(lastChatKey, sessionId)), [sessionId]);
+  const { peeks, quiet } = useCompanion();
   const elsewhere = useRef(false);
   elsewhere.current = !!settings || searching;
   useEffect(() => {
@@ -347,6 +349,11 @@ export function App({ client, pickFolder, start, shell }: { client: Client; pick
       <p role="status" className="self-start rounded-radius-full bg-warn-bg px-space-3 py-space-1 text-ui-meta">
         {low.agent} window {usedText(low)} · {resetText(low.resetsAt)}
       </p>
+    )}
+    {running && peeks && !quiet && (
+      <div className="flex justify-end px-space-6">
+        <Companion size={56} motion="peek" />
+      </div>
     )}
     <Composer
       runtimes={runtimes}
@@ -726,6 +733,7 @@ export function App({ client, pickFolder, start, shell }: { client: Client; pick
           <div className="flex flex-1 flex-col justify-center gap-space-4 px-space-6 pb-space-7">
             <div className="mx-auto flex w-full max-w-[680px] flex-col gap-space-4">
               <div className="flex flex-col gap-space-1">
+                <Companion size={72} />
                 <h2 className="text-ui-heading">What are we working on?</h2>
                 <p className="text-ink-2">
                   {project ? `In ${project.name} I can use its instructions and threads for code.` : "A plain chat, without a project."}

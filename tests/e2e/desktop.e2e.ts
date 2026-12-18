@@ -448,6 +448,10 @@ describe("the desktop UI, end to end", () => {
     await alone.getByRole("alertdialog").waitFor();
     if (shots) await alone.screenshot({ path: path.join(shots, "daemon-failed.png") });
     await alone.close();
+    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("navigation", { name: "Settings" }).getByRole("button", { name: "Companion" }).click();
+    await shot("companion");
+    await page.getByRole("button", { name: /^Back/ }).click();
     // The same chat in the dark theme, then Home.
     await page.getByRole("button", { name: "Settings" }).click();
     await page.getByRole("navigation", { name: "Settings" }).getByRole("button", { name: "General" }).click();

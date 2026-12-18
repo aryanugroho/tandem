@@ -5,6 +5,7 @@ import { type KeyboardEvent, type ReactNode, useEffect, useState } from "react";
 import type { Client } from "./api.ts";
 import { StateIcon, stateLabel } from "./parts.tsx";
 import { ago, type ThreadState } from "./view.ts";
+import { Companion } from "./Companion.tsx";
 
 const filters = [
   ["all", "All projects"],
@@ -293,7 +294,12 @@ export function Palette({ client, projects, projectId, sessionId, onClose, onCha
               </div>
             ))}
           </div>
-          {fresh && query && rows.length === 1 && <p className="px-space-2 py-space-2 text-ink-2">Nothing matches “{query}”.</p>}
+          {fresh && query && rows.length === 1 && (
+            <p className="flex items-center gap-space-2 px-space-2 py-space-2 text-ink-2">
+              <Companion mood="ask" size={32} />
+              Nothing matches “{query}”.
+            </p>
+          )}
           {!found && <p role="status" className="px-space-2 py-space-2 text-ink-2">Searching…</p>}
         </div>
         <p className="flex gap-space-4 border-t border-line px-space-4 py-space-2 text-ui-meta text-ink-2" aria-hidden="true">
