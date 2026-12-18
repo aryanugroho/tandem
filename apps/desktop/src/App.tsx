@@ -3,7 +3,7 @@ import type { Artifact, Home, Quota, QuotaReading } from "@tandem/core";
 import { ArrowDown, ArrowLeft, ChevronDown, LoaderCircle, MessageCircle, PanelLeft, PanelRight, Search } from "@wonderblok/icons/react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { type HatName, shouldTell } from "@tandem/core";
-import type { Client, InboxCard, JobView, RuntimeChoice } from "./api.ts";
+import type { Background, Client, InboxCard, JobView, RuntimeChoice } from "./api.ts";
 import { typeOf } from "./Attachments.tsx";
 import { BrowserPanel } from "./Browser.tsx";
 import { type BrowserState, emptyBrowser } from "./browser.ts";
@@ -69,6 +69,9 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
   const [events, setEvents] = useState<StoredEvent[]>([]);
   const [running, setRunning] = useState(false);
   const [streaming, setStreaming] = useState(false);
+  // Threads can go on after the turn that started them has ended.
+  const [background, setBackground] = useState<Background | undefined>();
+  const working = Boolean(background && background.running.length + background.waiting.length > 0);
   const [error, setError] = useState("");
   const [panel, setPanel] = useState(true);
   const [threadId, setThreadId] = useState<string | null>(null);
@@ -138,6 +141,7 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
     atEnd.current = true;
     setReadUpTo(null);
     setRunning(false);
+    setBackground(undefined);
     setStreaming(false);
     setThreadId(null);
     setReviewing(null);
@@ -151,6 +155,7 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
       if (shown.current !== id) return;
       setEvents((known) => merge(known, more));
       setRunning(state.running);
+      setBackground(state.background);
       setAtBot(state.bot);
     },
     [client],
@@ -158,10 +163,10 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
 
   // A turn started elsewhere, or before the window was reopened, has no stream here.
   useEffect(() => {
-    if (!sessionId || !running || streaming) return;
+    if (!sessionId || !(running || working) || streaming) return;
     const timer = setInterval(() => void catchUp(sessionId).catch(fail), pollMilliseconds);
     return () => clearInterval(timer);
-  }, [sessionId, running, streaming, catchUp, fail]);
+  }, [sessionId, running, working, streaming, catchUp, fail]);
 
   // The coordinator's model can be changed in Settings.
   useEffect(() => {
@@ -413,7 +418,7 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
     return () => window.removeEventListener("keydown", keys);
   });
 
-  const view = deriveView(events, running);
+  const view = deriveView(events, running || working);
   const project = projects.find((candidate) => candidate.id === projectId);
   const threads = [...view.threads.values()];
   const review = view.items.flatMap((item) => (item.kind === "changes" && item.checkpoint === reviewing ? [item] : []))[0];
@@ -611,6 +616,9 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
       onClose={closePanel}
       onOpen={(id, app) => void client.openWorktree(id, app).catch(fail)}
       onRemove={(id) => void client.removeWorktree(id).then(reread, fail)}
+      background={background}
+      onStop={(id) => void client.stopThread(id).then(reread, fail)}
+      onStartWaiting={(planId, index) => void client.startWaiting(sessionId!, planId, index).then(reread, fail)}
     />
   );
 
@@ -818,6 +826,7 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
                     onReview={setReviewing}
                     model={model}
                     running={running}
+                    working={working}
                     onContinue={(text, agent) => {
                       // Held work goes on where it was held, whatever the composer showed since.
                       const on = agent === undefined ? runtime : runtimes.find((each) => each.name === agent)?.id;

@@ -76,8 +76,8 @@ Milestones here are a plan, not the PRD's contract.
 | IuaQ2K | Settings, saved rules | M2 | partial | Add rule, rules for one MCP tool, saved network hosts, the rest of Settings |
 | QCov5d | Thread holds tasks | G4 | partial | A thread has its own tasks in order (role, "after", current one, skipped after a failure), shown in the thread panel and as "N tasks" on the plan. Not built: a follow-up message adding a task to the running thread, "waits for a slot". See docs/decisions/0003-threads-hold-tasks.md |
 | wSOHEy | Thread asks the coordinator | G4 | todo | Slice 3 |
-| p0nuhc | Steer or stop one thread | G4 | todo | Slice 2 (stop one) and 4 (steer) |
-| pa0j2X | Threads in parallel, sharing findings | G4 | todo | Slices 2 and 4 |
+| p0nuhc | Steer or stop one thread | G4 | partial | Stop one thread built (slice 2); steer is slice 4 |
+| pa0j2X | Threads in parallel, sharing findings | G4 | partial | Running N of M, Waiting, Start now built (slice 2); shared findings is slice 4 |
 
 The notice that older messages were summarized is a plain line until it has a design.
 

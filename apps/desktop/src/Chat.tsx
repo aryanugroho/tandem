@@ -27,6 +27,8 @@ type Props = {
   onReview(checkpoint: number): void;
   model: string;
   running: boolean;
+  /** Threads of this conversation still work after its turn, and may still ask. */
+  working: boolean;
   onAnswer(planId: string, approved: boolean): void;
   onDecide(approvalId: string, answer: Answer): void;
   project: string | undefined;
@@ -234,7 +236,7 @@ export function Transcript(props: Props) {
         }
         if (item.kind === "approval") {
           const who = item.threadId ? view.threads.get(item.threadId)!.title : speaker;
-          return <Approval key={item.seq} item={item} who={who} running={running} onAnswer={props.onDecide} project={props.project} onSaveRule={props.onSaveRule} />;
+          return <Approval key={item.seq} item={item} who={who} running={running || props.working} onAnswer={props.onDecide} project={props.project} onSaveRule={props.onSaveRule} />;
         }
         if (item.kind === "compaction") return <Compaction key={item.seq} item={item} />;
         if (item.kind === "changes") {
@@ -253,6 +255,13 @@ export function Transcript(props: Props) {
               </p>
               {documents(index)}
             </Fragment>
+          );
+        }
+        if (item.kind === "reports") {
+          return (
+            <p key={item.seq} className="pl-[22px] text-ui-meta text-ink-2">
+              The threads reported back · {clock(item.at)}
+            </p>
           );
         }
         if (item.kind === "quota") {

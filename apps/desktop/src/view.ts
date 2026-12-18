@@ -54,6 +54,7 @@ export type Item =
   | { kind: "step"; seq: number; at: number; step: Step }
   | { kind: "plan"; seq: number; planId: string; tasks: PlanTask[]; approved: boolean | null; threads: string[] }
   | { kind: "finished"; seq: number; at: number; threadId: string }
+  | { kind: "reports"; seq: number; at: number }
   | ApprovalItem
   | ChangesItem
   | ({ kind: "compaction"; seq: number; at: number } & Omit<Extract<AgentEvent, { type: "compacted" }>, "type">)
@@ -164,6 +165,7 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
       items.push({ kind: "user", seq, at, text: event.text, ...(event.attachments ? { attachments: event.attachments } : {}) });
       hat = event.hat;
     }
+    if (event.type === "reports") items.push({ kind: "reports", seq, at });
     if (event.type === "context" && event.files.length > 0) items.push({ kind: "context", seq, files: event.files });
     if (event.type === "comparison") items.push({ kind: "comparison", seq, title: event.title, variants: event.variants });
     if (event.type === "media") items.push({ kind: "media", seq, set: event.set });

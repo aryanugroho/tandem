@@ -30,6 +30,7 @@ import { createActivity, firstName } from "./home.ts";
 import { AttachmentError, createAttachments } from "./attachments.ts";
 import { createHousekeeping } from "./housekeeping.ts";
 import { createMedia, MediaError } from "./media.ts";
+import { createBackground } from "./background.ts";
 import { createJobs } from "./jobs.ts";
 import { createWatches } from "./watches.ts";
 import { isEditor, openWith, reveal } from "./open.ts";
@@ -149,6 +150,36 @@ function projectFolder(value: unknown, own: string[]): Folder {
 export function createApp({ store, storageRoot, chooseStorage, denied, provider, model, open = openWith, show = reveal, browse, runtimes: builtIn = installable, customFile, secret, agentHomes, mcp, agentsFile, providers, permissions, fetch: sendRequest, converter, bot, clock = Date.now, quota, importRoots }: AppOptions): Handler & { stop(): Promise<void>; tick(): void } {
   const running = new Map<string, AbortController>();
   const ends = new Set<Promise<void>>();
+  /** What was asked of the user, by approval, so that stopping one thread can turn its waiting questions into a no. */
+  const askedBy = new Map<string, { sessionId: string; threadId: string | null }>();
+  /** MCP servers of a turn that ended while its threads still use them, closed when the last thread ends. */
+  const leases = new Map<string, Set<{ close(): Promise<void> }>>();
+  /** What the threads of an ended plan reported while the conversation was busy; the coordinator gets it after. */
+  const waitingReports = new Map<string, { planId: string; text: string }[]>();
+  let stopping = false;
+  const background = createBackground({
+    slots: () => loadAgentSettings(agentsFile).threads,
+    idle(sessionId) {
+      const held = leases.get(sessionId);
+      leases.delete(sessionId);
+      if (!held) return;
+      const closed = Promise.all([...held].map((session) => session.close())).then(() => undefined);
+      ends.add(closed);
+      void closed.finally(() => ends.delete(closed));
+    },
+    ended(sessionId, planId, text) {
+      if (running.has(sessionId)) waitingReports.set(sessionId, [...(waitingReports.get(sessionId) ?? []), { planId, text }]);
+      else void turn(sessionId, "", undefined, undefined, () => {}, false, undefined, undefined, [], undefined, { planId, text });
+    },
+  });
+  const working = (sessionId: string) => running.has(sessionId) || background.working(sessionId);
+  /** No one is waiting on these any more: every question of this conversation, or of one thread, counts as a no. */
+  const refuse = (sessionId: string, threadId?: string) => {
+    for (const [id, waiting] of approvals) {
+      const by = askedBy.get(id);
+      if (waiting.sessionId === sessionId && (threadId === undefined || by?.threadId === threadId)) waiting.answer("deny");
+    }
+  };
   // Keyed by plan or approval id. A client that reconnects finds what is still waiting on its session.
   const approvals = new Map<string, { sessionId: string; answer: (answer: Answer) => void }>();
   const imports = createImports(store, storageRoot, importRoots);
@@ -172,20 +203,26 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
     if (!found?.worktree) throw new HttpError(404, "this thread has no worktree");
     return { sessionId: found.sessionId, worktree: found.worktree };
   };
+  // Threads that run on after their turn count too: undo or a removed checkout would clash with what they write.
   const idle = (sessionId: string) => {
-    if (running.has(sessionId)) throw new HttpError(409, "this conversation is still working");
+    if (working(sessionId)) throw new HttpError(409, "this conversation is still working");
   };
 
   /** Runs one turn to the end. It keeps going if the client leaves; only cancel stops it. */
-  async function turn(sessionId: string, message: string, runtime: PreparedRuntime | undefined, chosenModel: string | undefined, write: (line: string) => void, resume = false, from?: string, hat?: HatName, attached: AttachedFile[] = []): Promise<void> {
+  async function turn(sessionId: string, message: string, runtime: PreparedRuntime | undefined, chosenModel: string | undefined, write: (line: string) => void, resume = false, from?: string, hat?: HatName, attached: AttachedFile[] = [], asBackground = false, reports?: { planId: string; text: string }): Promise<void> {
     const controller = new AbortController();
     running.set(sessionId, controller);
     const end = Promise.withResolvers<void>();
     ends.add(end.promise);
     activity.begin(sessionId);
+    // Threads that go on after this turn still emit, to the store only: the client's stream has ended by then.
+    let open = true;
     const emit = (threadId: string | null, event: AgentEvent) => {
       activity.note(sessionId, threadId, event);
-      write(`${JSON.stringify(store.addEvent(sessionId, threadId, event))}\n`);
+      if (event.type === "approval") askedBy.set(event.approvalId, { sessionId, threadId });
+      if (event.type === "approval-answer") askedBy.delete(event.approvalId);
+      const stored = store.addEvent(sessionId, threadId, event);
+      if (open) write(`${JSON.stringify(stored)}\n`);
     };
     const approve = (id: string, signal?: AbortSignal) =>
       new Promise<Answer>((resolve) => {
@@ -209,6 +246,8 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
         text: message,
         ...(attached.length ? { attachments: attached } : {}),
         ...(runtime ? { runtime } : {}),
+        ...(asBackground ? { background: { start: (planId: string, jobs: Parameters<typeof background.start>[2]) => background.start(sessionId, planId, jobs) } } : {}),
+        ...(reports ? { reports } : {}),
         ...(servers ? { mcp: servers } : {}),
         agents: loadAgentSettings(agentsFile),
         media: media.service,
@@ -228,11 +267,17 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
     } catch (error) {
       emit(null, { type: "failed", reason: redact(error instanceof Error ? error.message : String(error)) });
     } finally {
-      await servers?.session.close();
+      open = false;
+      // Its threads may still use the servers; the last one to end closes them.
+      if (servers && background.working(sessionId)) leases.set(sessionId, (leases.get(sessionId) ?? new Set()).add(servers.session));
+      else await servers?.session.close();
       running.delete(sessionId);
       activity.end(sessionId);
       ends.delete(end.promise);
       end.resolve();
+      // What threads reported while this turn ran goes to the coordinator now.
+      const next = waitingReports.get(sessionId)?.shift();
+      if (next && !stopping) void turn(sessionId, "", undefined, undefined, () => {}, false, undefined, undefined, [], undefined, next);
     }
   }
 
@@ -252,7 +297,7 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
       return found;
     });
   };
-  const jobs = createJobs({ store, clock, busy: (id) => running.has(id), run: (id, text, chosen, write) => turn(id, text, undefined, chosen, write) });
+  const jobs = createJobs({ store, clock, busy: (id) => working(id), run: (id, text, chosen, write) => turn(id, text, undefined, chosen, write) });
   const jobView = (job: Job) => ({ ...job, summary: describeSchedule(job.schedule), next: job.enabled ? nextRun(job.schedule, clock()) : null, runs: store.runs(job.id, 3) });
   /** The fields of a job in a request, checked. */
   function jobChange(body: Record<string, unknown>): Partial<Pick<Job, "name" | "prompt" | "schedule" | "projectId" | "model" | "enabled">> {
@@ -547,7 +592,7 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
         // Folders first: pinned files must be inside what the project has afterwards.
         if (body["folders"] !== undefined) {
           // A running turn read the old folders and would keep using them.
-          if ([...running.keys()].some((sessionId) => store.session(sessionId)!.projectId === id)) {
+          if ([...new Set([...running.keys(), ...store.sessions().map((each) => each.id).filter(working)])].some((sessionId) => store.session(sessionId)!.projectId === id)) {
             throw new HttpError(409, "change folders after this project stops working");
           }
           if (!Array.isArray(body["folders"]) || body["folders"].length === 0) throw new HttpError(400, "a project needs a folder");
@@ -823,6 +868,8 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
           ...session(id!),
           bot: store.isBot(id!),
           running: running.has(id!),
+          working: working(id!),
+          background: background.state(id!),
           pending: [...approvals].filter(([, waiting]) => waiting.sessionId === id).map(([waitingId]) => waitingId),
           messages: store.messages(id!),
           threads: store.threads(id!),
@@ -850,16 +897,39 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
         if (resume && body["attachments"] !== undefined) throw new HttpError(400, "a held thread is carried on without new files");
         const attached = attachedFiles(body["attachments"]);
         if (running.has(id!)) throw new HttpError(409, "this conversation is already working");
+        // Only the desktop asks for this, and only for its own chat: the CLI and the bot's cards wait for their threads.
+        const inBackground = body["background"] === true && !store.isBot(id!) && !resume && hat === undefined;
         if (resume && !store.threads(id!).some((thread) => thread.status === "held")) throw new HttpError(409, "nothing is waiting here");
         response.writeHead(200, { "content-type": "application/x-ndjson" });
-        await turn(id!, message, runtime, chosenModel, (line) => void (response.destroyed || response.write(line)), resume, from, hat, attached);
+        await turn(id!, message, runtime, chosenModel, (line) => void (response.destroyed || response.write(line)), resume, from, hat, attached, inBackground);
         response.end();
         return;
       }
       case "POST sessions/:id/cancel":
         session(id!);
         running.get(id!)?.abort();
+        // The threads stop with the conversation, and no one answers for them.
+        background.cancel(id!);
+        refuse(id!);
+        waitingReports.delete(id!);
         return sendJson(response, 200, { ok: true });
+      case "POST threads/:id/stop": {
+        const found = store.worktree(id!);
+        if (!found) throw new HttpError(404, "unknown thread");
+        if (!background.stopThread(id!)) throw new HttpError(409, "this thread is not running in the background");
+        // A question it waits on counts as a no, or it would hold its place for good.
+        refuse(found.sessionId, id!);
+        return sendJson(response, 200, { ok: true });
+      }
+      case "POST sessions/:id/start-waiting": {
+        session(id!);
+        const { planId, index } = await readBody(request);
+        if (typeof planId !== "string" || !Number.isInteger(index)) throw new HttpError(400, '"planId" and "index" are needed');
+        const result = background.startNow(id!, planId, index as number);
+        if (result === "none") throw new HttpError(404, "nothing is waiting there");
+        if (result === "busy") throw new HttpError(409, "another thread is writing; this one starts when it is done");
+        return sendJson(response, 200, { ok: true });
+      }
       case "POST threads/:id/open": {
         const { app } = await readBody(request);
         if (!isEditor(app)) throw new HttpError(400, '"app" must be cursor, vscode, terminal or finder');
@@ -962,7 +1032,9 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
   };
   // What a turn started, agents and commands included, ends with the daemon and not after it.
   const stop = async () => {
+    stopping = true;
     for (const controller of running.values()) controller.abort();
+    await background.stop();
     await Promise.all(ends);
     watches.stop();
     await Promise.all([jobs.settled(), watches.settled()]);

@@ -6,7 +6,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HatName } from "@tandem/core";
-import type { AgentForm, Client, InboxCard, JobDraft, JobView, WatchDraft, WatchView, McpItem, McpRule, McpList, McpTest } from "../src/api.ts";
+import type { AgentForm, Background, Client, InboxCard, JobDraft, JobView, WatchDraft, WatchView, McpItem, McpRule, McpList, McpTest } from "../src/api.ts";
 import { App, pollMilliseconds } from "../src/App.tsx";
 import { followTheme, saveCompanion } from "../src/prefs.ts";
 import type { ProjectDetails } from "../src/api.ts";
@@ -49,14 +49,14 @@ function fakeClient(overrides: Partial<Client> = {}) {
   let finish: () => void = () => {};
   const log: StoredEvent[] = [];
   const sessions: { id: string; projectId: string | null; title: string }[] = [];
-  const state = { running: false };
+  const state: { running: boolean; background?: Background } = { running: false };
   const base = {
     health: vi.fn(async () => ({ ok: true as const })),
     model: vi.fn(async () => ({ model: "anthropic:claude-test" })),
     addProject: vi.fn(async (name: string, path: string) => ({ id: "p2", name, folders: [{ path, access: "rw" as const, trusted: true }] })),
     projects: vi.fn(async () => [project]),
     sessions: vi.fn(async () => [...sessions]),
-    session: vi.fn(async (): Promise<{ running: boolean; messages: Message[]; bot: boolean }> => ({ running: state.running, messages: [], bot: false })),
+    session: vi.fn(async (): Promise<{ running: boolean; background?: Background; messages: Message[]; bot: boolean }> => ({ running: state.running, ...(state.background ? { background: state.background } : {}), messages: [], bot: false })),
     botSession: vi.fn(async (projectId: string | null) => ({ id: `bot-${projectId ?? "all"}`, projectId })),
     jobs: vi.fn(async (): Promise<JobView[]> => []),
     watches: vi.fn(async (): Promise<WatchView[]> => []),
@@ -79,6 +79,8 @@ function fakeClient(overrides: Partial<Client> = {}) {
     events: vi.fn(async () => [...log]),
     createSession: vi.fn(async (projectId: string | null) => ({ id: "s1", projectId })),
     cancel: vi.fn(async () => ({})),
+    stopThread: vi.fn(async () => ({})),
+    startWaiting: vi.fn(async () => ({})),
     approve: vi.fn(async () => ({})),
     checkpoint: vi.fn(async (): Promise<{ files: CheckpointFile[] }> => ({ files: [] })),
     undo: vi.fn(async (): Promise<unknown> => ({})),
@@ -303,6 +305,49 @@ describe("the app", () => {
     expect(screen.getByRole("combobox")).toHaveProperty("value", "p1");
     await me.selectOptions(screen.getByRole("combobox"), "");
     expect(screen.getByText("A plain chat, without a project.")).toBeTruthy();
+  });
+
+  it("follows threads that run on after the turn ended, stops one and starts a waiting one", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const fake = fakeClient({ projects: vi.fn(async () => []) });
+    fake.sessions.push({ id: "s1", projectId: null, title: "old chat" });
+    fake.log.push(
+      user("old chat"),
+      stored({ type: "plan", planId: "p", tasks: [{ title: "Trace", brief: "b" }, { title: "Tests", brief: "b" }] }),
+      stored({ type: "plan-answer", planId: "p", approved: true }),
+      stored({ type: "thread-start", title: "Trace", brief: "b" }, "t1"),
+      stored({ type: "approval", approvalId: "a1", tool: "run_command", path: "/code", reason: "r", preview: "pnpm test", argv: ["pnpm", "test"] }, "t1"),
+    );
+    // The turn has ended; one thread still runs and one waits for a place.
+    fake.state.running = false;
+    fake.state.background = { running: [{ planId: "p", index: 0, title: "Trace", threads: ["t1"] }], waiting: [{ planId: "p", index: 1, title: "Tests" }], slots: 3 };
+    const me = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.click(await screen.findByRole("button", { name: "old chat" }));
+    const panel = await screen.findByRole("complementary", { name: "Threads" });
+    expect(within(panel).getByText("Running · 1 of 3")).toBeTruthy();
+    expect(within(panel).queryByText("interrupted")).toBeNull();
+    // What a thread asks after the turn can still be answered.
+    expect(screen.getByRole("button", { name: "Allow once" })).toBeTruthy();
+    const waiting = within(panel).getByRole("region", { name: "Waiting" });
+    expect(within(waiting).getByText("Tests")).toBeTruthy();
+    await me.click(within(waiting).getByRole("button", { name: "Start Tests now" }));
+    expect(fake.client.startWaiting).toHaveBeenCalledWith("s1", "p", 1);
+
+    await me.click(within(panel).getByText("Trace"));
+    await me.click(within(panel).getByRole("button", { name: "Stop this thread" }));
+    expect(fake.client.stopThread).toHaveBeenCalledWith("t1");
+
+    // They end, and the coordinator is handed what they found.
+    delete fake.state.background;
+    fake.log.push(stored({ type: "thread-end", status: "cancelled" }, "t1"), stored({ type: "reports", planId: "p" }), say("Trace was stopped."));
+    await act(() => vi.advanceTimersByTimeAsync(pollMilliseconds));
+    expect(screen.getByText(/The threads reported back/)).toBeTruthy();
+    expect(screen.getByText("Trace was stopped.")).toBeTruthy();
+    // With nothing left to follow, the window stops asking.
+    fake.client.session.mockClear();
+    await act(() => vi.advanceTimersByTimeAsync(pollMilliseconds * 3));
+    expect(fake.client.session).not.toHaveBeenCalled();
   });
 
   it("reopens conversations, follows one that is still working and drops what arrives too late", async () => {
