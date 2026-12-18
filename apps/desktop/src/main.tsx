@@ -8,6 +8,7 @@ import "./app.css";
 import { connection, shellFor } from "./connect.ts";
 import { DaemonFailed } from "./Daemon.tsx";
 import type { Connection } from "./api.ts";
+import { FirstRun, needsOnboarding } from "./Onboarding.tsx";
 import { followTheme } from "./prefs.ts";
 
 // Before anything is drawn, the start-up error included.
@@ -22,9 +23,19 @@ const shell = shellFor((command) => invoke(command), daemon);
 async function launch() {
   try {
     Object.assign(daemon, await connection((command) => invoke(command)));
+    const client = createClient(daemon);
+    const app = <App start="home" shell={shell} client={client} pickFolder={() => open({ directory: true, title: "Add a project folder" })} />;
+    const pickStorage = () => open({ directory: true, title: "Choose where Tandem keeps your work" });
+    const first = await needsOnboarding(client);
     root.render(
       <StrictMode>
-        <App start="home" shell={shell} client={createClient(daemon)} pickFolder={() => open({ directory: true, title: "Add a project folder" })} />
+        {first ? (
+          <FirstRun client={client} shell={shell} pickFolder={pickStorage}>
+            {app}
+          </FirstRun>
+        ) : (
+          app
+        )}
       </StrictMode>,
     );
   } catch (error) {

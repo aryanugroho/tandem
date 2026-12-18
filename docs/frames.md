@@ -45,10 +45,10 @@ Milestones here are a plan, not the PRD's contract.
 | KewX1Q | Artifacts from other tools | M7 | partial | Artifacts tab by tool and project, with the found-work card. Opening one shows it in Finder: no preview. No Context or Browser tabs yet, no Cursor. ⌘K finds them by title. |
 | Sfbgke | Import into storage | M7 | partial | Claude Code, Antigravity and Codex; copy, link or skip. Projects are matched by folder, not chosen per tool. No Move, no time estimate, no Cursor. Codex format unverified on a real install. |
 | 0RoTag | Settings, Storage | M7 | partial | No Change… (moving the folder), no adding never-read rules, no switching access off (both are always on). Housekeeping comes with media (M11). |
-| svhmuv | Onboarding 0, Welcome | M8 | todo |  |
-| Ns5u3u | Onboarding 1, Companion | M8 | todo |  |
-| mkKbxQ | Onboarding 2, Storage folder | M8 | todo |  |
-| EKXjly | Onboarding 3, Agents and providers | M8 | todo |  |
+| svhmuv | Onboarding 0, Welcome | M8 | done | ElevenLabs is left off the list until media arrives (M11). |
+| Ns5u3u | Onboarding 1, Companion | M8 | done |  |
+| mkKbxQ | Onboarding 2, Storage folder | M8 | done | Choose… saves the folder and restarts the daemon; only before there is any work. |
+| EKXjly | Onboarding 3, Agents and providers | M8 | partial | Installed and missing agents with their sign-in or install line, ACP command, API keys. Missing: the on/off switch per agent, version and signed-in account, an Install button. |
 | ZLMPlO | Settings, Companion | M8 | partial | Pick, rename, moods, peeking and quiet mode. No Dock or notification switches until those exist. |
 | hBJmRf | Companion in the app | M8 | partial | Blink, the hop on Home and the pop on news, off with Reduce motion. Missing: Dock icon and notification banner. |
 | HwLEQN | Companion, paper style options | M8 | done | All ten, four moods each, written from the canvas by scripts/companion.py. |

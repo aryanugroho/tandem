@@ -9,7 +9,7 @@ import path from "node:path";
 import { type McpServer, serverKey } from "@tandem/agent";
 import type { ModelProvider } from "@tandem/core";
 import { keychainService, type ProviderName, resolveModel, type Run, runFile } from "@tandem/providers";
-import { ensureStorage, openStore } from "@tandem/store";
+import { openStore } from "@tandem/store";
 import { loadAgentSettings } from "./agents.ts";
 import { type AppOptions, createApp } from "./app.ts";
 import { createMcpService } from "./mcp.ts";
@@ -19,14 +19,13 @@ import { createPermissions } from "./permissions.ts";
 import { createQuota } from "./quota.ts";
 import { createProviderService, localURL } from "./providers.ts";
 import { createApiServer } from "./server.ts";
+import { chooseStorage, chosenStorage, openStorage } from "./storage.ts";
 
 export const defaultModel = "anthropic:claude-sonnet-5-5";
 
 export function defaultPaths(env: NodeJS.ProcessEnv = process.env) {
-  return {
-    dataDirectory: env["TANDEM_DATA"] ?? path.join(homedir(), "Library", "Application Support", "Tandem"),
-    storageRoot: env["TANDEM_STORAGE"] ?? path.join(homedir(), "Tandem"),
-  };
+  const dataDirectory = env["TANDEM_DATA"] ?? path.join(homedir(), "Library", "Application Support", "Tandem");
+  return { dataDirectory, storageRoot: env["TANDEM_STORAGE"] ?? chosenStorage(dataDirectory) ?? path.join(homedir(), "Tandem") };
 }
 
 export type StartOptions = ReturnType<typeof defaultPaths> & {
@@ -88,14 +87,14 @@ export async function start(options: StartOptions) {
   const agents = options.runtimes ? { runtimes: options.runtimes } : {};
   const agentHomes = options.agentHomes ?? `${dataDirectory} Agents`;
   const denied = [dataDirectory, agentHomes];
-  const storage = ensureStorage(storageRoot);
+  const storage = openStorage(dataDirectory, storageRoot);
   const env = options.userHome ? { PATH: process.env["PATH"], HOME: options.userHome } : process.env;
   // A test that stands in for the Keychain never reaches the real one, sign-ins included.
   const vault = options.keychain ?? (options.secret ? undefined : runFile);
   const signIns = vault ? { oauth: (server: McpServer) => keychainKeep(vault, serverKey(server)) } : {};
   const host = { home: path.join(agentHomes, "mcp"), denied, secret: options.secret ?? keychain, env, ...signIns };
   const mcp = createMcpService({ file: path.join(dataDirectory, "mcp.json"), host, store, storageRoot: storage, browse: options.browse ?? openPage });
-  const handle = createApp({ store, storageRoot: storage, browse: options.browse ?? openPage, importRoots: defaultRoots(options.userHome ?? homedir()), denied, agentHomes, provider, model, mcp, agentsFile, providers, permissions, quota: createQuota(store, permissions), customFile: path.join(dataDirectory, "custom-agents.json"), secret: host.secret, ...open, ...agents });
+  const handle = createApp({ store, storageRoot: storage, chooseStorage: (folder) => chooseStorage(dataDirectory, folder, denied), browse: options.browse ?? openPage, importRoots: defaultRoots(options.userHome ?? homedir()), denied, agentHomes, provider, model, mcp, agentsFile, providers, permissions, quota: createQuota(store, permissions), customFile: path.join(dataDirectory, "custom-agents.json"), secret: host.secret, ...open, ...agents });
   const server = createApiServer({ token, allowedOrigins: ["tauri://localhost", ...(options.origins ?? [])], handle });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");

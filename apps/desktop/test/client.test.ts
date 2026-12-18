@@ -64,6 +64,7 @@ describe("the desktop client against a real daemon", () => {
     expect(await client.imports()).toEqual([]);
     expect((await client.storage()).folders.map((folder) => folder.name)).toContain("projects");
     await client.revealStorage();
+    await expect(client.chooseStorage(root)).rejects.toThrow("already holds work");
     expect(await client.artifacts()).toEqual([]);
     await expect(client.revealArtifact("/etc/hosts")).rejects.toThrow("unknown artifact");
     await expect(client.openLink("file:///etc/hosts")).rejects.toThrow("only web addresses");

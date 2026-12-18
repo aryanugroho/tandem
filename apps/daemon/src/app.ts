@@ -5,7 +5,7 @@ import path from "node:path";
 import type { ImportMode } from "@tandem/core";
 import type { Roots } from "@tandem/importers";
 import { createImports } from "./imports.ts";
-import { storageUse } from "./storage.ts";
+import { holdsWork, storageUse } from "./storage.ts";
 import { type Contender, findInstructions, findProgram, type PreparedRuntime, type Runtime, runtimes as installable, runAcp, signInCommand, runTurn } from "@tandem/agent";
 import { type AgentEvent, type Answer, type ModelProvider, type ProjectSettings, replyLanguages, type UndoMode } from "@tandem/core";
 import { isModelSpec, type ProviderName, providerNames } from "@tandem/providers";
@@ -37,6 +37,8 @@ import { type Handler, HttpError, sendJson } from "./server.ts";
 export type AppOptions = {
   store: Store;
   storageRoot: string;
+  /** Saves where storage goes from the next start on; nothing where the folder will not do. */
+  chooseStorage?: (folder: string) => string | undefined;
   denied: string[];
   provider: (model?: string) => ModelProvider;
   /** "vendor:model", shown by clients. */
@@ -118,7 +120,7 @@ function projectFolder(value: unknown, own: string[]): Folder {
   return { path: real, access: input["access"] === "ro" ? "ro" : "rw", trusted: input["trusted"] === true };
 }
 
-export function createApp({ store, storageRoot, denied, provider, model, open = openWith, show = reveal, browse, runtimes: builtIn = installable, customFile, secret, agentHomes, mcp, agentsFile, providers, permissions, quota, importRoots }: AppOptions): Handler & { stop(): Promise<void> } {
+export function createApp({ store, storageRoot, chooseStorage, denied, provider, model, open = openWith, show = reveal, browse, runtimes: builtIn = installable, customFile, secret, agentHomes, mcp, agentsFile, providers, permissions, quota, importRoots }: AppOptions): Handler & { stop(): Promise<void> } {
   const running = new Map<string, AbortController>();
   const ends = new Set<Promise<void>>();
   // Keyed by plan or approval id. A client that reconnects finds what is still waiting on its session.
@@ -451,6 +453,13 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
         return sendJson(response, 200, { ...activity.home(store), name: owner });
       case "GET storage":
         return sendJson(response, 200, await storageUse(storageRoot));
+      case "POST storage-folder": {
+        // Only before there is anything to leave behind.
+        if (store.projects().length || store.sessions().length || holdsWork(storageRoot)) throw new HttpError(409, "storage already holds work");
+        const root = chooseStorage?.(text((await readBody(request))["path"], "path"));
+        if (!root) throw new HttpError(400, "this folder cannot hold the storage");
+        return sendJson(response, 200, { root });
+      }
       // Always the storage folder, whatever is asked.
       case "POST reveal-storage":
         await show(storageRoot);
