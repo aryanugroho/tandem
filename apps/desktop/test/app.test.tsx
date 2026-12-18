@@ -1204,6 +1204,7 @@ describe("appearance and startup", () => {
 });
 
 describe("the companion in the app", () => {
+  afterEach(() => localStorage.clear());
   it("has its own page, and peeks over the composer while a reply is on its way", async () => {
     const me = userEvent.setup();
     const fake = fakeClient();
@@ -1216,7 +1217,6 @@ describe("the companion in the app", () => {
     await me.click(screen.getByRole("button", { name: "Settings" }));
     await me.click(screen.getByRole("button", { name: "Companion" }));
     expect(screen.getByRole("textbox", { name: "Name" })).toBeTruthy();
-    localStorage.clear();
   });
 });
 

@@ -24,9 +24,11 @@ export function Face({ id, mood = "idle", size, motion }: FaceProps) {
 }
 
 /** The chosen companion, or the plain Tandem mark in quiet mode. */
-export function Companion(props: Omit<FaceProps, "id">) {
+export function Companion({ mark, ...face }: Omit<FaceProps, "id"> & { mark?: boolean }) {
   const { id, quiet } = useCompanion();
-  return quiet ? <TandemMark size={Math.min(props.size, 32)} /> : <Face id={id} {...props} />;
+  // Quiet: the mark only where the mark stood before there was a companion.
+  if (quiet) return mark ? <TandemMark /> : null;
+  return <Face id={id} {...face} />;
 }
 
 export function CastGrid({ picked, onPick }: { picked: CompanionId; onPick(id: CompanionId): void }) {
@@ -57,7 +59,7 @@ export function CompanionSettings() {
   const member = cast[chosen.id];
   const [typed, setTyped] = useState<string>();
   const rename = () => {
-    saveCompanion({ name: typed?.trim() || member.name });
+    saveCompanion({ name: (typed ?? chosen.name).trim() || member.name });
     setTyped(undefined);
   };
   return (
@@ -98,7 +100,13 @@ export function CompanionSettings() {
       </section>
       <h3 className="text-ui-label text-ink-2">Change companion</h3>
       <section aria-label="Change companion" className={`${card} p-space-4`}>
-        <CastGrid picked={chosen.id} onPick={(id) => saveCompanion({ id })} />
+        <CastGrid
+          picked={chosen.id}
+          onPick={(id) => {
+            setTyped(undefined);
+            saveCompanion({ id });
+          }}
+        />
       </section>
       <h3 className="text-ui-label text-ink-2">Where it shows up</h3>
       <section aria-label="Where it shows up" className={`${card} px-space-4`}>
@@ -109,7 +117,7 @@ export function CompanionSettings() {
         <div className="flex min-h-[48px] items-center gap-space-3 border-t border-line">
           <span className="flex flex-1 flex-col">
             <span>Quiet mode</span>
-            <span className="text-ui-small text-ink-2">The plain Tandem mark everywhere, no companion</span>
+            <span className="text-ui-small text-ink-2">The plain Tandem mark, no companion</span>
           </span>
           <Toggle label="Quiet mode" on={chosen.quiet} onChange={(quiet) => saveCompanion({ quiet })} />
         </div>

@@ -267,7 +267,7 @@ export function Transcript(props: Props) {
           <div key={item.seq} className="group flex flex-col gap-space-2">
             {header && (
               <div className="flex items-center gap-space-2">
-                <Companion size={24} />
+                <Companion size={24} mark />
                 <p className="text-ui-strong">Coordinator</p>
                 <BrandMark model={model} />
                 <p className="text-ui-meta text-ink-2">· {clock(item.at)}</p>

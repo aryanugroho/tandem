@@ -32,7 +32,7 @@ export function DaemonFailed({ error, shell, onRestarted }: { error: string; she
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-surface/80 p-space-6">
       <div role="alertdialog" aria-modal="true" aria-labelledby="daemon-failed" className="flex w-[430px] max-w-full flex-col gap-space-4 rounded-radius-lg border border-line bg-surface p-space-6 shadow-xl">
         <div className="flex items-start gap-space-3">
-          <Companion mood="ask" size={48} />
+          <Companion mood="ask" size={48} mark />
           <div className="flex flex-col gap-space-1">
             <h2 id="daemon-failed" className="text-ui-heading">
               Tandem's daemon didn't start
@@ -174,7 +174,7 @@ export function DaemonStatus({ client, shell, onBack }: { client: Client; shell:
   if (state.at === "back") {
     return (
       <div role="status" className="fixed right-space-4 bottom-space-4 z-50 flex items-center gap-space-3 rounded-radius-ml border border-line bg-surface px-space-4 py-space-3 shadow-lg">
-        <Companion mood="ok" size={32} motion="pop" />
+        <Companion mood="ok" size={32} motion="pop" mark />
         <span className="flex flex-col">
           <span className="text-ui-strong">Back online</span>
           <span className="text-ui-small text-ink-2">Tandem read everything again.</span>

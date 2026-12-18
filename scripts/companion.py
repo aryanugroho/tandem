@@ -1,6 +1,7 @@
 # Writes apps/desktop/src/companion-art.ts from the companion frames on the design canvas.
 # Run from the repository root: python3 -I scripts/companion.py path/to/tandem.wonderblok
 import json, sys
+from html import escape
 d = json.load(open(sys.argv[1]))
 def find(n, test):
     if isinstance(n, dict):
@@ -17,13 +18,13 @@ def colour(token):
     assert token.startswith("$"), token
     return f"var(--color-{token[1:]})"
 def text(x, y, size, weight, fill, content):
-    return f'<text x="{num(x)}" y="{num(y)}" font-size="{size}" font-weight="{weight}" fill="{fill}" text-anchor="middle">{content}</text>'
+    return f'<text x="{num(x)}" y="{num(y)}" font-size="{size}" font-weight="{weight}" fill="{fill}" text-anchor="middle">{escape(content)}</text>'
 def draw(node):
     x, y = node.get("x", 0), node.get("y", 0)
     if node["type"] == "path":
         vx, vy, vw, vh = node["viewBox"]
         sx, sy = node["width"] / vw, node["height"] / vh
-        out = f'<path d="{node["geometry"]}" fill="{colour(node["fill"]) if node.get("fill") else "none"}"'
+        out = f'<path d="{escape(node["geometry"])}" fill="{colour(node["fill"]) if node.get("fill") else "none"}"'
         if node.get("stroke"):
             out += f' stroke="{colour(node["stroke"])}" stroke-width="{num(node.get("strokeWidth", 1) / sx)}"'
         for key, attribute in (("strokeLinecap", "stroke-linecap"), ("strokeLinejoin", "stroke-linejoin")):

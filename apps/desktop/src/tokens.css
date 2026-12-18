@@ -209,7 +209,6 @@
 }
 .companion-peek {
   clip-path: inset(0 0 38% 0);
-  margin-bottom: -22px;
 }
 @keyframes companion-blink {
   0%, 96.7%, 100% { transform: scaleY(1); }

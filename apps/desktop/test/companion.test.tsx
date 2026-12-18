@@ -36,6 +36,10 @@ describe("the companion", () => {
     await me.type(screen.getByRole("textbox", { name: "Name" }), " Momo ");
     await me.click(screen.getByRole("button", { name: "Rename" }));
     expect(name()).toBe("Momo");
+    await me.click(screen.getByRole("button", { name: "Rename" }));
+    expect(name()).toBe("Momo");
+    // What was typed and not saved goes when another is picked.
+    await me.type(screen.getByRole("textbox", { name: "Name" }), "x");
     await me.click(screen.getByRole("button", { name: "Kite" }));
     expect(name()).toBe("Momo");
     expect(faces()).toContain("kite sleep");
@@ -48,9 +52,11 @@ describe("the companion", () => {
     await me.click(screen.getByRole("switch", { name: "Quiet mode" }));
     expect(JSON.parse(localStorage.getItem("tandem.companion")!)).toEqual({ id: "kite", name: "Kite", quiet: true, peeks: false });
     cleanup();
-    render(<Companion size={56} />);
+    const plain = render(<Companion size={56} />);
+    expect(plain.container.innerHTML).toBe("");
+    render(<Companion size={24} mark />);
     expect(faces()).toEqual([]);
-    expect(document.querySelector("svg")!.getAttribute("width")).toBe("32");
+    expect(document.querySelector("svg")!.getAttribute("width")).toBe("16");
   });
 
   it("falls back to its defaults when what is stored makes no sense", () => {
