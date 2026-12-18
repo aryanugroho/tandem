@@ -73,6 +73,7 @@ export function createClient(daemon: Connection, fetcher: typeof fetch = fetch) 
     home: () => json<Home>("/home"),
     storage: () => json<StorageUse>("/storage"),
     revealStorage: () => json("/reveal-storage", {}),
+    chooseStorage: (path: string) => json<{ root: string }>("/storage-folder", { path }),
     imports: () => json<ImportFound[]>("/import"),
     runImport: (choices: Record<string, ImportMode>, projectId?: string) => json<ImportResult>("/import", { choices, projectId }),
     artifacts: () => json<Artifact[]>("/artifacts"),

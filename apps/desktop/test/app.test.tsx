@@ -86,6 +86,7 @@ function fakeClient(overrides: Partial<Client> = {}) {
     revealFile: vi.fn(async (_projectId: string, _path: string) => ({})),
     storage: vi.fn(async (): Promise<StorageUse> => ({ root: "/Users/me/Tandem", used: 3 * 1024 ** 3, free: 142 * 1024 ** 3, folders: [{ name: "projects", bytes: 2048 }] })),
     revealStorage: vi.fn(async () => ({})),
+    chooseStorage: vi.fn(async () => ({ root: "/Volumes/work" })),
     artifacts: vi.fn(async (): Promise<Artifact[]> => []),
     discovered: vi.fn(async () => ({ count: 0 })),
     openLink: vi.fn(async () => ({})),

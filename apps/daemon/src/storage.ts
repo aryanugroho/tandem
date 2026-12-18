@@ -1,9 +1,11 @@
 import { execFile } from "node:child_process";
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { statfs } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import type { StorageUse } from "@tandem/core";
 import { storageDirectories } from "@tandem/store";
+import { canonicalPath, isNeverRead } from "@tandem/tools";
 
 /** What du could measure: a folder it cannot read, or one that is gone, does not spoil the rest. */
 async function measure(folders: string[]): Promise<string> {
@@ -38,4 +40,29 @@ export function storageUse(root: string): Promise<StorageUse> {
   let use = running.get(root);
   if (!use) running.set(root, (use = read(root).finally(() => running.delete(root))));
   return use;
+}
+
+const chosenIn = (dataDirectory: string) => path.join(dataDirectory, "storage-folder");
+
+/** The storage folder the user picked, if they picked one. */
+export function chosenStorage(dataDirectory: string): string | undefined {
+  const file = chosenIn(dataDirectory);
+  return existsSync(file) ? readFileSync(file, "utf8").trim() || undefined : undefined;
+}
+
+const within = (folder: string, other: string) => folder === other || folder.startsWith(other + path.sep);
+
+/**
+ * Remembers where to keep storage from the next start on. A folder that already holds other things gets
+ * a Tandem folder inside it, and nothing of Tandem's own or of the user's secrets may overlap it.
+ */
+export function chooseStorage(dataDirectory: string, folder: string, denied: string[]): string | undefined {
+  if (!path.isAbsolute(folder) || !statSync(folder, { throwIfNoEntry: false })?.isDirectory()) return undefined;
+  const picked = canonicalPath(folder);
+  const inside = readdirSync(picked).filter((name) => name !== ".DS_Store");
+  const ours = inside.length === 0 || storageDirectories.every((name) => inside.includes(name));
+  const root = ours ? picked : path.join(picked, "Tandem");
+  if (picked === path.sep || isNeverRead(root) || denied.map((each) => canonicalPath(each)).some((each) => within(root, each) || within(each, root))) return undefined;
+  writeFileSync(chosenIn(dataDirectory), root, { mode: 0o600 });
+  return root;
 }

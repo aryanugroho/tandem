@@ -152,6 +152,11 @@ describe("access", () => {
     expect(defaultPaths({}).storageRoot).toBe(path.join(homedir(), "Tandem"));
     expect(defaultPaths({}).dataDirectory).toContain("Application Support");
     expect(defaultPaths({ TANDEM_DATA: "/d", TANDEM_STORAGE: "/s" })).toEqual({ dataDirectory: "/d", storageRoot: "/s" });
+    // A folder picked at the first run is used, unless the environment names another.
+    const data = mkdtempSync(path.join(root, "picked-"));
+    writeFileSync(path.join(data, "storage-folder"), "/picked");
+    expect(defaultPaths({ TANDEM_DATA: data }).storageRoot).toBe("/picked");
+    expect(defaultPaths({ TANDEM_DATA: data, TANDEM_STORAGE: "/s" }).storageRoot).toBe("/s");
   });
 });
 
@@ -1173,5 +1178,23 @@ describe("providers", () => {
       daemon = previous;
       await own.stop();
     }
+  });
+});
+
+describe("choosing the storage folder", () => {
+  it("is possible only before there is work, and only for a folder that will do", async () => {
+    const own = mkdtempSync(path.join(root, "first-"));
+    const picked = path.join(own, "picked");
+    mkdirSync(picked);
+    const daemon = await start({ dataDirectory: path.join(own, "data"), storageRoot: path.join(own, "Tandem"), keychain: fakeKeychain().run, env: {} });
+    const ask = async (body: unknown) => {
+      const response = await fetch(`http://127.0.0.1:${daemon.port}/storage-folder`, { method: "POST", headers: { authorization: `Bearer ${daemon.token}` }, body: JSON.stringify(body) });
+      return { status: response.status, body: (await response.json()) as any };
+    };
+    expect(await ask({ path: picked })).toEqual({ status: 200, body: { root: picked } });
+    expect((await ask({ path: "relative" })).status).toBe(400);
+    expect((await ask({})).status).toBe(400);
+    await daemon.stop();
+    rmSync(own, { recursive: true, force: true });
   });
 });

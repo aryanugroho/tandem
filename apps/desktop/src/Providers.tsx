@@ -33,7 +33,7 @@ function Status({ provider }: { provider: ProviderRow }) {
 type SheetProps = { client: Client; provider: ProviderRow; onDone(): void; onClose(): void };
 
 /** The key is typed here, sent once and never read back. */
-function KeySheet({ client, provider, onDone, onClose }: SheetProps) {
+export function KeySheet({ client, provider, onDone, onClose }: SheetProps) {
   const [key, setKey] = useState("");
   const [shown, setShown] = useState(false);
   const [busy, setBusy] = useState(false);

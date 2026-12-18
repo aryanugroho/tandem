@@ -534,4 +534,47 @@ describe("the desktop UI, end to end", () => {
     await page.getByRole("button", { name: /^Show sidebar/ }).waitFor({ state: "detached" });
     expect(problems).toEqual([]);
   }, 90_000);
+
+  it("welcomes a first run and leads into the app", async () => {
+    const fresh = await start({
+      userHome: root,
+      env: {},
+      keychain: fakeKeychain({}).run,
+      fetch: (async () => Response.json({ data: [] })) as typeof fetch,
+      dataDirectory: path.join(root, "first-data"),
+      storageRoot: path.join(root, "First"),
+      origins: [address],
+      runtimes: {},
+    });
+    const first = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+    const failed: string[] = [];
+    first.on("console", (message) => message.type() === "error" && failed.push(message.text()));
+    first.on("pageerror", (error) => failed.push(error.message));
+    await first.addInitScript((connection) => Object.assign(globalThis, { __TANDEM__: connection }), { port: fresh.port, token: fresh.token });
+    const step = async (name: string) => {
+      if (shots) await first.screenshot({ path: path.join(shots, `${name}.png`) });
+    };
+    try {
+      await first.goto(address);
+      await step("welcome");
+      await first.getByRole("button", { name: "Pick your companion" }).click();
+      await first.getByRole("button", { name: "Miko" }).click();
+      await step("pick-companion");
+      await first.getByRole("button", { name: "Continue with Miko" }).click();
+      await first.getByText(/First$/).waitFor();
+      await step("storage-folder");
+      await first.getByRole("button", { name: "Continue" }).click();
+      await first.getByRole("button", { name: "Anthropic" }).waitFor();
+      await step("first-agents");
+      await first.getByRole("button", { name: "Start with Miko" }).click();
+      await first.getByText("All caught up").waitFor();
+      // Once through is once: a reload goes straight to the app.
+      await first.reload();
+      await first.getByText("All caught up").waitFor();
+      expect(failed).toEqual([]);
+    } finally {
+      await first.close();
+      await fresh.stop();
+    }
+  }, 60_000);
 });
