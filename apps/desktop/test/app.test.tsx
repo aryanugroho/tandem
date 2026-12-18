@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HatName } from "@tandem/core";
 import type { AgentForm, Client, InboxCard, JobDraft, JobView, WatchDraft, WatchView, McpItem, McpRule, McpList, McpTest } from "../src/api.ts";
 import { App, pollMilliseconds } from "../src/App.tsx";
-import { followTheme } from "../src/prefs.ts";
+import { followTheme, saveCompanion } from "../src/prefs.ts";
 import type { ProjectDetails } from "../src/api.ts";
 import { connection } from "../src/connect.ts";
 import { BrandMark } from "../src/parts.tsx";
@@ -688,6 +688,15 @@ describe("Tandem Bot", () => {
     expect(document.querySelectorAll("[data-companion]").length).toBeGreaterThan(1);
     expect(screen.getAllByText("Tandem Bot").length).toBeGreaterThan(0);
     expect(screen.getByText("Nothing else.")).toBeTruthy();
+    // In quiet mode there is no companion to name, so the bot signs as itself.
+    cleanup();
+    saveCompanion({ quiet: true });
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.click(await screen.findByRole("button", { name: "Tandem Bot" }));
+    await screen.findByText("Fixed on tandem-bot/ci.");
+    expect(screen.queryByText("Duo · CI Watch")).toBeNull();
+    saveCompanion({ quiet: false });
+    localStorage.clear();
   });
 
   it("is in the minimized sidebar and the small window too", async () => {

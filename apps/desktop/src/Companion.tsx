@@ -9,6 +9,12 @@ export type Mood = keyof (typeof cast)["duo"]["moods"];
 
 type FaceProps = { id: CompanionId; mood?: Mood; size: number; motion?: "hi" | "pop" | "peek" | undefined; /** The accessory of the job it is on, for the companions that have a crew. */ hat?: HatName | undefined };
 
+/** The accessory of a job, if the companion has a crew. */
+function worn(id: string, hat: HatName): string {
+  const crew: Record<string, string> = (hats as Record<string, Record<string, string>>)[id] ?? {};
+  return Object.hasOwn(crew, hat) ? crew[hat]! : "";
+}
+
 /** One character as drawn on the canvas. The markup is ours and built in, never from outside. */
 export function Face({ id, mood = "idle", size, motion, hat }: FaceProps) {
   const member = cast[id];
@@ -20,7 +26,7 @@ export function Face({ id, mood = "idle", size, motion, hat }: FaceProps) {
       aria-hidden="true"
       data-companion={`${id} ${mood}`}
       className={`companion shrink-0 ${motion ? `companion-${motion}` : ""}`}
-      dangerouslySetInnerHTML={{ __html: member.body + member.moods[mood] + (hat ? ((hats as Record<string, Record<string, string>>)[id]?.[hat] ?? "") : "") }}
+      dangerouslySetInnerHTML={{ __html: member.body + member.moods[mood] + (hat ? worn(id, hat) : "") }}
     />
   );
 }

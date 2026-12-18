@@ -8,7 +8,6 @@ import { Comparison } from "./Comparison.tsx";
 import { HeldCard } from "./HeldCard.tsx";
 import { QuotaCard } from "./QuotaCard.tsx";
 import { BrandMark, mcpCall, StateIcon, StepRow } from "./parts.tsx";
-import { cast } from "./companion-art.ts";
 import { Companion } from "./Companion.tsx";
 import { useCompanion } from "./prefs.ts";
 import { AnswerChips, DocumentCard, type FileOpener, LinkCards } from "./Sources.tsx";
@@ -153,7 +152,7 @@ function MessageActions({ text, at }: { text: string; at: number }) {
 export function Transcript(props: Props) {
   const { view, model, running } = props;
   const speaker = props.speaker ?? "Coordinator";
-  const crew = cast[useCompanion().id].name;
+  const { name: crew, quiet } = useCompanion();
   let spoken = false;
   const documents = (index: number) =>
     writtenAt(view, index, props.documents).map(({ document, version }) => (
@@ -274,7 +273,7 @@ export function Transcript(props: Props) {
               <div className="flex items-center gap-space-2">
                 <Companion size={24} mark hat={item.hat} />
                 {/* The companion talks; the hat says which job it is on. */}
-                <p className="text-ui-strong">{item.hat ? `${crew} · ${item.hat}` : speaker}</p>
+                <p className="text-ui-strong">{item.hat && !quiet ? `${crew} · ${item.hat}` : speaker}</p>
                 <BrandMark model={model} />
                 <p className="text-ui-meta text-ink-2">· {clock(item.at)}</p>
               </div>
