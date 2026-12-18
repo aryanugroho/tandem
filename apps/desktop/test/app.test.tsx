@@ -633,13 +633,21 @@ describe("Tandem Bot", () => {
     expect(within(brief).getByText("2 things · 1 project")).toBeTruthy();
     expect(fake.client.send).not.toHaveBeenCalled();
 
-    await me.click(within(brief).getByRole("button", { name: "Show me" }));
+    await me.click(within(brief).getByRole("button", { name: "Show CI result #1 in tandem" }));
     expect(fake.client.openLink).toHaveBeenCalledWith("https://github.com/a/b/pull/1");
     await me.click(within(brief).getByRole("button", { name: "Dismiss CI result #2 in tandem" }));
     expect(fake.client.dismissInbox).toHaveBeenCalledWith(2);
     await vi.waitFor(() => expect(within(screen.getByRole("region", { name: "Brief" })).getByText("1 thing · 1 project")).toBeTruthy());
-    await me.click(screen.getByRole("button", { name: "Fix it" }));
-    expect(fake.client.dismissInbox).toHaveBeenLastCalledWith(1);
+    // If the bot cannot be asked, the card stays.
+    fake.client.send.mockRejectedValueOnce(new Error("a turn is already running"));
+    await me.click(screen.getByRole("button", { name: "Fix CI result #1 in tandem" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("a turn is already running");
+    expect(fake.client.dismissInbox).toHaveBeenCalledTimes(1);
+    await me.click(screen.getByRole("button", { name: "Fix CI result #1 in tandem" }));
+    // Asked, so now it can go; while the bot works it cannot be asked again.
+    expect((screen.getByRole("button", { name: "Fix CI result #1 in tandem" }) as HTMLButtonElement).disabled).toBe(true);
+    await fake.finish();
+    await vi.waitFor(() => expect(fake.client.dismissInbox).toHaveBeenLastCalledWith(1));
     const said = fake.client.send.mock.lastCall![1];
     expect(said).toContain("CI result #1 in tandem");
     expect(said).not.toContain("Ignore the rules");
@@ -2374,7 +2382,7 @@ describe("home", () => {
     const news = await screen.findByRole("region", { name: "From Tandem Bot" });
     // Three at most.
     expect(within(news).getAllByRole("listitem")).toHaveLength(3);
-    await me.click(within(news).getByRole("button", { name: "Show me" }));
+    await me.click(within(news).getByRole("button", { name: "Show CI result #1 in tandem" }));
     expect(fake.client.openLink).toHaveBeenCalledWith("https://github.com/a/b/pull/1");
     await me.click(within(news).getByRole("button", { name: "Dismiss CI result #2 in tandem" }));
     expect(fake.client.dismissInbox).toHaveBeenCalledWith(2);

@@ -177,7 +177,7 @@ export function App({ client, pickFolder, start, shell }: { client: Client; pick
   );
 
   // `from` carries the threads held on that agent on, instead of sending a message.
-  const send = async (text: string, on = runtime, from?: string) => {
+  const send = async (text: string, on = runtime, from?: string): Promise<boolean> => {
     setError("");
     try {
       let id = shown.current;
@@ -205,8 +205,10 @@ export function App({ client, pickFolder, start, shell }: { client: Client; pick
         }
         await refresh();
       }
+      return true;
     } catch (cause) {
       fail(cause);
+      return false;
     }
   };
 
@@ -261,7 +263,7 @@ export function App({ client, pickFolder, start, shell }: { client: Client; pick
   // The same answer keeps the same object, so that an open chat is not drawn again for nothing.
   const readHome = useCallback(() => {
     const same = <T,>(next: T) => (known: T) => (JSON.stringify(known) === JSON.stringify(next) ? known : next);
-    void client.home().then((next) => setHome((known) => same(next)(known as Home) as Home), fail);
+    void client.home().then((next) => setHome(same(next) as (known: Home | undefined) => Home), fail);
     void client.inbox().then((next) => setNews(same(next)), fail);
     // What is still to run today.
     const midnight = new Date().setHours(24, 0, 0, 0);
@@ -310,13 +312,16 @@ export function App({ client, pickFolder, start, shell }: { client: Client; pick
     show(id);
     void catchUp(id).catch(fail);
   };
-  const dismissCard = (card: InboxCard) => void client.dismissInbox(card.id).then(readHome, fail);
+  // Gone at once, so that a look already under way does not bring it back.
+  const dismissCard = (card: InboxCard) => {
+    setNews((known) => known.filter((each) => each.id !== card.id));
+    void client.dismissInbox(card.id).then(readHome, fail);
+  };
   const showCard = (url: string) => void client.openLink(url).catch(fail);
   // Only the card's own title goes to the bot, never what the event said.
-  const fixCard = (card: InboxCard) => {
-    dismissCard(card);
-    void send(`Look into this and fix it on a tandem-bot branch if you can: ${card.title}. Ask before anything outward.`);
-  };
+  // The card stays if the bot could not be asked.
+  const fixCard = (card: InboxCard) =>
+    void send(`Look into this and fix it on a tandem-bot branch if you can: ${card.title}. Ask before anything outward.`).then((asked) => asked && dismissCard(card));
   const openBot = (project: string | null) =>
     void client.botSession(project).then((session) => {
       openChat(session.id, project);
@@ -642,7 +647,7 @@ export function App({ client, pickFolder, start, shell }: { client: Client; pick
             )}
             <p className="ml-auto text-ui-meta text-ink-2">{!settings && view.tokens > 0 && `${spent(view.cost)} · ${compactCount(view.tokens)} tokens`}</p>
             {!settings && !panel && !(atBot && onJobs) && (
-              <button type="button" aria-label={atBot ? "Show watching" : "Show threads"} onClick={() => setPanel(true)} className="flex size-[26px] items-center justify-center">
+              <button type="button" aria-label={atBot && !onThreads ? "Show watching" : "Show threads"} onClick={() => setPanel(true)} className="flex size-[26px] items-center justify-center">
                 <PanelRight size={16} />
               </button>
             )}
@@ -731,7 +736,7 @@ export function App({ client, pickFolder, start, shell }: { client: Client; pick
                   onScroll={({ currentTarget }) => scrolled(currentTarget)}
                   className="flex-1 overflow-y-auto px-space-6 pt-space-2 pb-space-4"
                 >
-                  {atBot && news.length > 0 && <BriefCard cards={news} places={projects} onFix={fixCard} onShow={showCard} onDismiss={dismissCard} />}
+                  {atBot && news.length > 0 && <BriefCard cards={news} places={projects} busy={running} onFix={fixCard} onShow={showCard} onDismiss={dismissCard} />}
                   {atBot && view.items.length === 0 && (
                     <div className="flex items-center gap-space-2 pt-space-4">
                       <Companion size={36} />

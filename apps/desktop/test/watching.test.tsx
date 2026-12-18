@@ -64,30 +64,33 @@ describe("InboxCards", () => {
     // Text from outside is text, never markup.
     expect(screen.getByText(hostile).querySelector("b")).toBeNull();
     expect(onFix).not.toHaveBeenCalled();
-    await me.click(screen.getByRole("button", { name: "Fix it" }));
+    await me.click(screen.getByRole("button", { name: "Fix CI result #1 in tandem" }));
     expect(onFix).toHaveBeenCalledWith(cards[0]);
-    await me.click(screen.getByRole("button", { name: "Show me" }));
+    await me.click(screen.getByRole("button", { name: "Show CI result #1 in tandem" }));
     expect(onShow).toHaveBeenCalledWith("https://github.com/a/b/pull/1");
     await me.click(screen.getByRole("button", { name: "Dismiss CI result #2 in tandem" }));
     expect(onDismiss).toHaveBeenCalledWith(cards[1]);
     // Only one card has something to open or fix.
-    expect(screen.getAllByRole("button", { name: "Show me" })).toHaveLength(1);
-    expect(screen.getAllByRole("button", { name: "Fix it" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: /^Show / })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: /^Fix / })).toHaveLength(1);
   });
 
   it("has no Fix it where nobody handles it", () => {
     render(<InboxCards cards={[card(1, { label: "act" })]} places={places} onShow={vi.fn()} onDismiss={vi.fn()} />);
-    expect(screen.queryByRole("button", { name: "Fix it" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Fix / })).toBeNull();
   });
 });
 
 describe("BriefCard", () => {
   it("counts things and projects", () => {
-    const props = { places, onFix: vi.fn(), onShow: vi.fn(), onDismiss: vi.fn() };
+    const props = { places, busy: false, onFix: vi.fn(), onShow: vi.fn(), onDismiss: vi.fn() };
     const { rerender } = render(<BriefCard {...props} cards={[card(1)]} />);
     expect(screen.getByText("1 thing · 1 project")).toBeTruthy();
     rerender(<BriefCard {...props} cards={[card(1), card(2, { projectId: "p2" })]} />);
     expect(screen.getByText("2 things · 2 projects")).toBeTruthy();
+    // Not while the bot is busy.
+    rerender(<BriefCard {...props} busy cards={[card(1, { label: "act" })]} />);
+    expect((screen.getByRole("button", { name: /^Fix / }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
 

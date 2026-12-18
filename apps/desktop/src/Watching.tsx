@@ -10,7 +10,7 @@ const field = "h-[32px] rounded-radius-md border border-line bg-surface px-space
 const kindNames: Record<WatchKind, string> = { ci: "CI", sentry: "Sentry", review: "Pull requests", issues: "Issues", changes: "Files" };
 
 /** What a watch found, as cards. Their words come from outside and are shown as plain text; only "Fix it" asks the bot to act. */
-export function InboxCards({ cards, places, onFix, onShow, onDismiss }: { cards: InboxCard[]; places: Place[]; onFix?(card: InboxCard): void; onShow(url: string): void; onDismiss(card: InboxCard): void }) {
+export function InboxCards({ cards, places, busy, onFix, onShow, onDismiss }: { cards: InboxCard[]; places: Place[]; busy?: boolean; onFix?(card: InboxCard): void; onShow(url: string): void; onDismiss(card: InboxCard): void }) {
   return (
     <ul className="flex flex-col divide-y divide-line">
       {cards.map((card) => (
@@ -22,12 +22,12 @@ export function InboxCards({ cards, places, onFix, onShow, onDismiss }: { cards:
             <p className="text-ui-meta text-ink-2">{places.find((place) => place.id === card.projectId)?.name}</p>
           </div>
           {card.label === "act" && onFix && (
-            <button type="button" onClick={() => onFix(card)} className="h-[28px] shrink-0 rounded-radius-md bg-primary px-space-3 text-ui-strong text-on-primary">
+            <button type="button" aria-label={`Fix ${card.title}`} disabled={busy} onClick={() => onFix(card)} className="h-[28px] shrink-0 rounded-radius-md bg-primary px-space-3 text-ui-strong text-on-primary disabled:opacity-40">
               Fix it
             </button>
           )}
           {card.url !== null && (
-            <button type="button" onClick={() => onShow(card.url!)} className="h-[28px] shrink-0 px-space-2 text-ui-strong">
+            <button type="button" aria-label={`Show ${card.title}`} onClick={() => onShow(card.url!)} className="h-[28px] shrink-0 px-space-2 text-ui-strong">
               Show me
             </button>
           )}
@@ -41,14 +41,14 @@ export function InboxCards({ cards, places, onFix, onShow, onDismiss }: { cards:
 }
 
 /** At the top of Tandem Bot's chat: what its watches found since it was last cleared. */
-export function BriefCard({ cards, places, onFix, onShow, onDismiss }: { cards: InboxCard[]; places: Place[]; onFix(card: InboxCard): void; onShow(url: string): void; onDismiss(card: InboxCard): void }) {
+export function BriefCard({ cards, places, busy, onFix, onShow, onDismiss }: { cards: InboxCard[]; places: Place[]; busy: boolean; onFix(card: InboxCard): void; onShow(url: string): void; onDismiss(card: InboxCard): void }) {
   const projects = new Set(cards.map((card) => card.projectId)).size;
   return (
     <section aria-label="Brief" className="mt-space-2 rounded-radius-ml border border-line bg-island px-space-4 py-space-2">
       <h3 className="pt-space-2 text-ui-strong">
         Brief <span className="text-ui-meta font-normal text-ink-2">{cards.length} {cards.length === 1 ? "thing" : "things"} · {projects} {projects === 1 ? "project" : "projects"}</span>
       </h3>
-      <InboxCards cards={cards} places={places} onFix={onFix} onShow={onShow} onDismiss={onDismiss} />
+      <InboxCards cards={cards} places={places} busy={busy} onFix={onFix} onShow={onShow} onDismiss={onDismiss} />
     </section>
   );
 }
@@ -68,6 +68,9 @@ function AddWatch({ client, places, onClose, onAdded, onError }: { client: Clien
   // A watch only reads, and only through a server that is on for the project and that is not from its own files.
   useEffect(() => {
     let current = true;
+    // The last project's servers are not this one's.
+    setServers([]);
+    setServer("");
     void client.mcp(projectId).then((found) => {
       if (!current) return;
       const usable = found.servers.filter((each) => each.on && each.scope !== "repo" && each.tools.some((each) => !each.writes));
