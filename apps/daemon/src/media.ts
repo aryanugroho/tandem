@@ -330,6 +330,46 @@ export function createMedia({ storageRoot, key, room, fetch: get = fetch, conver
       }
       return target;
     },
+    /**
+     * Removes pictures, recordings and clips made more than `days` days before `now`, and the words kept beside each
+     * (judged by the media file, so the two go together). Copies saved to a project's assets are separate files and
+     * stay. Returns how many pictures, recordings and clips went, or would go when `dryRun` is set.
+     */
+    sweep(days: number, now: number, dryRun = false): number {
+      // Nothing goes unless a time was chosen, and never through a link to another folder.
+      if (!(days > 0) || !existsSync(folder) || !lstatSync(folder).isDirectory()) return 0;
+      const cutoff = now - days * 86_400_000;
+      const older = (file: string) => {
+        try {
+          const stats = lstatSync(path.join(folder, file));
+          return stats.isFile() && stats.mtimeMs < cutoff;
+        } catch {
+          // Gone between listing and looking: nothing to remove. A race that a test cannot cause on purpose.
+          /* v8 ignore next -- @preserve */
+          return false;
+        }
+      };
+      const names = readdirSync(folder);
+      const named = (kind: readonly string[]) => names.flatMap((file) => {
+        const { name, ext } = path.parse(file);
+        return idPattern.test(name) && kind.includes(ext) ? [{ file, name }] : [];
+      });
+      const media = named([".png", ".mp3", ".mp4"]);
+      let removed = 0;
+      for (const { file, name } of media) {
+        if (!older(file)) continue;
+        removed += 1;
+        if (!dryRun) {
+          rmSync(path.join(folder, file), { force: true });
+          rmSync(path.join(folder, `${name}.json`), { force: true });
+        }
+      }
+      // Words left without a picture are cleared on their own age.
+      for (const { file, name } of named([".json"])) {
+        if (!dryRun && !media.some((each) => each.name === name) && older(file)) rmSync(path.join(folder, file), { force: true });
+      }
+      return removed;
+    },
     /** What is kept is the user's, and stays whether or not a chat still shows it. */
     list: () => (existsSync(folder) ? readdirSync(folder).filter((file) => /\.(png|mp3|mp4)$/.test(file)).length : 0),
   };

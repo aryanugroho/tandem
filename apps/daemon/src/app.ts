@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
-import { type Attachment, type ImportMode, maxAttachmentBytes, maxAttachmentsPerMessage } from "@tandem/core";
+import { type Attachment, type ImportMode, maxAttachmentBytes, maxAttachmentsPerMessage, mediaKeepDays } from "@tandem/core";
 import type { Roots } from "@tandem/importers";
 import { createImports } from "./imports.ts";
 import { holdsWork, storageUse } from "./storage.ts";
@@ -28,6 +28,7 @@ import { loadAgentSettings, saveAgentSettings } from "./agents.ts";
 import type { McpService } from "./mcp.ts";
 import { createActivity, firstName } from "./home.ts";
 import { AttachmentError, createAttachments } from "./attachments.ts";
+import { createHousekeeping } from "./housekeeping.ts";
 import { createMedia, MediaError } from "./media.ts";
 import { createJobs } from "./jobs.ts";
 import { createWatches } from "./watches.ts";
@@ -238,6 +239,9 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
   const attachments = createAttachments(storageRoot);
   const media = createMedia({ storageRoot, key: (name) => providers.key(name), room: (usd) => permissions.room(usd), ...(sendRequest ? { fetch: sendRequest } : {}), ...(converter ? { converter } : {}) });
   attachments.sweep((id) => store.mentions(id), clock(), 24 * 60 * 60_000);
+  const housekeeping = createHousekeeping(path.join(path.dirname(customFile), "housekeeping.json"));
+  // Only when the user chose a time: the default keeps everything.
+  if (housekeeping.days() > 0) media.sweep(housekeeping.days(), clock());
   /** The files a message names, checked: only ones that were stored, each once. */
   const attachedFiles = (ids: unknown): AttachedFile[] => {
     if (ids === undefined) return [];
@@ -701,6 +705,20 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
         } catch (error) {
           throw error instanceof HttpError ? error : new HttpError(400, (error as Error).message);
         }
+      }
+      case "GET housekeeping":
+        return sendJson(response, 200, { keepMediaDays: housekeeping.days() });
+      case "POST housekeeping": {
+        const body = await readBody(request);
+        // A look first: how many would go, with nothing saved or removed.
+        if (body["dryRun"] === true) {
+          const days = mediaKeepDays.find((each) => each === body["keepMediaDays"]);
+          if (days === undefined) throw new HttpError(400, "unknown choice");
+          return sendJson(response, 200, { keepMediaDays: days, removed: media.sweep(days, clock(), true) });
+        }
+        const saved = housekeeping.save(body["keepMediaDays"]);
+        if (saved === null) throw new HttpError(400, "unknown choice");
+        return sendJson(response, 200, { keepMediaDays: saved, removed: media.sweep(saved, clock()) });
       }
       case "GET bot-rules":
         return sendJson(response, 200, bot.rules());

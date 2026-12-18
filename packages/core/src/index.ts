@@ -54,6 +54,8 @@ export const attachmentTypes: readonly { mime: string; extensions: readonly stri
   { mime: "application/json", extensions: ["json"] },
 ];
 
+/** Days that pictures, recordings and clips stay in storage before they are removed; 0 is for ever. */
+export const mediaKeepDays = [0, 30, 90, 365] as const;
 export const mediaKinds = ["image", "voice", "video"] as const;
 export type MediaKind = (typeof mediaKinds)[number];
 /** One file Tandem made, kept in storage and shown by id. */
