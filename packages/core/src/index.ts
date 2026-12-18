@@ -1,3 +1,4 @@
+import type { HatName } from "./watch.ts";
 export type FileTouch = { path: string; access: "read" | "write" };
 
 export type ToolCall = { id: string; name: string; input: unknown };
@@ -37,7 +38,7 @@ export type Answer = "once" | "turn" | "always" | "deny";
 export type ThreadWorktree = { path: string; branch: string; commit: string };
 
 export type AgentEvent =
-  | { type: "user"; text: string }
+  | { type: "user"; text: string; /** The job a watch's bot was on, when a card sent it. */ hat?: HatName }
   | { type: "context"; files: string[] }
   /** Older messages were replaced by a summary in what the model sees. */
   | { type: "compacted"; count: number; tokensBefore: number; tokensAfter: number; summary: string }

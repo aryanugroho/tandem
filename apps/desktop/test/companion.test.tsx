@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactElement } from "react";
 import { afterEach, describe, expect, it } from "vitest";
-import { Companion, CompanionSettings } from "../src/Companion.tsx";
+import { Companion, CompanionSettings, Face } from "../src/Companion.tsx";
 import { cast } from "../src/companion-art.ts";
 import { saveCompanion } from "../src/prefs.ts";
 
@@ -57,6 +58,25 @@ describe("the companion", () => {
     render(<Companion size={24} mark />);
     expect(faces()).toEqual([]);
     expect(document.querySelector("svg")!.getAttribute("width")).toBe("16");
+  });
+
+  it("puts the accessory of a job on the crew, and only there", () => {
+    const markup = (node: ReactElement) => {
+      const { container, unmount } = render(node);
+      const html = container.querySelector("svg")!.innerHTML;
+      unmount();
+      return html;
+    };
+    for (const id of ["duo", "miko", "kura"] as const) {
+      const plain = markup(<Face id={id} size={24} />);
+      for (const hat of ["CI Watch", "Review", "Sentry Watch", "Planner"] as const) {
+        const worn = markup(<Face id={id} size={24} hat={hat} />);
+        expect(worn.startsWith(plain), `${id} ${hat}`).toBe(true);
+        expect(worn.length, `${id} ${hat}`).toBeGreaterThan(plain.length);
+      }
+    }
+    // Only Duo, Miko and Kura have a crew drawn; the others stay as they are.
+    expect(markup(<Face id="kite" size={24} hat="CI Watch" />)).toBe(markup(<Face id="kite" size={24} />));
   });
 
   it("falls back to its defaults when what is stored makes no sense", () => {

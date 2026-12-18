@@ -105,7 +105,7 @@ describe("WatchingPanel", () => {
     expect(empty.onClose).toHaveBeenCalled();
     unmount();
 
-    const list = [watch("CI Watch", { checking: true }), watch("Sentry", { kind: "sentry", projectId: "p2", enabled: false, error: "no signal" })];
+    const list = [watch("CI Watch", { checking: true }), watch("Files", { kind: "changes", hat: null }), watch("Sentry", { kind: "sentry", projectId: "p2", enabled: false, error: "no signal" })];
     const jobs = [{ id: "j1", name: "Morning brief", summary: "Daily at 07:00", projectId: null, enabled: true }, { id: "j2", name: "Dependency check", summary: "Mondays at 02:00", projectId: "p1", enabled: false }] as unknown as JobView[];
     const full = fake(list, jobs);
     render(<WatchingPanel {...full.props} />);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cardOf, eventsFromResult, hatOf, parseTriage, plain, type WatchEvent, watchKinds } from "../src/index.ts";
+import { cardOf, eventsFromResult, hatNames, hatOf, isHat, parseTriage, plain, type WatchEvent, watchKinds } from "../src/index.ts";
 
 const event = (id: string, title = "t"): WatchEvent => ({ id, title, url: null, ref: "" });
 
@@ -89,5 +89,7 @@ describe("cardOf", () => {
   });
   it("names the hat of each watch", () => {
     expect(watchKinds.map(hatOf)).toEqual(["CI Watch", "Sentry Watch", "Review", "Planner", null]);
+    expect(hatNames.every(isHat)).toBe(true);
+    for (const other of ["Chef", "", null, 4, "ci watch"]) expect(isHat(other)).toBe(false);
   });
 });

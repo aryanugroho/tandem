@@ -9,6 +9,7 @@ import { HeldCard } from "./HeldCard.tsx";
 import { QuotaCard } from "./QuotaCard.tsx";
 import { BrandMark, mcpCall, StateIcon, StepRow } from "./parts.tsx";
 import { Companion } from "./Companion.tsx";
+import { useCompanion } from "./prefs.ts";
 import { AnswerChips, DocumentCard, type FileOpener, LinkCards } from "./Sources.tsx";
 import { clock, closesTurn, compactCount, type Item, linksIn, type Source, sourcesFor, tilde, type ThreadView, type View, writtenAt } from "./view.ts";
 
@@ -151,6 +152,7 @@ function MessageActions({ text, at }: { text: string; at: number }) {
 export function Transcript(props: Props) {
   const { view, model, running } = props;
   const speaker = props.speaker ?? "Coordinator";
+  const { name: crew, quiet } = useCompanion();
   let spoken = false;
   const documents = (index: number) =>
     writtenAt(view, index, props.documents).map(({ document, version }) => (
@@ -269,8 +271,9 @@ export function Transcript(props: Props) {
           <div key={item.seq} className="group flex flex-col gap-space-2">
             {header && (
               <div className="flex items-center gap-space-2">
-                <Companion size={24} mark />
-                <p className="text-ui-strong">{speaker}</p>
+                <Companion size={24} mark hat={item.hat} />
+                {/* The companion talks; the hat says which job it is on. */}
+                <p className="text-ui-strong">{item.hat && !quiet ? `${crew} · ${item.hat}` : speaker}</p>
                 <BrandMark model={model} />
                 <p className="text-ui-meta text-ink-2">· {clock(item.at)}</p>
               </div>

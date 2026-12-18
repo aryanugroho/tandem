@@ -1,4 +1,4 @@
-# Writes apps/desktop/src/companion-art.ts from the companion frames on the design canvas.
+# Writes apps/desktop/src/companion-art.ts and crew-art.ts from the companion and crew frames on the design canvas.
 # Run from the repository root: python3 -I scripts/companion.py path/to/tandem.wonderblok
 import json, sys
 from html import escape
@@ -71,3 +71,20 @@ out = "// Written from the design canvas (frame HwLEQN). Draw there, then run th
 out += "export const cast = {\n" + "".join(f"  {key}: {json.dumps(value, ensure_ascii=False)},\n" for key, value in entries) + "} as const;\n"
 open("apps/desktop/src/companion-art.ts", "w").write(out)
 print([k for k, _ in entries], len(out))
+
+# The crew frame (JaYCzK): each hat is the layers drawn over the body, on a 112 px canvas; the faces are 56 px.
+crew = find(d, lambda n: n.get("id") == "JaYCzK")
+body_layers = ("facet", "eye", "glint", "light")
+worn = {}
+for who in crew["children"]:
+    if who["name"] not in ("Duo", "Miko", "Kura"): continue
+    for hat in who["children"]:
+        if hat["name"] == "Tandem Bot": continue
+        art = find(hat, lambda n: n.get("name") == "art")["children"][0]
+        layers = [draw(child) for child in art["children"] if child["name"] not in body_layers]
+        assert layers, hat["name"]
+        worn.setdefault(who["name"].lower(), {})[hat["name"]] = '<g transform="scale(0.5)">' + "".join(layers) + "</g>"
+out = "// Written from the design canvas (frame JaYCzK). Draw there, then run scripts/companion.py again; do not edit by hand.\n"
+out += "export const hats = {\n" + "".join(f"  {key}: {json.dumps(value, ensure_ascii=False)},\n" for key, value in worn.items()) + "} as const;\n"
+open("apps/desktop/src/crew-art.ts", "w").write(out)
+print(len(out))

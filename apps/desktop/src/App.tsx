@@ -2,6 +2,7 @@ import type { Project, SessionSummary, StoredEvent } from "@tandem/store";
 import type { Artifact, Home, Quota, QuotaReading } from "@tandem/core";
 import { ArrowDown, ArrowLeft, ChevronDown, LoaderCircle, MessageCircle, PanelLeft, PanelRight, Search } from "@wonderblok/icons/react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { HatName } from "@tandem/core";
 import type { Client, InboxCard, JobView, RuntimeChoice } from "./api.ts";
 import { ChangesPanel } from "./Changes.tsx";
 import { Transcript } from "./Chat.tsx";
@@ -177,7 +178,7 @@ export function App({ client, pickFolder, start, shell }: { client: Client; pick
   );
 
   // `from` carries the threads held on that agent on, instead of sending a message.
-  const send = async (text: string, on = runtime, from?: string): Promise<boolean> => {
+  const send = async (text: string, on = runtime, from?: string, hat?: HatName): Promise<boolean> => {
     setError("");
     try {
       let id = shown.current;
@@ -196,6 +197,7 @@ export function App({ client, pickFolder, start, shell }: { client: Client; pick
         // The bot runs on the native runtime only.
         const where = atBot ? undefined : on || undefined;
         if (from) await client.resume(id, onEvent, where, picked || undefined, from);
+        else if (hat) await client.send(id, text, onEvent, where, picked || undefined, hat);
         else await client.send(id, text, onEvent, where, picked || undefined);
       } finally {
         if (shown.current === id) {
@@ -321,7 +323,7 @@ export function App({ client, pickFolder, start, shell }: { client: Client; pick
   // Only the card's own title goes to the bot, never what the event said.
   // The card stays if the bot could not be asked.
   const fixCard = (card: InboxCard) =>
-    void send(`Look into this and fix it on a tandem-bot branch if you can: ${card.title}. Ask before anything outward.`).then((asked) => asked && dismissCard(card));
+    void send(`Look into this and fix it on a tandem-bot branch if you can: ${card.title}. Ask before anything outward.`, undefined, undefined, card.hat ?? undefined).then((asked) => asked && dismissCard(card));
   const openBot = (project: string | null) =>
     void client.botSession(project).then((session) => {
       openChat(session.id, project);
