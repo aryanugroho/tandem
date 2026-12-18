@@ -41,18 +41,20 @@ const maxEvents = 50;
 const maxText = 1_000_000;
 const listKeys = ["items", "results", "issues", "workflow_runs", "pull_requests", "check_runs", "data", "nodes"];
 
-/** The events in what an MCP tool returned: JSON with a list in it, or else its text as one event. */
+/**
+ * The events in what an MCP tool returned: JSON with a list in it. Anything else is an error that the watch shows,
+ * because prose would be a new event at every look (a clock in a log line is enough).
+ */
 export function eventsFromResult(result: string): WatchEvent[] {
   const text = result.slice(0, maxText);
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
   } catch {
-    const title = plain(text.split("\n").find((line) => line.trim() !== ""), 120);
-    return title === "" ? [] : [{ id: hash(text), title, url: null, ref: "" }];
+    throw new Error("the tool returned text, not a JSON list (or more than 1 MB); a watch needs a tool that lists items");
   }
   const list = Array.isArray(parsed) ? parsed : listKeys.map((key) => (parsed as Record<string, unknown> | null)?.[key]).find(Array.isArray);
-  if (!Array.isArray(list)) return [];
+  if (!Array.isArray(list)) throw new Error(`no list in the result; it must be a JSON list or an object with one under ${listKeys.join(", ")}`);
   const seen = new Set<string>();
   const events: WatchEvent[] = [];
   for (const entry of list.slice(0, maxEvents)) {

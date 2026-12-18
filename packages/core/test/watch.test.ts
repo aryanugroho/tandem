@@ -42,14 +42,12 @@ describe("eventsFromResult", () => {
     ]);
     expect(eventsFromResult(JSON.stringify(Array.from({ length: 80 }, (_, id) => ({ id }))))).toHaveLength(50);
   });
-  it("turns text that is not a list into one event, or none", () => {
-    expect(eventsFromResult("\n  Build 12 failed\nmore")).toEqual([expect.objectContaining({ title: "Build 12 failed", url: null })]);
-    expect(eventsFromResult("  \n ")).toEqual([]);
-    expect(eventsFromResult("{}")).toEqual([]);
-    expect(eventsFromResult("null")).toEqual([]);
+  it("says so when the result is not a list, instead of making an event of prose", () => {
+    for (const prose of ["\n  Build 12 failed at 10:41\nmore", "  \n ", ""]) expect(() => eventsFromResult(prose)).toThrow("not a JSON list");
+    for (const other of ["{}", "null", '{"total":0}', '"text"', "7"]) expect(() => eventsFromResult(other)).toThrow("no list in the result");
     expect(eventsFromResult("[]")).toEqual([]);
-    // The same text is the same event, so it is looked at once.
-    expect(eventsFromResult("same")[0]!.id).toBe(eventsFromResult("same")[0]!.id);
+    // A result cut at 1 MB no longer parses, which is the same error and not one odd event.
+    expect(() => eventsFromResult(JSON.stringify([{ id: 1, title: "x".repeat(1_100_000) }]))).toThrow("not a JSON list");
   });
 });
 
