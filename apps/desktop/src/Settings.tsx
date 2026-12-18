@@ -1,7 +1,8 @@
 import type { Project } from "@tandem/store";
-import { Bot, ChevronLeft, Folder, HardDrive, KeyRound, Lock, Plug, Settings } from "@wonderblok/icons/react";
+import { Bot, ChevronLeft, Folder, HardDrive, KeyRound, Lock, Plug, Settings, Smile } from "@wonderblok/icons/react";
 import { type ReactNode, useEffect, useState } from "react";
 import { Agents } from "./Agents.tsx";
+import { CompanionSettings } from "./Companion.tsx";
 import { General } from "./General.tsx";
 import { Import } from "./Import.tsx";
 import type { Client } from "./api.ts";
@@ -14,7 +15,7 @@ import { Rules } from "./Rules.tsx";
 import { Storage } from "./Storage.tsx";
 
 /** Which settings page is open: one of the app's (saved rules unless `app` says otherwise), or one project. */
-export type SettingsPage = { projectId: string | null; app?: "general" | "storage" | "import" | "mcp" | "agents" | "providers" | "rules"; tab?: "memory" };
+export type SettingsPage = { projectId: string | null; app?: "general" | "companion" | "storage" | "import" | "mcp" | "agents" | "providers" | "rules"; tab?: "memory" };
 
 function Item({ current, onClick, children }: { current: boolean; onClick(): void; children: ReactNode }) {
   return (
@@ -43,6 +44,10 @@ export function SettingsNav({ projects, page, backTo, onPage, onBack }: NavProps
       <Item current={page.app === "general"} onClick={() => onPage({ projectId: null, app: "general" })}>
         <Settings size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
         General
+      </Item>
+      <Item current={page.app === "companion"} onClick={() => onPage({ projectId: null, app: "companion" })}>
+        <Smile size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
+        Companion
       </Item>
       <Item current={page.app === "storage" || page.app === "import"} onClick={() => onPage({ projectId: null, app: "storage" })}>
         <HardDrive size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
@@ -128,6 +133,9 @@ export function SettingsScreen({ client, projects, page, pickFolder, onChanged, 
   }
   if (!project && page.app === "general") {
     return appPage("General", "How Tandem looks and starts.", <General />);
+  }
+  if (!project && page.app === "companion") {
+    return appPage("Companion", "Pick, rename or quiet the character that keeps you company.", <CompanionSettings />);
   }
   if (!project && page.app === "storage") {
     const toImport = () => onPage({ projectId: null, app: "import" });

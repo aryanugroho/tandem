@@ -1,4 +1,8 @@
 // What this window remembers about how to look and where to start.
+import { useSyncExternalStore } from "react";
+import { cast } from "./companion-art.ts";
+
+export type CompanionId = keyof typeof cast;
 export type Theme = "system" | "light" | "dark";
 export type OpenTo = "home" | "chat";
 
@@ -33,4 +37,38 @@ export function followTheme() {
   paint();
   mac.addEventListener("change", paint);
   return () => mac.removeEventListener("change", paint);
+}
+
+/** The character that keeps the user company. `quiet` puts the plain Tandem mark in its place. */
+export type CompanionChoice = { id: CompanionId; name: string; quiet: boolean; peeks: boolean };
+
+const companionKey = "tandem.companion";
+const listeners = new Set<() => void>();
+
+const storedCompanion = () => localStorage.getItem(companionKey) ?? "{}";
+
+function parseCompanion(text: string): CompanionChoice {
+  let found: Partial<CompanionChoice> = {};
+  try {
+    found = (JSON.parse(text) as Partial<CompanionChoice> | null) ?? {};
+  } catch {
+    // Edited by hand: the defaults below.
+  }
+  const id = found.id && Object.hasOwn(cast, found.id) ? found.id : "duo";
+  const name = typeof found.name === "string" && found.name.trim() ? found.name : cast[id].name;
+  return { id, name, quiet: found.quiet === true, peeks: found.peeks !== false };
+}
+
+export function saveCompanion(change: Partial<CompanionChoice>) {
+  const now = parseCompanion(storedCompanion());
+  const next = { ...now, ...change };
+  // A name that was never given follows the character.
+  if (change.id && change.name === undefined && now.name === cast[now.id].name) next.name = cast[change.id].name;
+  localStorage.setItem(companionKey, JSON.stringify(next));
+  listeners.forEach((heard) => heard());
+}
+
+export function useCompanion() {
+  const text = useSyncExternalStore((heard) => (listeners.add(heard), () => void listeners.delete(heard)), storedCompanion);
+  return parseCompanion(text);
 }

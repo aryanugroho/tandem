@@ -2,7 +2,7 @@ import { LoaderCircle, RotateCcw, ShieldCheck, X } from "@wonderblok/icons/react
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Client } from "./api.ts";
 import type { Shell } from "./connect.ts";
-import { TandemMark } from "./parts.tsx";
+import { Companion } from "./Companion.tsx";
 
 /** Seconds waited before each try to reach a daemon that stopped answering. */
 const delays = [1, 2, 3, 5, 8];
@@ -32,7 +32,7 @@ export function DaemonFailed({ error, shell, onRestarted }: { error: string; she
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-surface/80 p-space-6">
       <div role="alertdialog" aria-modal="true" aria-labelledby="daemon-failed" className="flex w-[430px] max-w-full flex-col gap-space-4 rounded-radius-lg border border-line bg-surface p-space-6 shadow-xl">
         <div className="flex items-start gap-space-3">
-          <TandemMark />
+          <Companion mood="ask" size={48} mark />
           <div className="flex flex-col gap-space-1">
             <h2 id="daemon-failed" className="text-ui-heading">
               Tandem's daemon didn't start
@@ -150,6 +150,7 @@ export function DaemonStatus({ client, shell, onBack }: { client: Client; shell:
   if (state.at === "lost") {
     return (
       <div role="status" className="fixed top-space-2 left-1/2 z-50 flex w-[560px] max-w-[calc(100%-32px)] -translate-x-1/2 items-center gap-space-3 rounded-radius-ml border border-line bg-warn-bg px-space-4 py-space-2 shadow-lg">
+        <Companion size={32} />
         <LoaderCircle size={16} className="shrink-0 animate-spin text-warn" aria-hidden="true" />
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="text-ui-strong">
@@ -173,7 +174,7 @@ export function DaemonStatus({ client, shell, onBack }: { client: Client; shell:
   if (state.at === "back") {
     return (
       <div role="status" className="fixed right-space-4 bottom-space-4 z-50 flex items-center gap-space-3 rounded-radius-ml border border-line bg-surface px-space-4 py-space-3 shadow-lg">
-        <TandemMark />
+        <Companion mood="ok" size={32} motion="pop" mark />
         <span className="flex flex-col">
           <span className="text-ui-strong">Back online</span>
           <span className="text-ui-small text-ink-2">Tandem read everything again.</span>

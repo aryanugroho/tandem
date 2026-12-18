@@ -14,9 +14,10 @@ import { Sidebar } from "./Sidebar.tsx";
 import { ThreadsPanel } from "./Threads.tsx";
 import { ArtifactsPanel, FoundCard, type PanelTab, PanelTabs } from "./Artifacts.tsx";
 import { type FileOpener, SourcesPanel } from "./Sources.tsx";
+import { Companion } from "./Companion.tsx";
 import type { Shell } from "./connect.ts";
 import { DaemonStatus } from "./Daemon.tsx";
-import { lastChatKey, openTo } from "./prefs.ts";
+import { lastChatKey, openTo, useCompanion } from "./prefs.ts";
 import { compactCount, deriveView, tilde, spent, type Source } from "./view.ts";
 import { filled, open, openWindows, resetText, usedText } from "./windows.ts";
 
@@ -300,6 +301,7 @@ export function App({ client, pickFolder, start, shell }: { client: Client; pick
 
   // The chat last looked at is where the app opens again, when Settings says so.
   useEffect(() => void (sessionId && localStorage.setItem(lastChatKey, sessionId)), [sessionId]);
+  const { peeks, quiet } = useCompanion();
   const elsewhere = useRef(false);
   elsewhere.current = !!settings || searching;
   useEffect(() => {
@@ -341,6 +343,7 @@ export function App({ client, pickFolder, start, shell }: { client: Client; pick
         .flatMap((each) => openWindows(quota.windows, each.name))
         .find((window) => filled(window) * 100 >= quota.warnAt)
     : undefined;
+  const waitingHere = Boolean(home?.needs.some((need) => need.sessionId === sessionId));
   const composer = (
     <>
     {low && (
@@ -348,20 +351,28 @@ export function App({ client, pickFolder, start, shell }: { client: Client; pick
         {low.agent} window {usedText(low)} · {resetText(low.resetsAt)}
       </p>
     )}
-    <Composer
-      runtimes={runtimes}
-      runtime={runtime}
-      onRuntime={setRuntime}
-      client={client}
-      model={picked || model}
-      coordinator={model}
-      onModel={setPicked}
-      onManageProviders={() => setSettings({ projectId: null, app: "providers" })}
-      onError={fail}
-      running={running}
-      onSend={(text) => void send(text)}
-      onStop={() => void client.cancel(sessionId!).catch(fail)}
-    />
+    <div className="relative self-stretch">
+      {running && peeks && !quiet && !waitingHere && (
+        // Not while an approval waits. Out of the flow, so nothing moves when a turn starts or ends.
+        <div className="pointer-events-none absolute -top-[34px] right-space-4">
+          <Companion size={56} motion="peek" />
+        </div>
+      )}
+      <Composer
+        runtimes={runtimes}
+        runtime={runtime}
+        onRuntime={setRuntime}
+        client={client}
+        model={picked || model}
+        coordinator={model}
+        onModel={setPicked}
+        onManageProviders={() => setSettings({ projectId: null, app: "providers" })}
+        onError={fail}
+        running={running}
+        onSend={(text) => void send(text)}
+        onStop={() => void client.cancel(sessionId!).catch(fail)}
+      />
+    </div>
     </>
   );
   const alert = error && (
@@ -414,7 +425,6 @@ export function App({ client, pickFolder, start, shell }: { client: Client; pick
       );
 
   // What waits in this chat would otherwise hide behind the threads or a diff.
-  const waitingHere = Boolean(home?.needs.some((need) => need.sessionId === sessionId));
   const covered = compact && (onThreads || Boolean(review) || Boolean(sources));
   // Only a file in the project's folders can be shown. A relative path is one in the first, where its agents work.
   const opener: FileOpener = (file) => {
@@ -726,6 +736,7 @@ export function App({ client, pickFolder, start, shell }: { client: Client; pick
           <div className="flex flex-1 flex-col justify-center gap-space-4 px-space-6 pb-space-7">
             <div className="mx-auto flex w-full max-w-[680px] flex-col gap-space-4">
               <div className="flex flex-col gap-space-1">
+                <Companion size={72} />
                 <h2 className="text-ui-heading">What are we working on?</h2>
                 <p className="text-ink-2">
                   {project ? `In ${project.name} I can use its instructions and threads for code.` : "A plain chat, without a project."}

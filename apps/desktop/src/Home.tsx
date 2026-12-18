@@ -4,6 +4,7 @@ import { CircleAlert, MessageCircle, SquarePen } from "@wonderblok/icons/react";
 import { useState } from "react";
 import { StateIcon, stateLabel } from "./parts.tsx";
 import { ago, clock, type ThreadState } from "./view.ts";
+import { Companion } from "./Companion.tsx";
 
 type Props = {
   home: Home;
@@ -41,6 +42,7 @@ export function HomeScreen({ home, projects, leftAt, quota, onNewChat, onOpen, o
       <div className="mx-auto flex max-w-[1100px] flex-wrap items-start gap-space-6 pt-space-4">
         <div className="flex min-w-[320px] flex-[3] flex-col gap-space-6">
           <div className="flex flex-wrap items-center gap-space-3">
+            <Companion size={56} motion="hi" />
             <div className="min-w-0 flex-1">
               <h2 className="text-ui-heading">{home.name ? `Hi ${home.name}, ${good}` : good.replace("good", "Good")}</h2>
               {since.length > 0 && <p className="text-ui-meta text-ink-2">{since.join(" · ")}</p>}

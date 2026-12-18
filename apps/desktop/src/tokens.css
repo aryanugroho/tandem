@@ -194,3 +194,38 @@
 :root[data-theme="dark"] :is(.shadow-lg, .shadow-xl).bg-surface {
   border: 1px solid var(--color-line);
 }
+
+/* The companion blinks, says hi with a hop and pops in with news; nothing else of it moves. */
+.companion .eye {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: companion-blink 5.5s infinite;
+}
+.companion-hi {
+  animation: companion-hop 900ms ease-in-out;
+}
+.companion-pop {
+  animation: companion-pop 600ms ease-out;
+}
+.companion-peek {
+  clip-path: inset(0 0 38% 0);
+}
+@keyframes companion-blink {
+  0%, 96.7%, 100% { transform: scaleY(1); }
+  98.3% { transform: scaleY(0.1); }
+}
+@keyframes companion-hop {
+  0%, 30%, 100% { transform: translateY(0); }
+  60% { transform: translateY(-12%); }
+}
+@keyframes companion-pop {
+  0% { transform: translateY(40%); opacity: 0; }
+  60% { transform: translateY(-8%) rotate(-6deg); opacity: 1; }
+  100% { transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .companion,
+  .companion * {
+    animation: none !important;
+  }
+}
