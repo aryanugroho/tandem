@@ -286,6 +286,31 @@ export function createMcpService({ file, host, store, storageRoot, browse }: Opt
       }
     },
 
+    /**
+     * Calls one tool of a server for a watch, and only if the server says that it changes nothing. The text it
+     * returns is data for the caller to sort, not something to run.
+     */
+    async poll(projectId: string, serverName: string, tool: string, args: Record<string, unknown>, signal: AbortSignal, gate: (tool: string, writes: boolean, input: unknown) => "allow" | "ask" | "deny"): Promise<string> {
+      const settings = load();
+      const server = find(settings, projectId).servers.find((each) => each.name === serverName && isServerOn(each, settings, projectId));
+      if (!server) throw new Error(`the server "${serverName}" is not on for this project`);
+      // Nobody is there to answer, so a watch goes only where Tandem Bot would go without asking.
+      if (server.scope === "repo") throw new Error(`"${serverName}" comes from the project's own files, which a watch does not trust`);
+      if (settings.askAll || settings.askReads.includes(projectId)) throw new Error("this project asks before every tool, which a watch cannot answer");
+      const connection = await connectMcp(server, { host, folders: foldersOf(projectId), signal });
+      try {
+        const info = connection.tools.find((each) => each.name === tool);
+        if (!info) throw new Error(`"${serverName}" has no tool "${tool}"`);
+        if (info.writes) throw new Error(`"${tool}" does not say it only reads, so a watch will not call it`);
+        if (gate(tool, info.writes, args) !== "allow") throw new Error(`Tandem Bot's rules would ask before "${tool}", so a watch will not call it`);
+        const result = await connection.call(tool, args, signal);
+        if (result.isError) throw new Error(result.text);
+        return result.text;
+      } finally {
+        await connection.close();
+      }
+    },
+
     /** Connects the servers one turn may use. Undefined when there are none. */
     async open(projectId: string | null, signal: AbortSignal) {
       const settings = load();
