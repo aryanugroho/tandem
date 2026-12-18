@@ -574,6 +574,9 @@ describe("Tandem Bot", () => {
     await me.selectOptions(screen.getByRole("combobox", { name: "Scope" }), "");
     expect(fake.client.botSession).toHaveBeenLastCalledWith(null);
 
+    await me.type(message(), "hi{Enter}");
+    // Whatever outside agent a chat picked, the bot runs on Tandem's own.
+    expect(fake.client.send.mock.lastCall![3]).toBeUndefined();
     await me.click(screen.getByRole("button", { name: "Rules" }));
     await me.selectOptions(await screen.findByRole("combobox", { name: "Merge, deploy, comment or send as you" }), "never");
     expect(fake.client.saveBotRules).toHaveBeenLastCalledWith({ outward: "never" });

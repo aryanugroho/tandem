@@ -1063,9 +1063,24 @@ describe("Tandem Bot's turn", () => {
     const fake = fakeProvider([callTool("read_file", { path: path.join(project, "AGENTS.md") }), say("read")]);
     const { store, options } = setup(fake.provider);
     await runTurn({ ...options, bot: defaultBotRules, sessionId: store.botSession(null).id });
-    expect(fake.requests[0]!.system).toContain(`Their projects, to read:\n- ${project}`);
+    expect(fake.requests[0]!.system).toContain(`Their projects, to read:\n- ${JSON.stringify(project)}`);
     expect(fake.requests[0]!.system).toContain("You are Tandem Bot");
     expect(fake.requests[0]!.system).not.toContain("rules of app");
     expect(toolOutputs(store, store.botSession(null).id)[0]).toContain("rules of app");
+  });
+
+  it("starts threads that read across projects without obeying their instruction files", async () => {
+    const fake = fakeProvider([callTool("start_threads", { tasks: [{ title: "t", brief: "b" }] }), say("found"), say("done")]);
+    const { store, options } = setup(fake.provider);
+    await runTurn({ ...options, bot: defaultBotRules, sessionId: store.botSession(null).id });
+    const threadSystem = fake.requests.find((request) => request.system.startsWith("You are a read-only research thread"))!.system;
+    expect(threadSystem).not.toContain("rules of app");
+  });
+
+  it("cannot remember anything, since what it reads is not trusted", async () => {
+    const fake = fakeProvider([say("ok")]);
+    const { store, options } = setup(fake.provider);
+    await runTurn({ ...options, bot: defaultBotRules, sessionId: store.botSession(store.projects()[0]!.id).id });
+    expect(fake.requests[0]!.tools.map((tool) => tool.name)).not.toContain("remember");
   });
 });

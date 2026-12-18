@@ -274,6 +274,7 @@ function threadTool(
   asker: ReturnType<typeof mcpAsker>,
   origin: number,
   project: Project | undefined,
+  instructed: Policy,
 ) {
   // Read when each thread starts, so it includes what was saved earlier in this turn.
   const known = () => ({ documents: documentsOf(options.storageRoot, project), ...(project ? { memory: listMemory(options.storageRoot, project.name), settings: store.projectSettings(project.id), brought: broughtInto(store, project.id) } : {}) });
@@ -358,7 +359,7 @@ function threadTool(
       // The thread's own checkout, or the project folders.
       const own = isolated?.policy ?? policy;
       // Its own checkout stands in for the main one, so instructions are not repeated.
-      const { sections } = projectSections(own, { ...known(), ...(isolated ? { replaced: project!.folders[0]!.path } : {}) });
+      const { sections } = projectSections(isolated ? own : instructed, { ...known(), ...(isolated ? { replaced: project!.folders[0]!.path } : {}) });
       const told = [system, ...sections].join("\n\n");
       const brief = earlier
         ? `${task.brief}\n\nAn earlier thread on ${earlier.from} stopped before it finished; go on from what it left.` +
@@ -375,7 +376,7 @@ function threadTool(
         // Threads get no thread tool, so they cannot delegate further.
         tools: [
           ...(task.edits ? tools("executor", thread.id, isolated?.policy) : readTools("researcher", policy, policy.folders[0]!.path)),
-          ...(project && task.edits ? [rememberTool(options, project, thread.id, task.title)] : []),
+          ...(project && task.edits && !options.bot ? [rememberTool(options, project, thread.id, task.title)] : []),
           ...fromServers(),
         ],
         signal,
@@ -628,7 +629,9 @@ export async function runTurn(asked: TurnOptions): Promise<void> {
   emit(null, { type: "user", text });
   const tools = fileTools(options, policy, cwd, origin, projectId);
   const asker = mcpAsker(options);
-  const threads = threadTool(options, policy, tools, asker, origin, project);
+  // Another project's instruction files are read on demand, not obeyed by the bot that only looks across them.
+  const instructed: Policy = seen.length ? { ...policy, folders: [storage] } : policy;
+  const threads = threadTool(options, policy, tools, asker, origin, project, instructed);
   if (options.resume) {
     // The user chose what runs, so the coordinator is not asked. It reads the reports on the next message.
     const done = await threads.resume(options.signal);
@@ -653,11 +656,10 @@ export async function runTurn(asked: TurnOptions): Promise<void> {
   };
 
   const memory = project ? listMemory(options.storageRoot, project.name) : [];
-  // Another project's instruction files are read on demand, not obeyed by the bot that only looks across them.
-  const { system: built, files } = buildContext(seen.length ? { ...policy, folders: [storage] } : policy, { memory, documents: documentsOf(options.storageRoot, project), ...(project ? { settings: store.projectSettings(project.id), brought: broughtInto(store, project.id) } : {}) });
+  const { system: built, files } = buildContext(instructed, { memory, documents: documentsOf(options.storageRoot, project), ...(project ? { settings: store.projectSettings(project.id), brought: broughtInto(store, project.id) } : {}) });
   if (project && memory.length) files.push(memoryFolder(options.storageRoot, project.name));
   emit(null, { type: "context", files });
-  const system = options.bot ? [built, botBrief, ...(seen.length ? [`Their projects, to read:\n${seen.map((folder) => `- ${folder.path}`).join("\n")}`] : [])].join("\n\n") : built;
+  const system = options.bot ? [built, botBrief, ...(seen.length ? [`Their projects, to read:\n${seen.map((folder) => `- ${JSON.stringify(folder.path)}`).join("\n")}`] : [])].join("\n\n") : built;
   const { mcp } = options;
   // A name can come from a repository's file.
   const down = mcp?.session.failed.map(({ name }) => slug(name)) ?? [];
@@ -669,7 +671,7 @@ export async function runTurn(asked: TurnOptions): Promise<void> {
       ...tools("coordinator", null),
       ...threads.tools,
       ...(mcp?.coordinator ? mcp.session.tools(asker(null), gated(options, project)) : []),
-      ...(project ? [rememberTool(options, project, null, "a chat")] : []),
+      ...(project && !options.bot ? [rememberTool(options, project, null, "a chat")] : []),
     ],
     signal: options.signal,
   });

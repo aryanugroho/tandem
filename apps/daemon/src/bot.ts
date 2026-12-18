@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { type BotRules, defaultBotRules } from "@tandem/tools";
 
 const choices = { read: ["own", "ask"], ownBranches: ["own", "ask"], outward: ["ask", "never"] } as const;
@@ -20,7 +20,7 @@ export function createBot(file: string) {
     // A broken file is an error: defaults could be more permissive than what was saved.
     let saved: BotRules | null = null;
     try {
-      saved = checked({ ...defaultBotRules, ...(JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>) });
+      saved = checked(JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>);
     } catch {
       // Not JSON: the same error, so the file to fix is named.
     }
@@ -33,6 +33,8 @@ export function createBot(file: string) {
       const next = checked({ ...rules(), ...body });
       if (!next) return null;
       writeFileSync(`${file}.new`, JSON.stringify(next), { mode: 0o600 });
+      // A file left by a crash keeps its old mode otherwise.
+      chmodSync(`${file}.new`, 0o600);
       renameSync(`${file}.new`, file);
       return next;
     },

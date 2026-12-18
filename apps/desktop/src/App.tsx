@@ -187,8 +187,10 @@ export function App({ client, pickFolder, start, shell }: { client: Client; pick
         const onEvent = (event: StoredEvent) => {
           if (shown.current === id) setEvents((known) => merge(known, [event]));
         };
-        if (from) await client.resume(id, onEvent, on || undefined, picked || undefined, from);
-        else await client.send(id, text, onEvent, on || undefined, picked || undefined);
+        // The bot runs on the native runtime only.
+        const where = atBot ? undefined : on || undefined;
+        if (from) await client.resume(id, onEvent, where, picked || undefined, from);
+        else await client.send(id, text, onEvent, where, picked || undefined);
       } finally {
         if (shown.current === id) {
           setStreaming(false);
@@ -718,7 +720,7 @@ export function App({ client, pickFolder, start, shell }: { client: Client; pick
                       setRuntime(on);
                       void send(text, on);
                     }}
-                    runtimes={runtimes}
+                    runtimes={atBot ? [] : runtimes}
                     onSwitch={(on, from) => {
                       setRuntime(on);
                       void send("", on, from);

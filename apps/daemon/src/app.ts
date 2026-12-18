@@ -581,6 +581,8 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
         const message = resume ? "" : text(body["text"], "text");
         const from = body["from"] === undefined ? undefined : text(body["from"], "from");
         const chosen = body["runtime"];
+        // Its tools are the ones the broker sees; an outside agent brings its own.
+        if (chosen !== undefined && store.isBot(id!)) throw new HttpError(400, "Tandem Bot runs only on Tandem's own agent");
         const runtime = typeof chosen === "string" && Object.hasOwn(runtimes(), chosen) ? outsideAgent(chosen) : undefined;
         if (chosen !== undefined && !runtime) throw new HttpError(400, "unknown runtime");
         const chosenModel = body["model"];

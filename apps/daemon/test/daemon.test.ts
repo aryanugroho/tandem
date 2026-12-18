@@ -1237,10 +1237,16 @@ describe("Tandem Bot", () => {
     await call(`/approvals/${home.needs[0].id}`, { body: { approved: false } });
     await turn;
 
+    // An outside agent brings its own tools, which the rules cannot see.
+    expect((await call(`/sessions/${first.id}/messages`, { body: { text: "x", runtime: "fake" } })).status).toBe(400);
+
     // A settings file that cannot be read is an error, never looser rules.
     const file = path.join(root, "data", "bot.json");
-    writeFileSync(file, "{");
-    expect((await call("/bot-rules")).status).toBe(500);
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    for (const broken of ["{", "null", "[]", '{"read":"own"}']) {
+      writeFileSync(file, broken);
+      expect((await call("/bot-rules")).status).toBe(500);
+    }
     rmSync(file);
   });
 });
