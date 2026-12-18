@@ -55,15 +55,32 @@ function ScheduleFields({ value, onChange }: { value: Schedule; onChange(next: S
   );
 }
 
+/** Keeps what was just picked on screen while it is saved, rather than snapping back to the last saved time. */
+function SavedSchedule({ value, onSave }: { value: Schedule; onSave(next: Schedule): void }) {
+  const [shown, setShown] = useState(value);
+  useEffect(() => setShown(value), [value.every, value.at, value.day]);
+  return (
+    <ScheduleFields
+      value={shown}
+      onChange={(next) => {
+        setShown(next);
+        onSave(next);
+      }}
+    />
+  );
+}
+
 function NewJob({ client, places, onClose, onAdded, onError }: { client: Client; places: Place[]; onClose(): void; onAdded(job: JobView): void; onError(cause: unknown): void }) {
   const [name, setName] = useState("");
   const [prompt, setPrompt] = useState("");
   const [schedule, setSchedule] = useState<Schedule>({ every: "day", at: "08:00" });
   const [projectId, setProjectId] = useState("");
+  const [pending, setPending] = useState(false);
   const add = (event: FormEvent) => {
     event.preventDefault();
+    setPending(true);
     const draft: JobDraft = { name, prompt, schedule, projectId: projectId || null };
-    client.createJob(draft).then((job) => (onAdded(job), onClose()), onError);
+    client.createJob(draft).then((job) => (onAdded(job), onClose()), (cause) => (setPending(false), onError(cause)));
   };
   return (
     <div className="fixed inset-0 z-20 flex items-center justify-center bg-shadow">
@@ -104,7 +121,7 @@ function NewJob({ client, places, onClose, onAdded, onError }: { client: Client;
           <button type="button" onClick={onClose} className="h-[30px] px-space-3">
             Cancel
           </button>
-          <button type="submit" className="h-[30px] rounded-radius-md bg-primary px-space-3 text-ui-strong text-on-primary">
+          <button type="submit" disabled={pending} className="h-[30px] rounded-radius-md bg-primary px-space-3 text-ui-strong text-on-primary disabled:opacity-40">
             Add job
           </button>
         </div>
@@ -137,7 +154,7 @@ function Detail({ job, places, onSave, onRun, onRemove, onClose }: { job: JobVie
       </label>
       <div className={row}>
         Schedule
-        <ScheduleFields value={job.schedule} onChange={(schedule) => onSave({ schedule })} />
+        <SavedSchedule value={job.schedule} onSave={(schedule) => onSave({ schedule })} />
       </div>
       <label className={row}>
         Project

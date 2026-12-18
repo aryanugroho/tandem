@@ -101,7 +101,13 @@ export async function start(options: StartOptions) {
   const mcp = createMcpService({ file: path.join(dataDirectory, "mcp.json"), host, store, storageRoot: storage, browse: options.browse ?? openPage });
   const handle = createApp({ store, storageRoot: storage, chooseStorage: (folder) => chooseStorage(dataDirectory, folder, denied), browse: options.browse ?? openPage, importRoots: defaultRoots(options.userHome ?? homedir()), denied, agentHomes, provider, model, mcp, agentsFile, providers, permissions, bot: createBot(path.join(dataDirectory, "bot.json")), ...(options.clock ? { clock: options.clock } : {}), quota: createQuota(store, permissions), customFile: path.join(dataDirectory, "custom-agents.json"), secret: host.secret, ...open, ...agents });
   // Unref'd: only the server keeps the daemon alive.
-  const timer = setInterval(handle.tick, options.jobsEvery ?? 30_000).unref();
+  const timer = setInterval(() => {
+    try {
+      handle.tick();
+    } catch {
+      // shortcut: a bad tick is dropped and the next one looks again; show it in the UI when jobs get a log.
+    }
+  }, options.jobsEvery ?? 30_000).unref();
   const server = createApiServer({ token, allowedOrigins: ["tauri://localhost", ...(options.origins ?? [])], handle });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");

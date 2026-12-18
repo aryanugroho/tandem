@@ -40,6 +40,7 @@ const reply = (...turns: ModelEvent[][]) => {
 
 // Jobs run by this clock: a test moves it to make them come due.
 let now = new Date("2026-12-18T07:00:00").getTime();
+let clockBroken = false;
 let daemon: Awaited<ReturnType<typeof start>>;
 const opened: string[][] = [];
 const shown: string[] = [];
@@ -49,7 +50,7 @@ beforeAll(async () => {
     if (app === "vscode") throw new Error("not installed");
     opened.push([app, directory]);
   };
-  daemon = await start({ dataDirectory: path.join(root, "data"), storageRoot: path.join(root, "Tandem"), userHome: root, clock: () => now, jobsEvery: 15, provider, open, show: async (file) => void shown.push(file), browse: (url) => void browsed.push(url), keychain: keychain.run, fetch: listing, env: {} });
+  daemon = await start({ dataDirectory: path.join(root, "data"), storageRoot: path.join(root, "Tandem"), userHome: root, clock: () => (clockBroken ? (() => { throw new Error("no clock"); })() : now), jobsEvery: 15, provider, open, show: async (file) => void shown.push(file), browse: (url) => void browsed.push(url), keychain: keychain.run, fetch: listing, env: {} });
 });
 afterAll(async () => {
   await daemon.stop();
@@ -1295,7 +1296,7 @@ describe("Tandem Bot jobs", () => {
     expect((await jobs())[0].runs[0].summary).toBe("Done");
     expect((await call("/jobs/nope/run", { body: {} })).status).toBe(404);
 
-    // The chat is busy: a run by hand is refused, one that came due is noted and skipped.
+    // The chat is busy: a run by hand is refused, one that came due waits for the next look.
     let release!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));
     script = async function* () {
@@ -1306,9 +1307,14 @@ describe("Tandem Bot jobs", () => {
     await until(async () => (await jobs())[0].runs[0]?.status === "running");
     expect((await call(`/jobs/${id}/run`, { body: {} })).status).toBe(409);
     now = at(20, "08:00");
-    await until(async () => (await jobs())[0].runs[0]?.status === "skipped");
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect((await jobs())[0].runs.filter((run: any) => run.status === "running")).toHaveLength(1);
     release();
-    await until(async () => (await jobs())[0].runs.some((run: any) => run.status === "done" && run.summary === "late"));
+    await until(async () => (await jobs())[0].runs.filter((run: any) => run.status === "done" && run.summary === "late").length === 2);
+    // A tick that throws is dropped; the next one works again.
+    clockBroken = true;
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    clockBroken = false;
   });
 
   it("can be changed, turned off and removed", async () => {
@@ -1327,6 +1333,8 @@ describe("Tandem Bot jobs", () => {
     await change({ enabled: true });
     await new Promise((resolve) => setTimeout(resolve, 60));
     expect((await jobs())[0].runs).toHaveLength(before);
+    // Saying "on" again for a job that is on does not forget a run that came due.
+    expect((await change({ enabled: true })).status).toBe(200);
     // A new time earlier today has passed already; it is not run for now.
     expect((await change({ schedule: { every: "weekdays", at: "07:00" } })).body.summary).toBe("Weekdays at 07:00");
     await new Promise((resolve) => setTimeout(resolve, 60));

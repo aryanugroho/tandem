@@ -600,7 +600,7 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
         if (!job) throw new HttpError(404, "unknown job");
         const change = jobChange(await readBody(request));
         // Turning it on, or moving it, does not run what came due before.
-        const lastDue = change.schedule || change.enabled ? lastRun(change.schedule ?? job.schedule, clock()) : undefined;
+        const lastDue = change.schedule || (change.enabled && !job.enabled) ? lastRun(change.schedule ?? job.schedule, clock()) : undefined;
         return sendJson(response, 200, jobView(store.updateJob(id!, { ...change, ...(lastDue === undefined ? {} : { lastDue }) })!));
       }
       case "POST jobs/:id/run": {
