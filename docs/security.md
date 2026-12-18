@@ -61,3 +61,11 @@
 - **A local MCP server reads any file not listed above**, `.env` files in other folders included, and it has the network.
 - **A Keychain value is not tied to one server.** A repository's server you turn on can name a value you stored for another; the settings row shows what it reads.
 - **Every message starts every enabled server** before the turn begins, so a hung one delays it by up to 30 seconds. Servers turned off per project inside Claude Code still run here. A secret written into a command in a form Tandem does not recognise is shown and not removed.
+
+## Updates
+
+- The app asks one address, `https://github.com/aryanugroho/tandem/releases/latest/download/latest.json`, at most once a day (or when you press Check). It sends nothing about your projects, chats or files. Choose Never check under Settings, General to stop the daily check.
+- A download is installed only if it is signed by the update key whose public half is in `tauri.conf.json`. Without that signature the app refuses it, whoever hosts the file. This is separate from the Apple signature: builds here are signed ad-hoc and are not notarized.
+- The private update key lives on the maintainer's Mac, outside the repo (`~/Library/Application Support/Tandem-release/updater.key`, or `TANDEM_UPDATER_KEY`). Whoever holds it can push an update to every installed copy, so it must not go into the repo, CI or chat. Losing it means installed copies cannot update again and must be reinstalled.
+- The shell's permissions are `updater:allow-check`, `updater:allow-download-and-install` and `process:allow-restart` only.
+- Install automatically downloads and installs in the background, then asks you to restart; it never restarts by itself.

@@ -1,6 +1,6 @@
 {
   "identifier": "default",
-  "description": "The window may move itself by its header and ask the user to pick a folder and to say a short line in a system banner. It gets no file, shell or network access from the shell.",
+  "description": "The window may move itself by its header and ask the user to pick a folder and to say a short line in a system banner. The updater may ask the release address in tauri.conf.json for a newer, signed version. It gets no file or shell access from the shell.",
   "windows": ["main"],
-  "permissions": ["core:default", "core:window:allow-start-dragging", "dialog:allow-open", "notification:allow-is-permission-granted", "notification:allow-request-permission", "notification:allow-notify"]
+  "permissions": ["core:default", "core:window:allow-start-dragging", "dialog:allow-open", "notification:allow-is-permission-granted", "notification:allow-request-permission", "notification:allow-notify", "updater:allow-check", "updater:allow-download-and-install", "process:allow-restart"]
 }
