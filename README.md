@@ -21,10 +21,10 @@ npx pnpm@12 e2e
 Needs Rust and the Xcode command line tools. Apple silicon only for now.
 
 ```bash
-npx pnpm@12 app
+scripts/build-app.sh --open
 ```
 
-The app is built at `apps/desktop/src-tauri/target/release/bundle/macos/Tandem.app`. You need your own provider API key, kept in the macOS Keychain. Add it in the app under Settings, Providers, or from a terminal:
+One command: checks Node, Rust and Xcode tools, installs, builds and opens `dist/Tandem.app`. It is signed ad-hoc (no Apple Developer ID), so a copy that arrives by download or AirDrop is blocked by Gatekeeper until you choose Open Anyway in System Settings, Privacy & Security, or run `xattr -dr com.apple.quarantine Tandem.app`. `--zip` also writes `dist/Tandem.zip`. The raw build is at `apps/desktop/src-tauri/target/release/bundle/macos/Tandem.app` (`npx pnpm@12 app`). You need your own provider API key, kept in the macOS Keychain. Add it in the app under Settings, Providers, or from a terminal:
 
 ```bash
 node apps/cli/src/bin.ts key set anthropic
