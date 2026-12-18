@@ -103,7 +103,7 @@ export function createPermissions({ file, store }: PermissionOptions) {
       return {
         stream(request) {
           const saved = load();
-          if (saved.limitSpend === true && spentUsd() >= saved.dailyLimitUsd + extraToday(saved)) throw new Error(heldBack);
+          if (saved.limitSpend === true && saved.dailyLimitUsd > 0 && spentUsd() >= saved.dailyLimitUsd + extraToday(saved)) throw new Error(heldBack);
           return provider.stream(request);
         },
       };

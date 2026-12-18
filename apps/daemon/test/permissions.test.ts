@@ -79,6 +79,14 @@ describe("permissions", () => {
     expect(stream).toHaveBeenCalledTimes(3);
   });
 
+  it("does not hold every call for a saved limit that is on with no amount", () => {
+    const { file, call, stream, spend } = setup(false);
+    spend(1);
+    writeFileSync(file, JSON.stringify({ limitSpend: true, dailyLimitUsd: 0 }));
+    call("anthropic:claude-test");
+    expect(stream).toHaveBeenCalledTimes(1);
+  });
+
   it("applies a choice made stricter to a turn already running", () => {
     const { service } = setup();
     const running = service.choices();
