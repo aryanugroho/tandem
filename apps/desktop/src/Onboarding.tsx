@@ -1,4 +1,4 @@
-import { Check, Folder, Lock, Plus } from "@wonderblok/icons/react";
+import { Check, Folder, Lock, Plus, X } from "@wonderblok/icons/react";
 import { type FormEvent, type ReactNode, useCallback, useEffect, useState } from "react";
 import type { Client, RuntimeChoice } from "./api.ts";
 import { CastGrid, Face } from "./Companion.tsx";
@@ -10,11 +10,20 @@ import { KeySheet, ProviderMark } from "./Providers.tsx";
 import { useProviders } from "./useProviders.ts";
 
 const doneKey = "tandem.onboarded";
+/** Set from Settings: the next start shows the setup again, whatever was made since. */
+const redoKey = "tandem.setupAgain";
+
+/** Shows the setup again at the next start. */
+export function setUpAgain() {
+  localStorage.setItem(redoKey, "yes");
+  location.reload();
+}
 /** Whose mark a built-in agent wears. */
 const vendors: Record<string, string> = { claude: "anthropic", codex: "openai", gemini: "google" };
 
 /** Only a first run: never finished, and nothing made yet. */
 export async function needsOnboarding(client: Client): Promise<boolean> {
+  if (localStorage.getItem(redoKey)) return true;
   if (localStorage.getItem(doneKey)) return false;
   try {
     const [projects, sessions] = await Promise.all([client.projects(), client.sessions()]);
@@ -39,11 +48,16 @@ export function FirstRun({ children, ...props }: Props & { children: ReactNode }
   if (step > 3) return children;
   const finish = () => {
     localStorage.setItem(doneKey, "yes");
+    localStorage.removeItem(redoKey);
     setStep(4);
   };
   return (
     <div className="flex h-screen flex-col bg-surface">
-      <header data-tauri-drag-region className="flex h-[48px] shrink-0 items-center justify-center gap-space-4">
+      <header data-tauri-drag-region className="relative flex h-[48px] shrink-0 items-center justify-center gap-space-4">
+        {/* It cannot be skipped, but it can be closed; Settings has a way back to it. */}
+        <button type="button" aria-label="Close setup" onClick={finish} className="absolute top-space-3 right-space-4 flex size-[28px] items-center justify-center rounded-radius-full text-ink-2">
+          <X size={16} aria-hidden="true" />
+        </button>
         {step > 0 && (
           <ol aria-label="Setup" className="flex items-center gap-space-4">
             {steps.map((name, index) => (

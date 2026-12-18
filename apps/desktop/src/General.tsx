@@ -1,4 +1,5 @@
 import { type ReactNode, useState } from "react";
+import { setUpAgain } from "./Onboarding.tsx";
 import { type OpenTo, openTo, saveOpenTo, saveTheme, type Theme, theme } from "./prefs.ts";
 
 const themes: [Theme, string][] = [
@@ -60,6 +61,14 @@ export function General() {
             <option value="chat">Last chat</option>
           </select>
         </label>
+      </Section>
+      <Section title="Setup">
+        <div className="flex h-[48px] items-center gap-space-3">
+          <span className="flex-1">Welcome, companion, storage and agents</span>
+          <button type="button" onClick={setUpAgain} className="h-[28px] rounded-radius-md border border-line px-space-3">
+            Set up again
+          </button>
+        </div>
       </Section>
     </>
   );

@@ -1112,12 +1112,13 @@ describe("MCP servers", () => {
 
 describe("permissions", () => {
   it("reads and saves the settings, and answers for today's spend", async () => {
-    expect((await call("/permissions")).body).toMatchObject({ commands: "ask", limitSpend: false, dailyLimitUsd: 5 });
+    expect((await call("/permissions")).body).toMatchObject({ commands: "ask", limitSpend: false, dailyLimitUsd: 0 });
+    expect((await call("/permissions", { body: { limitSpend: true } })).status).toBe(400);
     expect((await call("/permissions", { body: { dailyLimitUsd: 8 } })).body).toMatchObject({ dailyLimitUsd: 8 });
     expect((await call("/permissions", { body: { commands: "allow" } })).status).toBe(400);
     expect((await call("/spend")).body).toEqual({ limited: false, limitUsd: 8, spentUsd: expect.any(Number) });
     expect((await call("/allowance", { body: {} })).body).toMatchObject({ limitUsd: 9 });
-    await call("/permissions", { body: { dailyLimitUsd: 5 } });
+    await call("/permissions", { body: { dailyLimitUsd: 0 } });
   });
 
   it("answers for the plan windows, and lets the user go on", async () => {
