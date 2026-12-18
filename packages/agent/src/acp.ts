@@ -229,7 +229,6 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
     const files = (toolCall.locations ?? []).map((location) => path.resolve(cwd, location.path));
     if (files.some((file) => isNeverRead(file) || isDenied(policy, file))) return answer("reject_once");
     if (!options.edits && changing.has(toolCall.kind ?? "")) return answer("reject_once");
-    if (policy.bot && toolCall.kind === "delete") return answer("reject_once");
     const preview = describe(toolCall, secrets);
     if (preview.length > maxPreview) return answer("reject_once");
     const key = JSON.stringify([toolCall.kind, files, preview]);

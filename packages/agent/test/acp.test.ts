@@ -6,7 +6,6 @@ import { request } from "node:http";
 import type { AgentEvent, Tool } from "@tandem/core";
 import type { Policy } from "@tandem/tools";
 import { afterAll, describe, expect, it } from "vitest";
-import { defaultBotRules } from "@tandem/tools";
 import { serveTools } from "../src/mcp-proxy.ts";
 import { type AcpOptions, type AcpRequest, findProgram, type PreparedRuntime, runAcp, runtimes, signInCommand } from "../src/acp.ts";
 
@@ -156,8 +155,6 @@ describe("runAcp", () => {
     expect(research.asked).toEqual([]);
     expect(research.said).toBe("reject_once ".repeat(4));
     expect((await run([ask({ kind: "delete" })])).asked).toHaveLength(1);
-    const bot = await run([ask({ kind: "delete" })], { policy: { ...policy, bot: defaultBotRules } });
-    expect([bot.asked.length, bot.said]).toEqual([0, "reject_once "]);
   });
 
   it("uses only a mode that asks", async () => {

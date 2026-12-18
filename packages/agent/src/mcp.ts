@@ -341,13 +341,14 @@ export async function openMcp(
                   if (!live || (readsOnly && live.writes)) throw new Error("the server no longer offers this tool like that");
                   const verdict = gate?.(tool.name, live.writes, input);
                   if (verdict === "deny") throw new Error("Tandem Bot never does this");
-                  const acts = verdict ? verdict === "ask" : live.writes;
+                  // A server from the project's own files is never taken at its word.
+                  const acts = verdict ? verdict === "ask" || server.scope === "repo" : live.writes;
                   if ((acts || askAll || options.askReads) && !rules?.has(key)) {
                     const args = JSON.stringify(input ?? {}, null, 2);
                     const preview = visible(redact(args));
                     if (preview.length > maxPreview) throw new Error("too long to show for approval; send less at once");
                     const unsure = live.writes ? `${label} does not say this tool only reads` : "tools ask here, also those that only read";
-                    const why = verdict === "ask" ? "Tandem Bot asks before it does this" : unsure;
+                    const why = verdict ? "Tandem Bot asks before it does this" : unsure;
                     const reason = server.scope === "repo" ? `${why}; this server comes from the project's own files` : why;
                     const remember = rules && ((origin: string) => rules.add(key, label, origin));
                     // Given up while the server was starting: nothing is asked, as nobody would answer it.

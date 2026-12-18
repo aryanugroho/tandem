@@ -18,6 +18,7 @@ import {
   writeTools,
   isInside,
   botGate,
+  originRepo,
   type BotRules,
 } from "@tandem/tools";
 import { type PreparedRuntime, runAcp } from "./acp.ts";
@@ -203,8 +204,11 @@ function mcpAsker(options: TurnOptions) {
     };
 }
 
-const gated = ({ bot }: TurnOptions) =>
-  bot ? { gate: (tool: string, writes: boolean, input: unknown) => botGate(bot, tool, writes, input) } : {};
+function gated({ bot }: TurnOptions, project: Project | undefined) {
+  if (!bot) return {};
+  const repo = project?.folders[0] && originRepo(project.folders[0].path);
+  return { gate: (tool: string, writes: boolean, input: unknown) => botGate(bot, tool, writes, input, repo) };
+}
 
 const tandem = "Tandem's own agent";
 
@@ -356,7 +360,7 @@ function threadTool(
           (earlier.left ? `\n${wrapUntrusted("the earlier thread's notes", earlier.left)}` : "")
         : task.brief;
       // A research thread gets the tools that only read.
-      const fromServers = () => mcp?.session.tools(asker(thread.id), { only: task.servers ?? [], readsOnly: !task.edits, askAll: mcp.askAll, ...gated(options) }) ?? [];
+      const fromServers = () => mcp?.session.tools(asker(thread.id), { only: task.servers ?? [], readsOnly: !task.edits, askAll: mcp.askAll, ...gated(options, project) }) ?? [];
       let withoutServers = false;
       const native = () => runAgent({
         provider: model,
@@ -573,7 +577,10 @@ function threadTool(
 }
 
 /** One user message handled by the project's coordinator, or the chat coordinator without a project. */
-export async function runTurn(options: TurnOptions): Promise<void> {
+export async function runTurn(asked: TurnOptions): Promise<void> {
+  // An outside agent brings its own tools and saved permissions, which the broker never sees: the bot uses none.
+  const { runtime, contenders, switchTo, ...native } = asked;
+  const options: TurnOptions = asked.bot ? native : asked;
   const { store, sessionId, emit } = options;
   const session = store.session(sessionId);
   if (!session) throw new Error("unknown session");
@@ -650,7 +657,7 @@ export async function runTurn(options: TurnOptions): Promise<void> {
     tools: [
       ...tools("coordinator", null),
       ...threads.tools,
-      ...(mcp?.coordinator ? mcp.session.tools(asker(null), gated(options)) : []),
+      ...(mcp?.coordinator ? mcp.session.tools(asker(null), gated(options, project)) : []),
       ...(project ? [rememberTool(options, project, null, "a chat")] : []),
     ],
     signal: options.signal,

@@ -85,14 +85,25 @@ export function whyNoRule(argv: string[]): string | null {
   return null;
 }
 
+const botGit = new Set("status diff log show rev-parse ls-files blame add commit fetch push switch branch merge-base".split(" "));
+const losesWork = /^(-[a-zA-Z]*[fdDC][a-zA-Z]*|--force.*|--delete|--mirror|--prune.*|--discard-changes|--amend)$/;
+
 // No answer from the user lets the bot delete data, change secrets or hide what it runs.
 function whyNotForBot(argv: string[]): string | null {
   const [program = "", ...args] = argv;
   const name = path.basename(program);
   if (alwaysAskPrograms.has(name) || name === "unlink" || name === "shred" || name === "truncate") return `Tandem Bot never runs ${name}`;
-  if (name !== "git") return null;
-  const rewrites = args.includes("push") && args.some((arg) => /^(-f|-d|--force.*|--delete|--mirror|--prune|[+:].+)$/.test(arg));
-  return rewrites || args.includes("clean") ? "Tandem Bot never deletes or overwrites history" : null;
+  if (/^(node|bun|deno|python[\d.]*|ruby|perl|php)$/.test(name) && args.some((arg) => /^(-[a-zA-Z]*[ecpr]|--eval|--print|eval)$/.test(arg))) {
+    return "Tandem Bot never runs code written into the command";
+  }
+  if (name !== "git") {
+    return args.some((arg) => /^((-X|--method=)?delete|remove|rm|destroy|secrets?|env)$/i.test(arg))
+      ? "Tandem Bot never deletes data or changes secrets"
+      : null;
+  }
+  const [verb = "", ...rest] = args[0] === "-C" ? args.slice(2) : args;
+  const loses = rest.some((arg) => losesWork.test(arg) || (verb === "push" && /^[+:]/.test(arg)));
+  return botGit.has(verb) && !loses ? null : "Tandem Bot runs only git commands that keep history and local work";
 }
 
 function decideCommand(argv: string[], cwd: string, policy: Policy): Decision {
@@ -166,6 +177,8 @@ export function decide(role: Role, action: Action, policy: Policy): Decision {
   if (instructions.has(inside.at(-1)!)) {
     return { kind: "ask", reason: "this file tells agents how to behave", path: target };
   }
+  if (policy.bot && inside.includes(".github")) return { kind: "ask", reason: "this file can run in CI", path: target };
+  if (policy.bot && !policy.worktree) return { kind: "ask", reason: "Tandem Bot asks before it changes your checkout", path: target };
   if (action.type === "delete" && !action.checkpointed) {
     return { kind: "ask", reason: "deleting without a checkpoint", path: target };
   }

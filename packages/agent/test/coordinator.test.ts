@@ -1039,4 +1039,12 @@ describe("Tandem Bot's turn", () => {
     expect(toolOutputs(store, session.id)[0]).toContain("Tandem Bot never runs rm");
     expect(gates).toEqual(["ask"]);
   });
+
+  it("never hands work to an outside agent, whose tools the broker does not see", async () => {
+    const fake = fakeProvider([callTool("start_threads", { tasks: [{ title: "t", brief: "b" }] }), say("found"), say("done")]);
+    const { events, options } = setup(fake.provider);
+    const runtime = { name: "Outside" } as PreparedRuntime;
+    await runTurn({ ...options, bot: defaultBotRules, runtime });
+    expect(events.find(({ event }) => event.type === "thread-start")!.event).not.toHaveProperty("runtime");
+  });
 });
