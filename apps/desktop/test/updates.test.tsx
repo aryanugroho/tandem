@@ -86,6 +86,40 @@ describe("updates", () => {
     expect(shell.check).toHaveBeenCalledTimes(1);
   });
 
+  it("does not skip tomorrow after an offline start, and ignores a time in the future", async () => {
+    const shell = updater(new Error("offline"));
+    show(shell);
+    await waitFor(() => expect(shell.check).toHaveBeenCalledTimes(1));
+    expect(localStorage.getItem("tandem.updates.checked")).toBeNull();
+    cleanup();
+    localStorage.setItem("tandem.updates.checked", String(Date.now() + 10 * 86_400_000));
+    show(shell);
+    await waitFor(() => expect(shell.check).toHaveBeenCalledTimes(2));
+  });
+
+  it("looks again every hour it stays open, once a day has passed, and not while ready", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const shell = updater(null);
+      show(shell);
+      await vi.waitFor(() => expect(shell.check).toHaveBeenCalledTimes(1));
+      await vi.advanceTimersByTimeAsync(2 * 3_600_000);
+      expect(shell.check).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(24 * 3_600_000);
+      await vi.waitFor(() => expect(shell.check).toHaveBeenCalledTimes(2));
+      cleanup();
+      localStorage.clear();
+      const ready = updater(found());
+      show(ready);
+      await screen.findByText("Tandem 0.2.0 is ready. Restart to use it.");
+      expect((screen.getByRole("button", { name: "Check" }) as HTMLButtonElement).disabled).toBe(true);
+      await vi.advanceTimersByTimeAsync(48 * 3_600_000);
+      expect(ready.check).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("checks once a day at most", async () => {
     localStorage.setItem("tandem.updates.checked", String(Date.now() - 3_600_000));
     const shell = updater(found());
@@ -109,14 +143,14 @@ describe("updates", () => {
 
   it("says when a version fails to install or the restart fails", async () => {
     show(updater(found(async () => Promise.reject("bad signature"))));
-    await screen.findByText("Could not check: bad signature");
+    await screen.findByText("Could not install: bad signature");
     cleanup();
     localStorage.clear();
     const shell = updater(found());
     shell.relaunch.mockRejectedValueOnce(new Error("no restart"));
     show(shell);
     await userEvent.setup().click(await screen.findByRole("button", { name: "Restart" }));
-    await screen.findByText("Could not check: no restart");
+    await screen.findByText("Could not restart: no restart");
   });
 
   it("keeps the choice, and reads a stored one back", async () => {

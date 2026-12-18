@@ -29,7 +29,7 @@ export function General() {
     available: `Version ${updates?.version} is available.`,
     installing: `Installing version ${updates?.version}…`,
     ready: `Version ${updates?.version} is ready. Restart to use it.`,
-    failed: `Could not check: ${updates?.error}`,
+    failed: updates?.error,
   };
   return (
     <>
@@ -92,7 +92,7 @@ export function General() {
               Check now
               <span className="block text-ui-meta text-ink-2">{said[updates.status]}</span>
             </span>
-            <button type="button" disabled={updates.status === "checking" || updates.status === "installing"} onClick={updates.check} className="h-[28px] rounded-radius-md border border-line px-space-3">
+            <button type="button" disabled={["checking", "installing", "ready"].includes(updates.status)} onClick={updates.check} className="h-[28px] rounded-radius-md border border-line px-space-3">
               Check
             </button>
           </div>

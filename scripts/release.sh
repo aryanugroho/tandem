@@ -5,7 +5,7 @@
 #   scripts/release.sh --publish    the same, then create the GitHub release (needs `gh auth login`)
 # Installed apps check https://github.com/aryanugroho/tandem/releases/latest/download/latest.json,
 # and install only a download signed by the update key whose public half is in tauri.conf.json.
-# The private key stays on this Mac, outside the repo: back it up. Without it no installed copy can update again.
+# The private key stays on this Mac, outside the repo: back it up. If it has a password, set TANDEM_UPDATER_KEY_PASSWORD. Without it no installed copy can update again.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -46,15 +46,18 @@ fi
 v="$(version)"
 echo "==> Building Tandem $v"
 npx -y pnpm@12.29.0 install --frozen-lockfile
-export TAURI_SIGNING_PRIVATE_KEY="$(cat "$key")" TAURI_SIGNING_PRIVATE_KEY_PASSWORD=""
-npx -y pnpm@12.29.0 app --config '{"bundle":{"createUpdaterArtifacts":true}}'
-unset TAURI_SIGNING_PRIVATE_KEY
+# The build and every dependency script in it never see the update key: it signs a finished file below.
+npx -y pnpm@12.29.0 app
 
 bundle=apps/desktop/src-tauri/target/release/bundle/macos
-[ -f "$bundle/Tandem.app.tar.gz" ] && [ -f "$bundle/Tandem.app.tar.gz.sig" ] || { echo "The build made no signed update." >&2; exit 1; }
+[ -d "$bundle/Tandem.app" ] || { echo "The build made no app." >&2; exit 1; }
 out=dist/release
 rm -rf "$out" && mkdir -p "$out"
-cp "$bundle/Tandem.app.tar.gz" "$bundle/Tandem.app.tar.gz.sig" "$out/"
+COPYFILE_DISABLE=1 tar -czf "$out/Tandem.app.tar.gz" -C "$bundle" Tandem.app
+# Only the signer runs with the key, in an empty environment, straight from the installed CLI (no npx, no package scripts).
+env -i PATH="$(dirname "$(command -v node)"):/usr/bin:/bin" HOME="$HOME" TAURI_SIGNING_PRIVATE_KEY_PASSWORD="${TANDEM_UPDATER_KEY_PASSWORD:-}" \
+  "$PWD/apps/desktop/node_modules/.bin/tauri" signer sign -f "$key" "$out/Tandem.app.tar.gz" >/dev/null
+[ -s "$out/Tandem.app.tar.gz.sig" ] || { echo "Signing the update failed." >&2; exit 1; }
 ditto -c -k --keepParent "$bundle/Tandem.app" "$out/Tandem.zip"
 node -e "
 const s=require('fs');

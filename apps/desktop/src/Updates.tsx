@@ -20,6 +20,11 @@ export type UpdateMode = "auto" | "ask" | "never";
 const modeKey = "tandem.updates";
 const checkedKey = "tandem.updates.checked";
 const day = 86_400_000;
+// A time in the future (a changed clock, a hand-edited value) must not switch checking off.
+const due = () => {
+  const last = Number(localStorage.getItem(checkedKey) ?? 0);
+  return !(last <= Date.now() && Date.now() - last < day);
+};
 
 export const updateMode = (): UpdateMode => {
   const value = localStorage.getItem(modeKey);
@@ -51,39 +56,45 @@ export function UpdatesProvider({ updater, children }: { updater: Updater; child
   const [later, setLater] = useState(false);
   const found = useRef<Found | null>(null);
 
-  const fail = (cause: unknown) => {
-    setError(cause instanceof Error ? cause.message : String(cause));
+  const fail = (what: string) => (cause: unknown) => {
+    setError(`Could not ${what}: ${cause instanceof Error ? cause.message : String(cause)}`);
     setStatus("failed");
   };
   const install = useCallback(() => {
     setStatus("installing");
-    found.current!.install().then(() => setStatus("ready"), fail);
+    found.current!.install().then(() => setStatus("ready"), fail("install"));
   }, []);
   // A check the user did not ask for stays quiet when it fails: being offline is not news.
   const check = useCallback(
     (asked: boolean, auto: boolean) => {
       setStatus("checking");
       setLater(false);
-      localStorage.setItem(checkedKey, String(Date.now()));
       updater.check().then(
         (next) => {
+          // Stamped only when the answer came: being offline now must not skip tomorrow's check too.
+          localStorage.setItem(checkedKey, String(Date.now()));
           found.current = next;
           if (!next) return setStatus("current");
           setVersion(next.version);
           setStatus("available");
           if (auto) install();
         },
-        (cause) => (asked ? fail(cause) : setStatus("idle")),
+        (cause) => (asked ? fail("check")(cause) : setStatus("idle")),
       );
     },
     [updater, install],
   );
 
-  // Once a day at most, and never when the user chose Never.
+  // At start and then every hour the window stays open, but a check only when a day has passed, and never when the user chose Never.
+  // A failed try is not repeated before the next hour: the effect runs once, and reads the latest state from a ref.
+  const now = useRef({ mode, busy: false });
+  now.current = { mode, busy: status === "checking" || status === "installing" || status === "ready" };
   useEffect(() => {
-    if (mode === "never" || Date.now() - Number(localStorage.getItem(checkedKey) ?? 0) < day) return;
-    check(false, mode === "auto");
-  }, []); // at start only: a later change of mode must not start a check
+    const maybe = () => now.current.mode !== "never" && !now.current.busy && due() && check(false, now.current.mode === "auto");
+    maybe();
+    const timer = setInterval(maybe, 3_600_000);
+    return () => clearInterval(timer);
+  }, [check]);
 
   const value = useMemo<Context>(
     () => ({
@@ -97,7 +108,7 @@ export function UpdatesProvider({ updater, children }: { updater: Updater; child
       },
       check: () => check(true, false),
       install,
-      restart: () => void updater.relaunch().catch(fail),
+      restart: () => void updater.relaunch().catch(fail("restart")),
     }),
     [status, version, error, mode, check, install, updater],
   );
