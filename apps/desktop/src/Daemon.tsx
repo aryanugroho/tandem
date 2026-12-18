@@ -8,6 +8,8 @@ import { TandemMark } from "./parts.tsx";
 const delays = [1, 2, 3, 5, 8];
 const checkMilliseconds = 5000;
 const backMilliseconds = 6000;
+/** Coming back more often than this means it keeps stopping. */
+const returns = { most: 3, within: 60_000 };
 
 const button = "h-[28px] rounded-radius-md px-space-3";
 
@@ -60,12 +62,13 @@ export function DaemonFailed({ error, shell, onRestarted }: { error: string; she
   );
 }
 
-type State = { at: "ok" } | { at: "back" } | { at: "lost"; attempt: number; wait: number } | { at: "failed"; error: string };
+type State = { at: "ok" } | { at: "back" } | { at: "lost"; attempt: number; wait: number; busy?: true } | { at: "failed"; error: string };
 
 /** Notices a daemon that stopped answering, brings it back, and says so. */
 export function DaemonStatus({ client, shell, onBack }: { client: Client; shell: Shell; onBack(): void }) {
   const [state, setState] = useState<State>({ at: "ok" });
   const trying = useRef(false);
+  const came = useRef<number[]>([]);
 
   const attempt = useCallback(
     async (number: number) => {
@@ -74,11 +77,20 @@ export function DaemonStatus({ client, shell, onBack }: { client: Client; shell:
       try {
         await shell.reconnect();
         await client.health();
+        came.current = [...came.current.filter((at) => at > Date.now() - returns.within), Date.now()];
+        if (came.current.length > returns.most) {
+          came.current = [];
+          setState({ at: "failed", error: "The daemon keeps stopping soon after it starts." });
+          return;
+        }
         setState({ at: "back" });
         onBack();
       } catch (cause) {
         const next = number + 1;
-        setState(next > delays.length ? { at: "failed", error: String(cause) } : { at: "lost", attempt: next, wait: delays[next - 1]! });
+        if (next <= delays.length) setState({ at: "lost", attempt: next, wait: delays[next - 1]! });
+        // One that is running is slow or waiting on something; stopping it would lose its work.
+        else if (await shell.alive().catch(() => false)) setState({ at: "lost", attempt: delays.length, wait: delays.at(-1)!, busy: true });
+        else setState({ at: "failed", error: String(cause) });
       } finally {
         trying.current = false;
       }
@@ -95,8 +107,13 @@ export function DaemonStatus({ client, shell, onBack }: { client: Client; shell:
       }, 1000);
       return () => clearTimeout(tick);
     }
-    const check = setInterval(() => void client.health().catch(() => setState({ at: "lost", attempt: 1, wait: delays[0]! })), checkMilliseconds);
-    return () => clearInterval(check);
+    // An answer that comes after this state is over says nothing about it.
+    let current = true;
+    const check = setInterval(() => void client.health().catch(() => current && setState({ at: "lost", attempt: 1, wait: delays[0]! })), checkMilliseconds);
+    return () => {
+      current = false;
+      clearInterval(check);
+    };
   }, [state, client, attempt]);
 
   useEffect(() => {
@@ -122,14 +139,21 @@ export function DaemonStatus({ client, shell, onBack }: { client: Client; shell:
       <div role="status" className="fixed top-space-2 left-1/2 z-50 flex w-[560px] max-w-[calc(100%-32px)] -translate-x-1/2 items-center gap-space-3 rounded-radius-ml border border-line bg-warn-bg px-space-4 py-space-2 shadow-lg">
         <LoaderCircle size={16} className="shrink-0 animate-spin text-warn" aria-hidden="true" />
         <span className="flex min-w-0 flex-1 flex-col">
-          <span className="text-ui-strong">Lost the connection to the Tandem daemon. Reconnecting in {state.wait} s</span>
+          <span className="text-ui-strong">
+            {state.busy ? `The Tandem daemon is not answering. Checking again in ${state.wait} s` : `Lost the connection to the Tandem daemon. Reconnecting in ${state.wait} s`}
+          </span>
           <span className="text-ui-small text-ink-2">
-            Attempt {state.attempt} of {delays.length} · your chats and memory are saved
+            {state.busy ? "It is still running, so it may be busy." : `Attempt ${state.attempt} of ${delays.length}`} · your chats and memory are saved
           </span>
         </span>
         <button type="button" className={`${button} shrink-0 border border-line bg-surface`} onClick={() => void attempt(state.attempt)}>
           Retry now
         </button>
+        {state.busy && (
+          <button type="button" className={`${button} shrink-0 border border-line bg-surface`} onClick={() => void shell.restart().then(() => attempt(state.attempt), (cause) => setState({ at: "failed", error: String(cause) }))}>
+            Restart
+          </button>
+        )}
       </div>
     );
   }

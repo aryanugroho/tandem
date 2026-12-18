@@ -2,7 +2,7 @@
 
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdout, Command, Stdio};
 use std::time::{Duration, Instant};
 
 pub struct Daemon {
@@ -10,11 +10,13 @@ pub struct Daemon {
     data: PathBuf,
     child: Option<Child>,
     info: Option<Result<serde_json::Value, String>>,
+    /// How long a new one has to say it is ready.
+    patience: Duration,
 }
 
 impl Daemon {
     pub fn new(binary: PathBuf, data: PathBuf) -> Self {
-        Daemon { binary, data, child: None, info: None }
+        Daemon { binary, data, child: None, info: None, patience: Duration::from_secs(20) }
     }
 
     pub fn log_file(&self) -> PathBuf {
@@ -23,11 +25,16 @@ impl Daemon {
 
     /// Where the running daemon listens. Starts one when there is none, or the last one is gone.
     pub fn info(&mut self) -> Result<serde_json::Value, String> {
-        let gone = self.child.as_mut().is_none_or(|child| !matches!(child.try_wait(), Ok(None)));
+        let gone = !self.alive();
         match &self.info {
             Some(info) if !gone => info.clone(),
             _ => self.restart(),
         }
+    }
+
+    /// Still running, whether or not it answers.
+    pub fn alive(&mut self) -> bool {
+        self.child.as_mut().is_some_and(|child| matches!(child.try_wait(), Ok(None)))
     }
 
     pub fn restart(&mut self) -> Result<serde_json::Value, String> {
@@ -80,15 +87,28 @@ impl Daemon {
             .map_err(|error| error.to_string())?;
         let output = child.stdout.take();
         self.child = Some(child);
-        read_info(output, &self.data)
+        let info = read_info(output, &self.data, self.patience);
+        if info.is_err() {
+            // One that is stuck starting would otherwise stay, holding the database.
+            self.stop();
+        }
+        info
     }
 }
 
 /// Waits for the daemon's first line, after which its info file holds this launch's port and token.
-fn read_info(stdout: Option<std::process::ChildStdout>, data: &Path) -> Result<serde_json::Value, String> {
-    let mut line = String::new();
-    BufReader::new(stdout.ok_or("the daemon has no output")?)
-        .read_line(&mut line)
+fn read_info(stdout: Option<ChildStdout>, data: &Path, patience: Duration) -> Result<serde_json::Value, String> {
+    let stdout = stdout.ok_or("the daemon has no output")?;
+    let (said, heard) = std::sync::mpsc::channel();
+    // Ends by itself: a daemon that is stopped closes its output.
+    std::thread::spawn(move || {
+        let mut line = String::new();
+        let read = BufReader::new(stdout).read_line(&mut line).map(|_| line);
+        let _ = said.send(read);
+    });
+    let line = heard
+        .recv_timeout(patience)
+        .map_err(|_| "the daemon did not become ready in time")?
         .map_err(|error| error.to_string())?;
     if !line.starts_with("tandemd listening") {
         return Err("the daemon stopped before it was ready".into());
@@ -124,7 +144,16 @@ mod tests {
         assert_eq!(daemon.info().unwrap()["port"], 2);
         assert_eq!(daemon.restart().unwrap()["port"], 3);
 
+        assert!(daemon.alive());
         daemon.stop();
+        assert!(!daemon.alive());
+        // One that never says it is ready is given up on and stopped.
+        std::fs::write(data.join("silent"), "#!/bin/sh\nread _\n").unwrap();
+        std::fs::set_permissions(data.join("silent"), std::fs::Permissions::from_mode(0o700)).unwrap();
+        daemon.binary = data.join("silent");
+        daemon.patience = Duration::from_millis(200);
+        assert_eq!(daemon.info().unwrap_err(), "the daemon did not become ready in time");
+        assert!(!daemon.alive());
         daemon.binary = data.join("missing");
         assert!(daemon.info().is_err());
         std::fs::remove_dir_all(data).unwrap();

@@ -8,6 +8,7 @@ import { DaemonFailed, DaemonStatus } from "../src/Daemon.tsx";
 const shell = () => ({
   reconnect: vi.fn(async () => {}),
   restart: vi.fn(async () => {}),
+  alive: vi.fn(async () => false),
   log: vi.fn(async () => "Error: listen EADDRINUSE"),
   openLog: vi.fn(async () => {}),
 });
@@ -84,6 +85,72 @@ describe("a daemon that stops answering", () => {
     expect(screen.getByText("Back online")).toBeTruthy();
   });
 
+  it("does not call one that is running dead, and restarts it only when asked", async () => {
+    const { health, client } = daemon();
+    const helper = shell();
+    helper.alive.mockResolvedValue(true);
+    render(<DaemonStatus client={client} shell={helper} onBack={() => {}} />);
+    health.mockRejectedValue(new Error("timed out"));
+    await pass(5);
+    for (const seconds of [1, 2, 3, 5, 8]) for (let second = 0; second < seconds; second++) await pass(1);
+    expect(screen.getByText(/is not answering/).textContent).toContain("in 8 s");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(helper.restart).not.toHaveBeenCalled();
+
+    helper.restart.mockRejectedValueOnce("would not stop");
+    fireEvent.click(screen.getByRole("button", { name: "Restart" }));
+    await pass(0);
+    expect(screen.getByRole("alertdialog").textContent).toContain("would not stop");
+    fireEvent.click(screen.getByRole("button", { name: "Restart" }));
+    await pass(0);
+    expect(screen.getByText("Back online")).toBeTruthy();
+    // Silent again, with a shell that cannot say whether it runs: that counts as gone.
+    helper.alive.mockRejectedValue(new Error("no shell"));
+    await pass(6);
+    await pass(5);
+    for (const seconds of [1, 2, 3, 5, 8]) for (let second = 0; second < seconds; second++) await pass(1);
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
+  });
+
+  it("restarts a busy one from the banner", async () => {
+    const { health, client } = daemon();
+    const helper = shell();
+    helper.alive.mockResolvedValue(true);
+    render(<DaemonStatus client={client} shell={helper} onBack={() => {}} />);
+    health.mockRejectedValue(new Error("timed out"));
+    await pass(5);
+    for (const seconds of [1, 2, 3, 5, 8]) for (let second = 0; second < seconds; second++) await pass(1);
+    health.mockResolvedValue({ ok: true });
+    fireEvent.click(screen.getByRole("button", { name: "Restart" }));
+    await pass(0);
+    expect(helper.restart).toHaveBeenCalled();
+    expect(screen.getByText("Back online")).toBeTruthy();
+  });
+
+  it("stops reviving one that keeps stopping", async () => {
+    const { health, client } = daemon();
+    render(<DaemonStatus client={client} shell={shell()} onBack={() => {}} />);
+    for (let time = 0; time < 4; time++) {
+      health.mockRejectedValueOnce(new Error("Failed to fetch"));
+      await pass(5);
+      await pass(1);
+    }
+    expect(screen.getByRole("alertdialog").textContent).toContain("keeps stopping");
+  });
+
+  it("ignores an answer that arrives after it moved on", async () => {
+    const { health, client } = daemon();
+    render(<DaemonStatus client={client} shell={shell()} onBack={() => {}} />);
+    let late!: (cause: Error) => void;
+    health.mockReturnValueOnce(new Promise((_, fail) => (late = fail)));
+    health.mockRejectedValueOnce(new Error("Failed to fetch"));
+    await pass(10);
+    await pass(1);
+    await act(async () => late(new Error("timed out")));
+    expect(lost()).toBeNull();
+    expect(screen.getByText("Back online")).toBeTruthy();
+  });
+
   it("offers the log and the details, and keeps the reason when a restart fails", async () => {
     const helper = shell();
     helper.log.mockRejectedValueOnce(new Error("no log"));
@@ -107,7 +174,7 @@ describe("a daemon that stops answering", () => {
 
 describe("the desktop shell", () => {
   it("writes a new address where the client reads it", async () => {
-    const invoke = vi.fn(async (command: string) => ({ daemon_info: { port: 1, token: "a" }, daemon_restart: { port: 2, token: "b" }, daemon_log: "said" })[command]);
+    const invoke = vi.fn(async (command: string) => ({ daemon_info: { port: 1, token: "a" }, daemon_restart: { port: 2, token: "b" }, daemon_log: "said", daemon_alive: true })[command]);
     const address = {};
     const helper = shellFor(invoke, address);
     await helper.reconnect();
@@ -115,6 +182,7 @@ describe("the desktop shell", () => {
     await helper.restart();
     expect(address).toEqual({ port: 2, token: "b" });
     expect(await helper.log()).toBe("said");
+    expect(await helper.alive()).toBe(true);
     await helper.openLog();
     expect(invoke).toHaveBeenLastCalledWith("daemon_open_log");
   });

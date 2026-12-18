@@ -1207,7 +1207,7 @@ describe("the daemon", () => {
   it("reads the screen again once it is back", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const fake = fakeClient();
-    const shell = { reconnect: async () => {}, restart: async () => {}, log: async () => "", openLog: async () => {} };
+    const shell = { reconnect: async () => {}, restart: async () => {}, alive: async () => false, log: async () => "", openLog: async () => {} };
     render(<App client={fake.client} shell={shell} pickFolder={noFolder} />);
     // With no chat open there is none to read again.
     fake.client.health.mockRejectedValueOnce(new Error("Failed to fetch"));

@@ -118,8 +118,9 @@ function projectFolder(value: unknown, own: string[]): Folder {
   return { path: real, access: input["access"] === "ro" ? "ro" : "rw", trusted: input["trusted"] === true };
 }
 
-export function createApp({ store, storageRoot, denied, provider, model, open = openWith, show = reveal, browse, runtimes: builtIn = installable, customFile, secret, agentHomes, mcp, agentsFile, providers, permissions, quota, importRoots }: AppOptions): Handler {
+export function createApp({ store, storageRoot, denied, provider, model, open = openWith, show = reveal, browse, runtimes: builtIn = installable, customFile, secret, agentHomes, mcp, agentsFile, providers, permissions, quota, importRoots }: AppOptions): Handler & { stop(): Promise<void> } {
   const running = new Map<string, AbortController>();
+  const ends = new Set<Promise<void>>();
   // Keyed by plan or approval id. A client that reconnects finds what is still waiting on its session.
   const approvals = new Map<string, { sessionId: string; answer: (answer: Answer) => void }>();
   const imports = createImports(store, storageRoot, importRoots);
@@ -151,6 +152,8 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
   async function turn(sessionId: string, message: string, runtime: PreparedRuntime | undefined, chosenModel: string | undefined, write: (line: string) => void, resume = false, from?: string): Promise<void> {
     const controller = new AbortController();
     running.set(sessionId, controller);
+    const end = Promise.withResolvers<void>();
+    ends.add(end.promise);
     activity.begin(sessionId);
     const emit = (threadId: string | null, event: AgentEvent) => {
       activity.note(sessionId, threadId, event);
@@ -196,6 +199,8 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
       await servers?.session.close();
       running.delete(sessionId);
       activity.end(sessionId);
+      ends.delete(end.promise);
+      end.resolve();
     }
   }
 
@@ -315,7 +320,7 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
     return next;
   }
 
-  return async (request, response) => {
+  const handle: Handler = async (request, response) => {
     const url = new URL(request.url!, "http://localhost");
     const [first, id, action] = url.pathname.split("/").filter(Boolean);
     const route = `${request.method} ${[first, id && ":id", action].filter(Boolean).join("/")}`;
@@ -666,4 +671,10 @@ export function createApp({ store, storageRoot, denied, provider, model, open = 
         throw new HttpError(404, "not found");
     }
   };
+  // What a turn started, agents and commands included, ends with the daemon and not after it.
+  const stop = async () => {
+    for (const controller of running.values()) controller.abort();
+    await Promise.all(ends);
+  };
+  return Object.assign(handle, { stop });
 }

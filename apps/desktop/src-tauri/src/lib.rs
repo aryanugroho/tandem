@@ -25,12 +25,18 @@ async fn daemon_restart(app: tauri::AppHandle) -> Result<serde_json::Value, Stri
 }
 
 #[tauri::command]
-fn daemon_log(app: tauri::AppHandle) -> String {
+async fn daemon_alive(app: tauri::AppHandle) -> bool {
+    daemon(&app).alive()
+}
+
+// Async like the rest: waiting for the daemon must never hold up the window.
+#[tauri::command]
+async fn daemon_log(app: tauri::AppHandle) -> String {
     daemon(&app).log()
 }
 
 #[tauri::command]
-fn daemon_open_log(app: tauri::AppHandle) -> Result<(), String> {
+async fn daemon_open_log(app: tauri::AppHandle) -> Result<(), String> {
     let file = daemon(&app).log_file();
     std::process::Command::new("/usr/bin/open").arg("-t").arg(file).status().map_err(|error| error.to_string())?;
     Ok(())
@@ -51,7 +57,7 @@ pub fn run() {
             std::thread::spawn(move || daemon(&handle).info());
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![daemon_info, daemon_restart, daemon_log, daemon_open_log])
+        .invoke_handler(tauri::generate_handler![daemon_info, daemon_restart, daemon_alive, daemon_log, daemon_open_log])
         .run(tauri::generate_context!())
         .expect("Tandem could not start");
 }
