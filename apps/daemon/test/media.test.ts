@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
@@ -13,10 +13,10 @@ const request = { prompt: "A quiet harbour at dawn, no people", count: 2, size: 
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const done = (pictures: Buffer[], usage?: unknown) => reply({ data: pictures.map((each) => ({ b64_json: each.toString("base64") })), ...(usage ? { usage } : {}) });
 
-function setup(options: { key?: string | undefined; room?: boolean; fetch?: typeof fetch } = {}) {
+function setup(options: { key?: string | undefined; room?: boolean; fetch?: typeof fetch; converter?: string; convertMs?: number } = {}) {
   const storage = mkdtempSync(path.join(root, "s-"));
   const get = vi.fn(options.fetch ?? (async () => done([png("a"), png("b")], { input_tokens: 20, output_tokens: 3136, input_tokens_details: { text_tokens: 20, image_tokens: 0 } })));
-  const media = createMedia({ storageRoot: storage, key: () => ("key" in options ? options.key : secret), room: () => options.room ?? true, fetch: get as unknown as typeof fetch });
+  const media = createMedia({ storageRoot: storage, key: () => ("key" in options ? options.key : secret), room: () => options.room ?? true, fetch: get as unknown as typeof fetch, ...(options.converter ? { converter: options.converter } : {}), ...(options.convertMs ? { convertMs: options.convertMs } : {}) });
   return { storage, get, media, folder: path.join(storage, "artifacts", "media") };
 }
 const signal = () => new AbortController().signal;
@@ -301,6 +301,114 @@ describe("recording speech", () => {
     expect(media.read(item!.id)).toBeNull();
     rmSync(path.join(folder, `${item!.id}.mp3`));
     symlinkSync("/etc/hosts", path.join(folder, `${item!.id}.mp3`));
+    expect(media.read(item!.id)).toBeNull();
+  });
+});
+
+/** A stand-in for macOS's avconvert: a script that notes how it was called and does what the test needs. */
+function converter(name: string, body: string) {
+  const file = path.join(root, `${name}-${Math.random().toString(36).slice(2)}.sh`);
+  writeFileSync(file, `#!/bin/sh\nprintf '%s\\n' "$@" > "${file}.args"\n/usr/bin/env > "${file}.env"\nwhile [ $# -gt 0 ]; do case "$1" in --output) out="$2";; esac; shift; done\n${body}\n`);
+  chmodSync(file, 0o755);
+  return file;
+}
+const mov = (tail = "") => Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from("ftypmp42"), Buffer.from(tail)]);
+const writes = 'printf "\\000\\000\\000\\030ftypmp42 clip" > "$out"';
+const video = (name = "demo.mov", bytes: Buffer = mov("source")) => {
+  const file = path.join(mkdtempSync(path.join(root, "v-")), name);
+  writeFileSync(file, bytes);
+  return file;
+};
+const cut = { start: 42, duration: 15, preset: "1080p" } as const;
+
+describe("trimming a video", () => {
+  it("is possible only where the converter is, and keeps what it made as an mp4 that can be read, copied and counted", async () => {
+    const script = converter("ok", writes);
+    process.env["OPENAI_API_KEY"] = secret;
+    const { media, folder } = setup({ converter: script });
+    expect(media.service.blocked(0, "video")).toBeNull();
+    expect(setup({ converter: "/nowhere/avconvert" }).media.service.blocked(0, "video")).toContain("avconvert");
+    const source = video("Demo clip.MOV");
+    const set = await media.service.trim({ source, ...cut }, signal());
+    delete process.env["OPENAI_API_KEY"];
+    expect(set).toMatchObject({ kind: "video", prompt: "Demo clip.MOV", costUsd: 0, model: "avconvert Preset1920x1080", size: "0:42 in · 15 s clip · 0:57 out · 1080p" });
+    const [item] = set.items;
+    expect(item).toMatchObject({ name: "Demo clip-42s-15s.mp4", mime: "video/mp4" });
+    expect(readFileSync(`${script}.args`, "utf8").trim().split("\n")).toEqual(["--preset", "Preset1920x1080", "--source", source, "--output", path.join(folder, `${item!.id}.mp4`), "--start", "42", "--duration", "15"]);
+    // Nothing of this app's environment reaches the converter.
+    expect(readFileSync(`${script}.env`, "utf8")).not.toContain(secret);
+    expect(readFileSync(`${script}.env`, "utf8")).toContain("PATH=/usr/bin:/bin");
+    expect(media.read(item!.id)).toMatchObject({ extension: "mp4", prompt: "Demo clip.MOV", item: { mime: "video/mp4" } });
+    expect(media.list()).toBe(1);
+    const project = mkdtempSync(path.join(root, "p-"));
+    expect(path.basename(media.use(item!.id, project))).toBe("Demo clip-42s-15s.mp4");
+    expect((await media.service.trim({ source, ...cut, preset: "720p" }, signal())).model).toBe("avconvert Preset1280x720");
+  });
+
+  it("only takes a real movie file, opened without following a link", async () => {
+    const { media, folder } = setup({ converter: converter("never", "exit 9") });
+    const reject = (source: string, why: string) => expect(media.service.trim({ source, ...cut }, signal())).rejects.toThrow(why);
+    await reject(video("notes.txt"), "Only .mov, .mp4 and .m4v");
+    await reject(path.join(root, "missing.mov"), "could not be opened");
+    await reject(mkdtempSync(path.join(root, "dir.mov-")) + "/", "Only .mov");
+    const directory = path.join(mkdtempSync(path.join(root, "d-")), "folder.mov");
+    mkdirSync(directory);
+    await reject(directory, "not a video");
+    await reject(video("short.mov", Buffer.from("ftyp")), "not a video");
+    await reject(video("html.mov", Buffer.from("<html><body>not a movie</body></html>")), "not a video");
+    const real = video("real.mov");
+    const link = path.join(path.dirname(real), "link.mov");
+    symlinkSync(real, link);
+    await reject(link, "could not be opened");
+    expect(existsSync(folder) ? readdirSync(folder) : []).toEqual([]);
+  });
+
+  it("passes a stop on and keeps no half-made clip", async () => {
+    const stop = new AbortController();
+    const { media, folder } = setup({ converter: converter("late", `${writes}\nsleep 30`) });
+    setTimeout(() => stop.abort(), 100);
+    await expect(media.service.trim({ source: video(), ...cut }, stop.signal)).rejects.toThrow();
+    expect(readdirSync(folder)).toEqual([]);
+  });
+
+  it("says why a clip could not be made, keeps nothing, and passes on a stop", async () => {
+    const source = video();
+    const fails = async (body: string, why: string, options: { convertMs?: number } = {}) => {
+      const { media, folder } = setup({ converter: converter("fail", body), ...options });
+      await expect(media.service.trim({ source, ...cut }, signal())).rejects.toThrow(why);
+      expect(readdirSync(folder)).toEqual([]);
+    };
+    await fails('echo "first" >&2; echo "Error: preset not supported for this source" >&2; exit 3', "it said Error: preset not supported for this source");
+    await fails("exit 4", "it said exit 4");
+    await fails('printf "\\n" >&2; exit 5', "it said exit 5");
+    await fails("exit 0", "it did not make a video");
+    await fails('printf "<html>not a video at all" > "$out"', "it did not make a video");
+    await fails('printf "ftyp" > "$out"', "it did not make a video");
+    await fails('/bin/dd if=/dev/zero of="$out" bs=1 count=0 seek=209715201 2>/dev/null', "over 200 MB");
+    await fails("sleep 30", "it ran out of time", { convertMs: 150 });
+    const { media } = setup({ converter: converter("slow", "sleep 30") });
+    const stop = new AbortController();
+    setTimeout(() => stop.abort(), 100);
+    await expect(media.service.trim({ source, ...cut }, stop.signal)).rejects.toThrow();
+    stop.abort();
+    await expect(media.service.trim({ source, ...cut }, stop.signal)).rejects.toThrow();
+    await expect(setup({ converter: "/nowhere/avconvert" }).media.service.trim({ source, ...cut }, signal())).rejects.toThrow("The converter could not start.");
+  });
+
+  it("reads a clip only if it is a movie and not too big", async () => {
+    const { media, folder } = setup({ converter: converter("ok", writes) });
+    const [item] = (await media.service.trim({ source: video(), ...cut }, signal())).items;
+    writeFileSync(path.join(folder, `${item!.id}.mp4`), "<html>");
+    expect(media.read(item!.id)).toBeNull();
+    rmSync(path.join(folder, `${item!.id}.mp4`));
+    writeFileSync(path.join(folder, `${item!.id}.mp4`), mov());
+    chmodSync(path.join(folder, `${item!.id}.mp4`), 0o600);
+    expect(media.read(item!.id)).not.toBeNull();
+    const big = path.join(folder, `${item!.id}.mp4`);
+    rmSync(big);
+    const sparse = openSync(big, "w");
+    ftruncateSync(sparse, 200 * 1024 * 1024 + 1);
+    closeSync(sparse);
     expect(media.read(item!.id)).toBeNull();
   });
 });

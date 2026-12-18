@@ -69,6 +69,8 @@ export type AppOptions = {
   permissions: PermissionService;
   /** For the calls to a provider that make pictures. Only tests replace it. */
   fetch?: typeof globalThis.fetch;
+  /** The program that trims video, in place of the one that comes with macOS. Only tests replace it. */
+  converter?: string;
   bot: BotService;
   /** The time, in milliseconds. Only tests replace it. */
   clock?: () => number;
@@ -143,7 +145,7 @@ function projectFolder(value: unknown, own: string[]): Folder {
   return { path: real, access: input["access"] === "ro" ? "ro" : "rw", trusted: input["trusted"] === true };
 }
 
-export function createApp({ store, storageRoot, chooseStorage, denied, provider, model, open = openWith, show = reveal, browse, runtimes: builtIn = installable, customFile, secret, agentHomes, mcp, agentsFile, providers, permissions, fetch: sendRequest, bot, clock = Date.now, quota, importRoots }: AppOptions): Handler & { stop(): Promise<void>; tick(): void } {
+export function createApp({ store, storageRoot, chooseStorage, denied, provider, model, open = openWith, show = reveal, browse, runtimes: builtIn = installable, customFile, secret, agentHomes, mcp, agentsFile, providers, permissions, fetch: sendRequest, converter, bot, clock = Date.now, quota, importRoots }: AppOptions): Handler & { stop(): Promise<void>; tick(): void } {
   const running = new Map<string, AbortController>();
   const ends = new Set<Promise<void>>();
   // Keyed by plan or approval id. A client that reconnects finds what is still waiting on its session.
@@ -234,7 +236,7 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
   }
 
   const attachments = createAttachments(storageRoot);
-  const media = createMedia({ storageRoot, key: (name) => providers.key(name), room: (usd) => permissions.room(usd), ...(sendRequest ? { fetch: sendRequest } : {}) });
+  const media = createMedia({ storageRoot, key: (name) => providers.key(name), room: (usd) => permissions.room(usd), ...(sendRequest ? { fetch: sendRequest } : {}), ...(converter ? { converter } : {}) });
   attachments.sweep((id) => store.mentions(id), clock(), 24 * 60 * 60_000);
   /** The files a message names, checked: only ones that were stored, each once. */
   const attachedFiles = (ids: unknown): AttachedFile[] => {

@@ -17,6 +17,10 @@ export const maxPromptChars = 4000;
 export const maxSpeechChars = 5000;
 export type ImageRequest = { prompt: string; count: number; size: (typeof imageSizes)[number]; quality: (typeof imageQualities)[number] };
 export type VoiceRequest = { text: string; voice?: string };
+export const videoPresets = ["720p", "1080p"] as const;
+/** `source` is a file the policy already allowed; times are in seconds. */
+export type VideoRequest = { source: string; start: number; duration: number; preset: (typeof videoPresets)[number] };
+export const maxClipSeconds = 600;
 
 /** What makes the pictures and recordings. It lives in the daemon, which holds the keys. */
 export type MediaService = {
@@ -26,6 +30,7 @@ export type MediaService = {
   images(request: ImageRequest, signal: AbortSignal): Promise<MediaSet>;
   estimateVoice(request: VoiceRequest): { usd: number; model: string };
   voice(request: VoiceRequest, signal: AbortSignal): Promise<MediaSet>;
+  trim(request: VideoRequest, signal: AbortSignal): Promise<MediaSet>;
 };
 
 function parseImages(input: unknown): ImageRequest {
@@ -48,6 +53,18 @@ function parseVoice(input: unknown): VoiceRequest {
     throw new Error(`give the words to speak (up to ${maxSpeechChars} characters) and, if you want one, a voice name of up to 80 characters`);
   }
   return { text: words, ...(named ? { voice: named } : {}) };
+}
+
+function parseVideo(input: unknown): { path: string; start: number; duration: number; preset: VideoRequest["preset"] } {
+  const { path, start, duration, preset } = (input ?? {}) as Record<string, unknown>;
+  const seconds = (value: unknown, least: number) => (typeof value === "number" && Number.isFinite(value) && value >= least && value <= 86_400 ? Math.round(value * 100) / 100 : null);
+  const from = seconds(start ?? 0, 0);
+  const length = seconds(duration, 0.1);
+  const size = preset === undefined ? "1080p" : videoPresets.find((each) => each === preset);
+  if (typeof path !== "string" || path === "" || from === null || length === null || length > maxClipSeconds || !size) {
+    throw new Error(`give the video's path, a start in seconds, a length from 0.1 to ${maxClipSeconds} seconds and optionally a size (${videoPresets.join(", ")})`);
+  }
+  return { path, start: from, duration: length, preset: size };
 }
 
 type Paid = {
@@ -127,3 +144,29 @@ export function voiceTool(options: Paid): Tool {
     },
   };
 }
+
+/** Cuts a clip out of a video the user has in the project, with the converter that comes with macOS. It costs nothing, and still asks. */
+export function videoTool(options: Paid & { resolve(path: string): string }): Tool {
+  return {
+    name: "trim_video",
+    description:
+      "Cut a clip (a start and a length in seconds) out of a .mov, .mp4 or .m4v file in the project, at 720p or 1080p. The user approves it and watches the clip themselves; you do not see it. It costs nothing.",
+    parameters: {
+      type: "object",
+      properties: { path: { type: "string" }, start: { type: "number", minimum: 0 }, duration: { type: "number", minimum: 0.1, maximum: maxClipSeconds }, preset: { type: "string", enum: [...videoPresets] } },
+      required: ["path", "duration"],
+    },
+    async run(input, signal) {
+      const parsed = parseVideo(input);
+      // Which file it may be is the policy's to say, the same as for reading.
+      const source = options.resolve(parsed.path);
+      const request: VideoRequest = { source, start: parsed.start, duration: parsed.duration, preset: parsed.preset };
+      // The card names the file that will really be read, not the words the model used for it.
+      const preview = `${request.duration} s from ${request.start} s · ${request.preset} · makes a new file, no cost\n\n${source}`;
+      // The card can wait, so the file is checked again just before it is used.
+      const set = await paid(options, signal, { kind: "video", tool: "trim_video", where: "macOS video converter", reason: "this runs macOS's converter on your file and keeps a new video", preview, usd: 0 }, () => options.media.trim({ ...request, source: options.resolve(parsed.path) }, signal));
+      return `Trimmed ${set.items[0]!.name} (${set.size}). The user watches it in the chat.`;
+    },
+  };
+}
+

@@ -3321,7 +3321,7 @@ describe("pictures", () => {
     const card = within(screen.getByRole("region", { name: "Coordinator needs you" }));
     expect(card.getByText(/I want to make pictures with OpenAI images/)).toBeTruthy();
     expect(card.getByText(/about \$0.08/)).toBeTruthy();
-    expect(card.getByText(/Every paid request asks first: making pictures costs money/)).toBeTruthy();
+    expect(card.getByText(/Every media request asks first: making pictures costs money/)).toBeTruthy();
     // A paid request is asked about each time: there is no "for this plan".
     expect(card.queryByRole("button", { name: "Allow for this plan" })).toBeNull();
     await me.click(card.getByRole("button", { name: "Allow once" }));
@@ -3546,6 +3546,86 @@ describe("recordings", () => {
     await waitFor(() => expect(broken.client.media).toHaveBeenCalled());
     expect(screen.getByText("Loading the recording…")).toBeTruthy();
     await broken.finish();
+  });
+});
+
+describe("clips", () => {
+  afterEach(() => localStorage.clear());
+  const set = {
+    kind: "video" as const,
+    prompt: "demo.mov",
+    model: "avconvert Preset1920x1080",
+    size: "0:42 in · 15 s clip · 0:57 out · 1080p",
+    costUsd: 0,
+    items: [{ id: "c1", name: "demo-42s-15s.mp4", mime: "video/mp4", size: 6 }],
+  };
+  const revoke = () => {
+    const spy = vi.fn();
+    Object.assign(URL, { createObjectURL: vi.fn(() => "blob:clip"), revokeObjectURL: spy });
+    return spy;
+  };
+
+  it("asks first, plays the clip, asks for another range, and keeps it once", async () => {
+    const revoked = revoke();
+    const useMedia = vi.fn().mockRejectedValueOnce(new Error("assets/demo-42s-15s.mp4 is already there")).mockResolvedValue({ path: "/work/app/assets/demo-42s-15s.mp4" });
+    const fake = fakeClient({ useMedia });
+    const me = userEvent.setup();
+    const { unmount } = render(<App client={fake.client} pickFolder={noFolder} />);
+    await screen.findByRole("option", { name: "tandem" });
+    await me.click(within(screen.getByRole("navigation", { name: "Conversations" })).getByRole("button", { name: "tandem" }));
+    await me.type(message(), "cut it{Enter}");
+    await fake.emit(user("cut it"), stored({ type: "approval", approvalId: "t2", tool: "trim_video", path: "macOS video converter", reason: "this runs macOS's converter on your file", preview: "15 s from 42 s · 1080p · makes a new file, no cost" }));
+    expect(screen.getByText(/I want to trim a video with macOS video converter/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Allow for this plan" })).toBeNull();
+    await fake.emit(stored({ type: "approval-answer", approvalId: "t2", answer: "once" }), stored({ type: "media", set }));
+    await fake.finish();
+    const card = within(screen.getByRole("region", { name: "Clip" }));
+    expect(card.getByText("From demo.mov · 0:42 in · 15 s clip · 0:57 out · 1080p")).toBeTruthy();
+    expect((await screen.findByLabelText("demo-42s-15s.mp4")).getAttribute("src")).toBe("blob:clip");
+    expect(fake.client.media).toHaveBeenCalledWith("c1");
+    await me.click(card.getByRole("button", { name: "Change the range" }));
+    await waitFor(() => expect(fake.client.send).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(fake.client.send).mock.calls[1]![1]).toBe("Trim that clip again with a different range or size. Ask me what to change.");
+    await fake.finish();
+    await me.click(card.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText(/already there/)).toBeTruthy();
+    await me.click(card.getByRole("button", { name: "Save" }));
+    expect(await card.findByText("Saved to assets/demo-42s-15s.mp4")).toBeTruthy();
+    expect((card.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+    unmount();
+    expect(revoked).toHaveBeenCalled();
+  });
+
+  it("has nowhere to keep a clip without a project, and waits when it cannot be read", async () => {
+    revoke();
+    const fake = fakeClient({ media: vi.fn(async () => { throw new Error("gone"); }) });
+    const me = userEvent.setup();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await screen.findByRole("option", { name: "tandem" });
+    await me.type(message(), "cut it{Enter}");
+    await fake.emit(user("cut it"), stored({ type: "media", set }));
+    await fake.finish();
+    const card = within(screen.getByRole("region", { name: "Clip" }));
+    expect(card.getByText("Loading the clip…")).toBeTruthy();
+    expect(card.getByRole("button", { name: "Save" }).getAttribute("title")).toBe("Open a project to keep a clip in it");
+    expect((card.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("drops a clip that arrives after the chat was left", async () => {
+    revoke();
+    let arrive: (blob: Blob) => void = () => {};
+    const slow = fakeClient({ media: vi.fn(() => new Promise<Blob>((resolve) => { arrive = resolve; })) });
+    const me = userEvent.setup();
+    const view = render(<App client={slow.client} pickFolder={noFolder} />);
+    await screen.findByRole("option", { name: "tandem" });
+    await me.type(message(), "cut{Enter}");
+    await slow.emit(user("cut"), stored({ type: "media", set }));
+    await waitFor(() => expect(slow.client.media).toHaveBeenCalled());
+    view.unmount();
+    arrive(new Blob(["x"]));
+    await Promise.resolve();
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+    await slow.finish();
   });
 });
 

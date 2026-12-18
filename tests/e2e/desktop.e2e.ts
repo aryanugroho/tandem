@@ -1,5 +1,5 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { chromium, type Browser, type Page } from "playwright-core";
@@ -37,6 +37,10 @@ function reply(request: ModelRequest): ModelEvent[] {
   if (request.messages.findLast((message) => message.role === "user")!.text === "Draw a harbour") {
     if (request.messages.at(-1)!.role === "tool") return [{ type: "text", text: "Made it." }, usage];
     return [call("draw", "generate_images", { prompt: "A quiet harbour at dawn", count: 2, size: "1536x1024", quality: "low" }), usage];
+  }
+  if (request.messages.findLast((message) => message.role === "user")!.text === "Cut the demo") {
+    if (request.messages.at(-1)!.role === "tool") return [{ type: "text", text: "Trimmed." }, usage];
+    return [call("cut", "trim_video", { path: "demo.mov", start: 2, duration: 3 }), usage];
   }
   if (request.messages.findLast((message) => message.role === "user")!.text === "Read it aloud") {
     if (request.messages.at(-1)!.role === "tool") return [{ type: "text", text: "Recorded." }, usage];
@@ -121,9 +125,15 @@ let browser: Browser;
 let page: Page;
 const problems: string[] = [];
 
+// A stand-in for macOS's converter: it makes a file that starts like a movie, so that nothing real is cut.
+const converter = path.join(root, "avconvert.sh");
+writeFileSync(converter, `#!/bin/sh\nwhile [ $# -gt 0 ]; do case "$1" in --output) out="$2";; esac; shift; done\nprintf '\\000\\000\\000\\030ftypmp42 clip' > "$out"\n`);
+chmodSync(converter, 0o755);
+
 beforeAll(async () => {
   daemon = await start({
     userHome: root,
+    converter,
     // No real Keychain and no real provider: one saved key, one model each.
     env: {},
     keychain: fakeKeychain({ anthropic: "sk-ant-e2e-0123456789abcdef", openai: "sk-e2e-openai-0123456789abcdef", elevenlabs: "xi-e2e-0123456789abcdef" }).run,
@@ -365,6 +375,20 @@ describe("the desktop UI, end to end", () => {
     await recording.locator("audio").waitFor({ state: "attached" });
     await shot("voice");
     await page.getByText("Recorded.").waitFor();
+
+    // A clip is cut from a video in the project: it asks first, then it can be watched and kept.
+    writeFileSync(path.join(project, "demo.mov"), Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from("ftypmp42 source")]));
+    await page.getByRole("textbox", { name: "Message" }).fill("Cut the demo");
+    await page.keyboard.press("Enter");
+    const cutting = page.getByRole("region", { name: "Coordinator needs you" });
+    await cutting.getByText(/3 s from 2 s · 1080p · makes a new file, no cost\n\n.*demo\.mov/).waitFor();
+    await shot("clip-ask");
+    await cutting.getByRole("button", { name: "Allow once" }).click();
+    const clip = page.getByRole("region", { name: "Clip" });
+    await clip.locator("video").waitFor({ state: "attached" });
+    await clip.getByText("From demo.mov · 0:02 in · 3 s clip · 0:05 out · 1080p").waitFor();
+    await shot("clip");
+    await page.getByText("Trimmed.").waitFor();
 
     // What was kept is a Markdown file, listed in the project's settings; both can be edited.
     await page.getByRole("button", { name: "Quota", exact: true }).click();
