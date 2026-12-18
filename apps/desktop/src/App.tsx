@@ -182,9 +182,22 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
   );
 
   // `from` carries the threads held on that agent on, instead of sending a message.
-  const send = async (text: string, on = runtime, from?: string, hat?: HatName, files: File[] = []): Promise<boolean> => {
+  const send = async (text: string, on = runtime, from?: string, hat?: HatName, files: File[] = [], clear?: () => void): Promise<boolean> => {
     setError("");
     try {
+      // The daemon checks and keeps each file; a refused one stops the message before it goes.
+      // Before the chat is made: the composer is drawn again once it is, and would lose what is in it.
+      let attached: { id: string }[] = [];
+      if (files.length) {
+        setRunning(true);
+        try {
+          attached = await Promise.all(files.map((file) => client.attach(file, typeOf(file))));
+        } catch (cause) {
+          setRunning(false);
+          throw cause;
+        }
+      }
+      clear?.();
       let id = shown.current;
       if (!id) {
         ({ id } = await client.createSession(projectId));
@@ -193,8 +206,6 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
       setRunning(true);
       setStreaming(true);
       try {
-        // The daemon checks and keeps each file; a refused one stops the message before it goes.
-        const attached = await Promise.all(files.map((file) => client.attach(file, typeOf(file))));
         // A picked model is for one message.
         setPicked("");
         const onEvent = (event: StoredEvent) => {
@@ -438,7 +449,7 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
         onManageProviders={() => setSettings({ projectId: null, app: "providers" })}
         onError={fail}
         running={running}
-        onSend={(text, files) => void send(text, undefined, undefined, undefined, files)}
+        onSend={(text, files, clear) => void send(text, undefined, undefined, undefined, files, clear)}
         onStop={() => void client.cancel(sessionId!).catch(fail)}
       />
     </div>

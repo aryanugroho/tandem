@@ -3069,13 +3069,16 @@ describe("attachments", () => {
     expect(opened).toHaveBeenCalled();
     await me.upload(picker, [picture, notes]);
     const group = screen.getByRole("group", { name: "Attached files" });
-    expect((within(group).getByAltText("hero.png") as HTMLImageElement).src).toBe("blob:preview");
+    expect((group.querySelector("img") as HTMLImageElement).src).toBe("blob:preview");
     expect(within(group).getByText("notes.md")).toBeTruthy();
     // A pasted file is attached; pasted text is left alone.
     fireEvent.paste(message(), { clipboardData: { files: [new File(["gif"], "pasted.gif", { type: "image/gif" })] } });
     expect(within(group).getByText("pasted.gif")).toBeTruthy();
     fireEvent.paste(message(), { clipboardData: { files: [] } });
     expect(within(group).queryAllByRole("button")).toHaveLength(3);
+    // Dropped text is left for the text box.
+    const dropText = fireEvent.drop(message(), { dataTransfer: { files: [] } });
+    expect(dropText).toBe(true);
     // A dropped file is attached too.
     fireEvent.dragOver(message());
     fireEvent.drop(message(), { dataTransfer: { files: [new File(["x"], "dropped.txt", { type: "text/plain" })] } });
@@ -3116,6 +3119,13 @@ describe("attachments", () => {
     await me.type(message(), "go{Enter}");
     expect(await screen.findByText(/larger than 10 MB/)).toBeTruthy();
     expect(fake.client.send).not.toHaveBeenCalled();
+    // The file with no type goes with none, and nothing is lost: the text and both chips are still there to try again.
+    expect(fake.client.attach.mock.calls.map(([file, type]) => [file.name, type])).toEqual([["hero.png", "image/png"], ["README", ""]]);
+    expect((message() as HTMLTextAreaElement).value).toBe("go");
+    expect(within(screen.getByRole("group", { name: "Attached files" })).getAllByRole("button")).toHaveLength(2);
+    // Nothing was made or sent, and the composer is free again.
+    expect(fake.client.createSession).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Send" })).toHaveProperty("disabled", false);
   });
 
   it("shows what was sent with a message: a picture read back from the daemon, other files by name", async () => {
@@ -3132,8 +3142,9 @@ describe("attachments", () => {
       { id: "i2", name: "notes.md", mime: "text/markdown", size: 7 },
     ] }));
     const sent = screen.getByRole("log", { name: "Conversation" });
-    const chips = within(within(sent).getByRole("group", { name: "Attached files" }));
-    expect(await chips.findByAltText("hero.png")).toBeTruthy();
+    const sentGroup = within(sent).getByRole("group", { name: "Attached files" });
+    const chips = within(sentGroup);
+    await waitFor(() => expect(sentGroup.querySelector("img")).not.toBeNull());
     expect(chips.getByText("notes.md")).toBeTruthy();
     expect(fake.client.attachment).toHaveBeenCalledTimes(1);
     expect(fake.client.attachment).toHaveBeenCalledWith("i1");
@@ -3156,9 +3167,13 @@ describe("attachments", () => {
       { id: "i3", name: "late.png", mime: "image/png", size: 4 },
     ] }));
     expect(await screen.findByText("broken.png")).toBeTruthy();
-    expect(screen.queryByAltText("broken.png")).toBeNull();
+    expect(document.querySelector("img")).toBeNull();
     unmount();
-    arrive(new Blob(["x"]));
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    await act(async () => arrive(new Blob(["x"])));
+    // Arriving after the chip is gone makes no picture and no complaint.
+    expect(errors).not.toHaveBeenCalled();
+    errors.mockRestore();
     await fake.finish();
   });
 });

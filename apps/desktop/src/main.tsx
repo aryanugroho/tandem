@@ -12,6 +12,9 @@ import type { Connection } from "./api.ts";
 import { FirstRun, needsOnboarding } from "./Onboarding.tsx";
 import { followTheme } from "./prefs.ts";
 
+// A file dropped outside the composer must not open in place of the app.
+for (const name of ["dragover", "drop"]) window.addEventListener(name, (event) => event.preventDefault());
+
 // Before anything is drawn, the start-up error included.
 followTheme();
 

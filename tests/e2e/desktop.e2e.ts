@@ -182,11 +182,11 @@ describe("the desktop UI, end to end", () => {
     // A screenshot goes with the first message: a chip with its picture while it waits, and in the conversation after.
     const onePixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAwS2OUAAAAABJRU5ErkJggg==", "base64");
     await page.getByLabel("Attach files").setInputFiles({ name: "restore-notes.png", mimeType: "image/png", buffer: onePixel });
-    await page.getByRole("group", { name: "Attached files" }).getByRole("img", { name: "restore-notes.png" }).waitFor();
+    await page.getByRole("group", { name: "Attached files" }).locator("img").waitFor();
     await shot("attaching");
     await page.getByRole("textbox", { name: "Message" }).fill("Is restore safe with uncommitted changes?");
     await page.keyboard.press("Enter");
-    await page.getByRole("log", { name: "Conversation" }).getByRole("img", { name: "restore-notes.png" }).waitFor();
+    await page.getByRole("log", { name: "Conversation" }).locator("img").waitFor();
     await page.getByRole("button", { name: "Start 2 threads" }).waitFor();
     await shot("plan");
     await page.getByRole("button", { name: "Start 2 threads" }).click();

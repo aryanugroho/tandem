@@ -21,7 +21,8 @@ type Models = {
   onManageProviders(): void;
   onError(cause: unknown): void;
 };
-type Props = Runtimes & Models & { running: boolean; placeholder?: string | undefined; onSend(text: string, files: File[]): void; onStop(): void };
+type Props = Runtimes & Models & { running: boolean; placeholder?: string | undefined; /** `clear` empties the box once the files are safely with the daemon; until then a failure leaves them to try again. */
+  onSend(text: string, files: File[], clear: () => void): void; onStop(): void };
 
 function WhereThreadsRun({ runtimes, runtime, onRuntime, open, setOpen }: Runtimes & { open: boolean; setOpen(open: boolean): void }) {
   const chosen = runtimes.find((candidate) => candidate.id === runtime);
@@ -106,14 +107,17 @@ export function Composer({ client, model, coordinator, onModel, onManageProvider
   const add = (more: FileList | File[]) => setFiles((known) => [...known, ...more].slice(0, maxAttachmentsPerMessage));
   const send = () => {
     if (running || text.trim() === "") return;
-    onSend(text.trim(), files);
-    setText("");
-    setFiles([]);
+    onSend(text.trim(), files, () => {
+      setText("");
+      setFiles([]);
+    });
   };
   return (
     <div
       onDragOver={(event) => event.preventDefault()}
       onDrop={(event) => {
+        // Dropped text is for the text box.
+        if (event.dataTransfer.files.length === 0) return;
         event.preventDefault();
         add(event.dataTransfer.files);
       }}

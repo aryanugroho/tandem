@@ -12,7 +12,7 @@ export const typeOf = (file: File): string =>
 
 function Thumb({ src, name }: { src: string | null; name: string }) {
   return src ? (
-    <img src={src} alt={name} className="size-[28px] rounded-radius-sm object-cover" />
+    <img src={src} alt="" className="size-[28px] rounded-radius-sm object-cover" />
   ) : (
     <FileText size={14} className="text-ink-2" aria-hidden="true" />
   );
