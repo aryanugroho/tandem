@@ -85,7 +85,6 @@ export async function start(options: StartOptions) {
   const permissions = createPermissions({
     file: path.join(dataDirectory, "permissions.json"),
     store,
-    hasKey: () => providers.list().some((each) => each.key !== null),
   });
   const token = randomBytes(32).toString("hex");
   const open = { ...(options.open ? { open: options.open } : {}), ...(options.show ? { show: options.show } : {}) };

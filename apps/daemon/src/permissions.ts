@@ -2,7 +2,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { defaultGuard, defaultPermissions, heldBack, type ModelProvider, type Permissions, type PermissionSettings, type QuotaGuard, type Spend } from "@tandem/core";
 import type { Store } from "@tandem/store";
 
-/** `limitSpend` is absent until the user touches the switch: the limit is then on once there is a key to spend with. */
+/** `limitSpend` is absent until the user touches the switch: the limit is off until the user sets an amount and turns it on. */
 type Saved = Omit<PermissionSettings, "limitSpend"> & { limitSpend?: boolean; extra?: { day: string; usd: number } };
 
 const choices = {
@@ -14,7 +14,7 @@ const choices = {
   warnAt: [70, 80, 90],
   atLimit: ["pause", "continue", "switch"],
 } as const;
-const defaults: Saved = { ...defaultPermissions, ...defaultGuard, dailyLimitUsd: 5 };
+const defaults: Saved = { ...defaultPermissions, ...defaultGuard, dailyLimitUsd: 0 };
 const maxDailyLimit = 10_000;
 
 /** The known settings, or null when a value is not allowed. */
@@ -32,10 +32,10 @@ function checked(value: Record<string, unknown>): Saved | null {
   return { ...(result as Permissions & QuotaGuard), dailyLimitUsd: limit, ...(limitSpend === undefined ? {} : { limitSpend }), ...(bonus ? { extra: bonus } : {}) };
 }
 
-export type PermissionOptions = { file: string; store: Store; hasKey(): boolean };
+export type PermissionOptions = { file: string; store: Store };
 
 /** What agents may do without asking, and the daily dollar limit on API keys. */
-export function createPermissions({ file, store, hasKey }: PermissionOptions) {
+export function createPermissions({ file, store }: PermissionOptions) {
   const load = (): Saved => {
     if (!existsSync(file)) return defaults;
     // A broken file is an error: defaults could be more permissive than what was saved.
@@ -54,7 +54,7 @@ export function createPermissions({ file, store, hasKey }: PermissionOptions) {
   };
   const settings = (): PermissionSettings => {
     const { extra: _, limitSpend, ...saved } = load();
-    return { ...saved, limitSpend: limitSpend ?? hasKey() };
+    return { ...saved, limitSpend: limitSpend ?? false };
   };
   const today = () => new Date().toDateString();
   const extraToday = (saved: Saved) => (saved.extra?.day === today() ? saved.extra.usd : 0);
@@ -83,7 +83,8 @@ export function createPermissions({ file, store, hasKey }: PermissionOptions) {
     save(body: Record<string, unknown>): PermissionSettings | null {
       const { extra: _, ...change } = body;
       const next = checked({ ...load(), ...change });
-      if (!next) return null;
+      // The user names the amount; Tandem has no default to turn on.
+      if (!next || (next.limitSpend === true && !(next.dailyLimitUsd > 0))) return null;
       write(next);
       return settings();
     },
@@ -102,8 +103,7 @@ export function createPermissions({ file, store, hasKey }: PermissionOptions) {
       return {
         stream(request) {
           const saved = load();
-          // A priced call means there is a key to spend with, so only an explicit "off" lifts the limit.
-          if (saved.limitSpend !== false && spentUsd() >= saved.dailyLimitUsd + extraToday(saved)) throw new Error(heldBack);
+          if (saved.limitSpend === true && spentUsd() >= saved.dailyLimitUsd + extraToday(saved)) throw new Error(heldBack);
           return provider.stream(request);
         },
       };

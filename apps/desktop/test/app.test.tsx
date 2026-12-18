@@ -810,6 +810,26 @@ describe("Tandem Bot", () => {
 });
 
 describe("permissions and the spend limit", () => {
+  it("starts with the limit off and no amount: the switch waits for the user to set one", async () => {
+    const me = userEvent.setup();
+    const fake = fakeClient();
+    let settings: PermissionSettings = { ...defaultPermissions, ...defaultGuard, limitSpend: false, dailyLimitUsd: 0 };
+    fake.client.permissions.mockImplementation(async () => settings);
+    fake.client.savePermissions.mockImplementation(async (change) => (settings = { ...settings, ...change }));
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.click(screen.getByRole("button", { name: "Settings" }));
+    const limit = (await screen.findByRole("spinbutton", { name: "Daily limit in dollars" })) as HTMLInputElement;
+    expect(limit.value).toBe("");
+    expect(screen.getByRole("switch", { name: "Limit spend on API keys" })).toHaveProperty("disabled", true);
+    expect(screen.getByText("Off until you set an amount and turn it on.")).toBeTruthy();
+    await me.type(limit, "3{Enter}");
+    expect(fake.client.savePermissions).toHaveBeenLastCalledWith({ dailyLimitUsd: 3 });
+    const toggle = await screen.findByRole("switch", { name: "Limit spend on API keys" });
+    expect(toggle).toHaveProperty("disabled", false);
+    await me.click(toggle);
+    expect(fake.client.savePermissions).toHaveBeenLastCalledWith({ limitSpend: true });
+  });
+
   it("saves a choice and the daily limit, and links to the saved rules", async () => {
     const me = userEvent.setup();
     const fake = fakeClient();
@@ -839,6 +859,8 @@ describe("permissions and the spend limit", () => {
 
     await me.click(screen.getByRole("switch", { name: "Limit spend on API keys" }));
     expect(fake.client.savePermissions).toHaveBeenLastCalledWith({ limitSpend: false });
+    // Switched off, the amount stays and the switch can come back on.
+    expect(screen.getByRole("switch", { name: "Limit spend on API keys" })).toHaveProperty("disabled", false);
 
     await me.click(screen.getByRole("button", { name: "1 saved rule" }));
     // The first is the one in the sidebar.
@@ -1406,6 +1428,23 @@ describe("appearance and startup", () => {
     await me.click(screen.getByRole("button", { name: "Settings" }));
     await me.click(screen.getByRole("button", { name: "General" }));
   };
+
+  it("brings the setup back from Settings, at the next start", async () => {
+    const me = userEvent.setup();
+    const reload = vi.fn();
+    const before = window.location;
+    Object.defineProperty(window, "location", { configurable: true, value: { ...before, reload } });
+    try {
+      render(<App client={fakeClient().client} pickFolder={noFolder} />);
+      await general(me);
+      await me.click(screen.getByRole("button", { name: "Set up again" }));
+      expect(localStorage.getItem("tandem.setupAgain")).toBe("yes");
+      expect(reload).toHaveBeenCalled();
+    } finally {
+      Object.defineProperty(window, "location", { configurable: true, value: before });
+      localStorage.clear();
+    }
+  });
 
   it("follows the Mac until a theme is chosen", async () => {
     const me = userEvent.setup();

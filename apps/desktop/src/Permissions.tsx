@@ -24,7 +24,7 @@ export function Permissions({ client, onRules, onError }: Props) {
   const [limit, setLimit] = useState("");
   const show = (next: PermissionSettings) => {
     setSettings(next);
-    setLimit(next.dailyLimitUsd.toFixed(2));
+    setLimit(next.dailyLimitUsd > 0 ? next.dailyLimitUsd.toFixed(2) : "");
   };
   useEffect(() => {
     client.permissions().then(show, onError);
@@ -103,7 +103,7 @@ export function Permissions({ client, onRules, onError }: Props) {
               <span>Limit spend on API keys</span>
               <span className="text-ui-meta text-ink-2">Counts Claude models, whose prices Tandem knows. Other providers are not counted yet.</span>
             </span>
-            <Toggle label="Limit spend on API keys" on={settings.limitSpend} onChange={(limitSpend) => void save({ limitSpend })} />
+            <Toggle label="Limit spend on API keys" on={settings.limitSpend} disabled={!settings.limitSpend && !(settings.dailyLimitUsd > 0)} onChange={(limitSpend) => void save({ limitSpend })} />
           </div>
           <label className={row}>
             <span>Daily limit, all projects ($)</span>
@@ -112,16 +112,15 @@ export function Permissions({ client, onRules, onError }: Props) {
               min="0"
               step="0.5"
               aria-label="Daily limit in dollars"
-              disabled={!settings.limitSpend}
               value={limit}
               onChange={(event) => setLimit(event.target.value)}
               onBlur={saveLimit}
               onKeyDown={(event) => event.key === "Enter" && saveLimit()}
-              className={`${control} w-[96px] disabled:opacity-40`}
+              className={`${control} w-[96px]`}
             />
           </label>
         </div>
-        <p className="text-ui-meta text-ink-2">On once an API key is added.</p>
+        <p className="text-ui-meta text-ink-2">Off until you set an amount and turn it on.</p>
       </section>
     </div>
   );

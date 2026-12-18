@@ -50,6 +50,21 @@ describe("the first run", () => {
     expect(await needed()).toBe(false);
     localStorage.setItem("tandem.onboarded", "yes");
     expect(await needed()).toBe(false);
+    // Asked for from Settings, it comes back whatever was made since.
+    localStorage.setItem("tandem.setupAgain", "yes");
+    expect(await needed()).toBe(true);
+  });
+
+  it("cannot be skipped but can be closed, and closing finishes it", async () => {
+    const me = userEvent.setup();
+    localStorage.clear();
+    localStorage.setItem("tandem.setupAgain", "yes");
+    show(fake(), {} as Shell, async () => null);
+    expect(screen.queryByRole("button", { name: /skip/i })).toBeNull();
+    await me.click(button("Close setup"));
+    expect(screen.getByText("the app")).toBeTruthy();
+    expect(localStorage.getItem("tandem.onboarded")).toBe("yes");
+    expect(localStorage.getItem("tandem.setupAgain")).toBeNull();
   });
 
   it("walks from the welcome through companion, storage and agents to the app", async () => {

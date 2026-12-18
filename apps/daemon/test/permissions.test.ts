@@ -12,11 +12,13 @@ const root = mkdtempSync(path.join(tmpdir(), "tandem-permissions-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 let files = 0;
-function setup(hasKey = true) {
+function setup(limited = true) {
   const store = openStore(":memory:");
   const session = store.createSession(null);
   const file = path.join(root, `${++files}.json`);
-  const service = createPermissions({ file, store, hasKey: () => hasKey });
+  const service = createPermissions({ file, store });
+  // The user names the amount and turns the limit on; nothing does it for them.
+  if (limited) service.save({ limitSpend: true, dailyLimitUsd: 5 });
   const spend = (cost: number) => store.addEvent(session.id, null, { type: "usage", inputTokens: 1, outputTokens: 1, cost });
   const stream = vi.fn(() => [] as never);
   const provider: ModelProvider = { stream };
@@ -25,9 +27,17 @@ function setup(hasKey = true) {
 }
 
 describe("permissions", () => {
-  it("starts strict, with the limit on only once there is a key", () => {
-    expect(setup().service.settings()).toEqual({ ...defaultPermissions, ...defaultGuard, limitSpend: true, dailyLimitUsd: 5 });
-    expect(setup(false).service.settings().limitSpend).toBe(false);
+  it("starts strict, with the limit off until the user sets an amount and turns it on", () => {
+    const { service, spend, call } = setup(false);
+    expect(service.settings()).toEqual({ ...defaultPermissions, ...defaultGuard, limitSpend: false, dailyLimitUsd: 0 });
+    // A key and spend change nothing by themselves.
+    spend(50);
+    call("anthropic:claude-test");
+    expect(service.save({ limitSpend: true })).toBeNull();
+    expect(service.save({ limitSpend: true, dailyLimitUsd: 0 })).toBeNull();
+    expect(service.save({ dailyLimitUsd: 5 })).toMatchObject({ limitSpend: false, dailyLimitUsd: 5 });
+    expect(service.save({ limitSpend: true })).toMatchObject({ limitSpend: true });
+    expect(() => call("anthropic:claude-test")).toThrow(heldBack);
   });
 
   it("saves known values and refuses others", () => {
@@ -80,7 +90,7 @@ describe("permissions", () => {
 
   it("forgets yesterday's allowance", () => {
     const { service, file } = setup();
-    writeFileSync(file, JSON.stringify({ extra: { day: "Mon Jan 01 2001", usd: 9 } }));
+    writeFileSync(file, JSON.stringify({ dailyLimitUsd: 5, extra: { day: "Mon Jan 01 2001", usd: 9 } }));
     expect(service.spend().limitUsd).toBe(5);
   });
 
