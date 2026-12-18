@@ -105,7 +105,7 @@ export function Recording({ set, client, projectId, running, onMore, onError }: 
         <button
           type="button"
           disabled={running}
-          onClick={() => onMore(`Record line ${chosen + 1} of that script again, in the same voice (${set.voice ?? "the same one"}): "${lines[chosen]}"`)}
+          onClick={() => onMore(`Record line ${chosen + 1} of that script again, in the same voice (${set.voice ?? "the same one"}).`)}
           className="h-[26px] rounded-radius-md border border-line bg-surface px-space-3 disabled:opacity-50"
         >
           Redo line {chosen + 1}

@@ -3476,7 +3476,7 @@ describe("recordings", () => {
     expect(card.getByRole("button", { name: "Redo line 3" })).toBeTruthy();
     await me.click(card.getByRole("button", { name: "Redo line 3" }));
     await waitFor(() => expect(fake.client.send).toHaveBeenCalledTimes(2));
-    expect(vi.mocked(fake.client.send).mock.calls[1]![1]).toBe('Record line 3 of that script again, in the same voice (Narrator, calm): "This is line three."');
+    expect(vi.mocked(fake.client.send).mock.calls[1]![1]).toBe("Record line 3 of that script again, in the same voice (Narrator, calm).");
     await fake.finish();
     await me.click(card.getByRole("button", { name: "Another voice" }));
     await waitFor(() => expect(fake.client.send).toHaveBeenCalledTimes(3));

@@ -171,7 +171,7 @@ export function createMedia({ storageRoot, key, room, fetch: get = fetch }: Medi
       });
       const voice = chosen!;
       const costUsd = speechCost(request);
-      let bytes = Buffer.alloc(0);
+      let spoken: Response | undefined;
       await call("ElevenLabs", secret, signal, async (aborts) => {
         const response = await get(`${apiHosts.elevenlabs}/v1/text-to-speech/${encodeURIComponent(voice.id)}?output_format=mp3_44100_128`, {
           method: "POST",
@@ -184,11 +184,12 @@ export function createMedia({ storageRoot, key, room, fetch: get = fetch }: Medi
           const said = (await response.json().catch(() => ({}))) as { detail?: { message?: string } | string };
           throw new MediaError(`ElevenLabs said ${response.status}: ${String(typeof said.detail === "string" ? said.detail : (said.detail?.message ?? "no reason given")).slice(0, 300)}`);
         }
-        bytes = Buffer.from(await response.arrayBuffer());
+        spoken = response;
         return response;
       });
-      // The recording was billed, so a failure from here on still carries its cost.
+      // The recording was billed, so a failure from here on, reading the body included, still carries its cost.
       try {
+        const bytes = Buffer.from(await spoken!.arrayBuffer());
         if (bytes.length === 0 || bytes.length > maxFileBytes || !isMp3(bytes)) throw new MediaError("ElevenLabs did not send a recording this can play.", costUsd);
         const name = `${stemOf(request.text)}.mp3`;
         const { id, size } = keep(bytes, "mp3", { name, prompt: request.text, model: voiceModel, voice: voice.name });

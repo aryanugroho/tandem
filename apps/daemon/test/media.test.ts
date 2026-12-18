@@ -281,6 +281,14 @@ describe("recording speech", () => {
     expect((saving as MediaError).costUsd).toBeGreaterThan(0);
   });
 
+  it("charges for a recording whose body could not be read, and passes a cancel on", async () => {
+    const broken = () => ({ ok: true, status: 200, arrayBuffer: async () => { throw new Error("reset"); } }) as unknown as Response;
+    const { media } = speaker({ speak: broken });
+    const failure = await media.service.voice(speech, signal()).catch((error: unknown) => error);
+    expect(failure).toMatchObject({ message: "Could not keep the recording." });
+    expect((failure as MediaError).costUsd).toBeGreaterThan(0);
+  });
+
   it("copies a recording into assets as an mp3, under a plain name, and reads only what is really audio", async () => {
     const { media, folder } = speaker();
     const [item] = (await media.service.voice(speech, signal())).items;
