@@ -2,9 +2,13 @@
 export const watchKinds = ["ci", "sentry", "review", "issues", "changes"] as const;
 export type WatchKind = (typeof watchKinds)[number];
 
-/** The hat the bot wears for a watch. A watch with none is just Duo. */
-const hats: Record<WatchKind, string | null> = { ci: "CI Watch", sentry: "Sentry Watch", review: "Review", issues: "Planner", changes: null };
-export const hatOf = (kind: WatchKind): string | null => hats[kind];
+/** The accessories of the crew. The companion is the one talking; the hat says which job it is on. */
+export const hatNames = ["CI Watch", "Sentry Watch", "Review", "Planner"] as const;
+export type HatName = (typeof hatNames)[number];
+export const isHat = (value: unknown): value is HatName => hatNames.includes(value as HatName);
+/** The hat the bot wears for a watch. A watch with none is just the companion. */
+const hats: Record<WatchKind, HatName | null> = { ci: "CI Watch", sentry: "Sentry Watch", review: "Review", issues: "Planner", changes: null };
+export const hatOf = (kind: WatchKind): HatName | null => hats[kind];
 
 /** What a poll found. Everything here came from outside: it is shown, never obeyed. */
 export type WatchEvent = { id: string; title: string; url: string | null; ref: string };

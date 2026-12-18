@@ -7,7 +7,7 @@ import type { Roots } from "@tandem/importers";
 import { createImports } from "./imports.ts";
 import { holdsWork, storageUse } from "./storage.ts";
 import { type Contender, findInstructions, findProgram, type PreparedRuntime, type Runtime, runtimes as installable, runAcp, signInCommand, runTurn } from "@tandem/agent";
-import { type AgentEvent, type Answer, cardOf, describeSchedule, hatOf, lastRun, type ModelProvider, nextRun, parseSchedule, type ProjectSettings, replyLanguages, type UndoMode, type WatchEvent, type WatchKind, watchKinds } from "@tandem/core";
+import { type AgentEvent, type Answer, cardOf, describeSchedule, type HatName, hatOf, isHat, lastRun, type ModelProvider, nextRun, parseSchedule, type ProjectSettings, replyLanguages, type UndoMode, type WatchEvent, type WatchKind, watchKinds } from "@tandem/core";
 import { isModelSpec, type ProviderName, providerNames } from "@tandem/providers";
 import { addMemory, editMemory, type Job, listMemory, removeMemory, type Store, type Watch } from "@tandem/store";
 import {
@@ -158,7 +158,7 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
   };
 
   /** Runs one turn to the end. It keeps going if the client leaves; only cancel stops it. */
-  async function turn(sessionId: string, message: string, runtime: PreparedRuntime | undefined, chosenModel: string | undefined, write: (line: string) => void, resume = false, from?: string): Promise<void> {
+  async function turn(sessionId: string, message: string, runtime: PreparedRuntime | undefined, chosenModel: string | undefined, write: (line: string) => void, resume = false, from?: string, hat?: HatName): Promise<void> {
     const controller = new AbortController();
     running.set(sessionId, controller);
     const end = Promise.withResolvers<void>();
@@ -201,7 +201,8 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
         provider: permissions.guard(chosenModel ?? model(), provider(chosenModel)),
         signal: controller.signal,
         approve,
-        emit,
+        // The hat goes on what the user's card said, so that the answer is signed by the job it was for.
+        emit: (threadId, event) => emit(threadId, hat && event.type === "user" ? { ...event, hat } : event),
       });
     } catch (error) {
       emit(null, { type: "failed", reason: redact(error instanceof Error ? error.message : String(error)) });
@@ -735,10 +736,12 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
         if (chosen !== undefined && !runtime) throw new HttpError(400, "unknown runtime");
         const chosenModel = body["model"];
         if (chosenModel !== undefined && !isModelSpec(chosenModel)) throw new HttpError(400, "unknown model");
+        const hat = body["hat"];
+        if (hat !== undefined && (!isHat(hat) || !store.isBot(id!))) throw new HttpError(400, "unknown hat");
         if (running.has(id!)) throw new HttpError(409, "this conversation is already working");
         if (resume && !store.threads(id!).some((thread) => thread.status === "held")) throw new HttpError(409, "nothing is waiting here");
         response.writeHead(200, { "content-type": "application/x-ndjson" });
-        await turn(id!, message, runtime, chosenModel, (line) => void (response.destroyed || response.write(line)), resume, from);
+        await turn(id!, message, runtime, chosenModel, (line) => void (response.destroyed || response.write(line)), resume, from, hat);
         response.end();
         return;
       }

@@ -499,8 +499,15 @@ describe("the desktop UI, end to end", () => {
     await watching.getByRole("button", { name: "Add watch" }).click();
     await page.getByRole("dialog", { name: "New watch" }).getByText(/No MCP server that is on for this project/).waitFor();
     await shot("watch-new");
-    await page.getByRole("dialog", { name: "New watch" }).getByRole("button", { name: "Cancel" }).click();
+    // A watch of CI wears the hard hat on the companion, which says which job it is on.
+    const watchForm = page.getByRole("dialog", { name: "New watch" });
+    await watchForm.getByRole("textbox", { name: "Name" }).fill("CI on restore-app");
+    await watchForm.getByRole("button", { name: "Add watch" }).click();
+    const crew = watching.getByRole("region", { name: "restore-app" });
+    await crew.getByText("CI on restore-app").waitFor();
     await shot("watching");
+    await watching.getByRole("button", { name: "Remove CI on restore-app" }).click();
+    await watching.getByText("Nothing watched yet.").waitFor();
     await page.getByRole("button", { name: "Rules" }).click();
     await page.getByRole("combobox", { name: "Merge, deploy, comment or send as you" }).waitFor();
     await shot("bot-rules");

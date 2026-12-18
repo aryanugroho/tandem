@@ -1,4 +1,4 @@
-import type { Schedule, TriageLabel, WatchKind, Answer, CheckpointFile, ProjectSettings, UndoMode, AgentSettings, ProviderCheck, ProviderInfo, PermissionSettings, BotRules, Spend, Quota, SearchResults, Home, Message, ImportFound, ImportMode, ImportResult, StorageUse, Artifact } from "@tandem/core";
+import type { HatName, Schedule, TriageLabel, WatchKind, Answer, CheckpointFile, ProjectSettings, UndoMode, AgentSettings, ProviderCheck, ProviderInfo, PermissionSettings, BotRules, Spend, Quota, SearchResults, Home, Message, ImportFound, ImportMode, ImportResult, StorageUse, Artifact } from "@tandem/core";
 import type { Job, JobRun, Watch, Memory, Project, Rule, Session, SessionSummary, StoredEvent } from "@tandem/store";
 
 export type ProjectDetails = Project & { settings: ProjectSettings; instructions: string[]; memories: number; git: boolean };
@@ -9,9 +9,9 @@ export type JobView = Job & { summary: string; next: number | null; runs: JobRun
 
 /** What the user decides about a watch. */
 export type WatchDraft = { name: string; kind: WatchKind; projectId: string; server: string; tool: string; args: Record<string, unknown>; everyMinutes: number };
-export type WatchView = Watch & { hat: string | null; checking: boolean; error: string | null };
+export type WatchView = Watch & { hat: HatName | null; checking: boolean; error: string | null };
 /** Something a watch found that waits for the user. Its words are plain text from outside. */
-export type InboxCard = { id: number; at: number; label: TriageLabel; kind: WatchKind; hat: string | null; projectId: string; title: string; detail: string; url: string | null };
+export type InboxCard = { id: number; at: number; label: TriageLabel; kind: WatchKind; hat: HatName | null; projectId: string; title: string; detail: string; url: string | null };
 
 export type AgentForm = { name: string; command: string; env: string[] };
 export type RuntimeChoice = { id: string; name: string; installed: boolean; install: string; signIn: string; added?: { line: string; missing: string[] } };
@@ -156,8 +156,8 @@ export function createClient(daemon: Connection, fetcher: typeof fetch = fetch) 
     saveKey: (id: string, key: string) => json<ProviderCheck>(`/providers/${id}/key`, { key }),
     removeKey: (id: string) => json<ProviderInfo[]>(`/providers/${id}/remove`, {}),
     /** Sends a message and reports each event of the turn until it ends. */
-    send: (id: string, text: string, onEvent: (event: StoredEvent) => void, runtime?: string, model?: string) =>
-      stream(`/sessions/${id}/messages`, { text, runtime, model }, onEvent),
+    send: (id: string, text: string, onEvent: (event: StoredEvent) => void, runtime?: string, model?: string, hat?: HatName) =>
+      stream(`/sessions/${id}/messages`, { text, runtime, model, hat }, onEvent),
     /** Carries the held threads on, on an outside agent or Tandem's own, and reports like `send`. */
     resume: (id: string, onEvent: (event: StoredEvent) => void, runtime?: string, model?: string, from?: string) =>
       stream(`/sessions/${id}/continue`, { runtime, model, from }, onEvent),

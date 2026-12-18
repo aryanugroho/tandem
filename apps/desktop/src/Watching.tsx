@@ -1,8 +1,9 @@
 import type { WatchKind } from "@tandem/core";
 import { watchKinds } from "@tandem/core";
-import { CalendarClock, CircleAlert, Eye, RefreshCw, Trash, X } from "@wonderblok/icons/react";
+import { CalendarClock, CircleAlert, RefreshCw, Trash, X } from "@wonderblok/icons/react";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import type { Client, InboxCard, JobView, McpItem, WatchView } from "./api.ts";
+import { Companion } from "./Companion.tsx";
 import { Toggle } from "./parts.tsx";
 
 type Place = { id: string; name: string };
@@ -221,7 +222,7 @@ export function WatchingPanel({ client, places, onClose, onError }: { client: Cl
             .filter((watch) => watch.projectId === place.id)
             .map((watch) => (
               <div key={watch.id} className="flex items-center gap-space-2 py-space-1">
-                <Eye size={16} className="shrink-0 text-ink-2" aria-hidden="true" />
+                <Companion size={24} mark hat={watch.hat ?? undefined} />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-ui-strong">{watch.name}</p>
                   <p className="truncate text-ui-meta text-ink-2">

@@ -1,4 +1,4 @@
-import type { ThreadWorktree, AgentEvent, FileTouch, Answer, PlanTask, ToolCall, Variant } from "@tandem/core";
+import type { ThreadWorktree, AgentEvent, FileTouch, Answer, HatName, PlanTask, ToolCall, Variant } from "@tandem/core";
 import type { StoredEvent } from "@tandem/store";
 
 export type ThreadState = "running" | "completed" | "failed" | "cancelled" | "interrupted" | "held" | "moved";
@@ -44,7 +44,8 @@ export type ApprovalItem = Omit<Extract<AgentEvent, { type: "approval" }>, "type
 export type ChangesItem = { kind: "changes"; seq: number; at: number; checkpoint: number; version: number };
 export type Item =
   | { kind: "user"; seq: number; at: number; text: string }
-  | { kind: "coordinator"; seq: number; at: number; text: string }
+  /** `hat` is the job of the watch whose card sent the message before it. */
+  | { kind: "coordinator"; seq: number; at: number; text: string; hat?: HatName }
   | { kind: "context"; seq: number; files: string[] }
   | { kind: "step"; seq: number; at: number; step: Step }
   | { kind: "plan"; seq: number; planId: string; tasks: PlanTask[]; approved: boolean | null; threads: string[] }
@@ -68,6 +69,7 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
   let tokens = 0;
   let cost: number | null = 0;
   let originAt = 0;
+  let hat: HatName | undefined;
   let plan: Extract<Item, { kind: "plan" }> | undefined;
   const coordinatorSteps: Step[] = [];
   const approvals = new Map<string, ApprovalItem>();
@@ -149,6 +151,7 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
       items.push(...unplaced.splice(0));
       originAt = at;
       items.push({ kind: "user", seq, at, text: event.text });
+      hat = event.hat;
     }
     if (event.type === "context" && event.files.length > 0) items.push({ kind: "context", seq, files: event.files });
     if (event.type === "comparison") items.push({ kind: "comparison", seq, title: event.title, variants: event.variants });
@@ -161,7 +164,7 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
     if (event.type === "text") {
       const last = items.at(-1);
       if (last?.kind === "coordinator") last.text += event.text;
-      else items.push({ kind: "coordinator", seq, at, text: event.text });
+      else items.push({ kind: "coordinator", seq, at, text: event.text, ...(hat ? { hat } : {}) });
     }
     if (event.type === "plan") {
       plan = { kind: "plan", seq, planId: event.planId, tasks: event.tasks, approved: null, threads: [] };

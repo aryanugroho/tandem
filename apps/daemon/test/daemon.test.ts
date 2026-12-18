@@ -1243,6 +1243,15 @@ describe("Tandem Bot", () => {
     // An outside agent brings its own tools, which the rules cannot see.
     expect((await call(`/sessions/${first.id}/messages`, { body: { text: "x", runtime: "fake" } })).status).toBe(400);
 
+    // A card's hat signs the message it sends, and only a known hat, only on the bot's own conversation.
+    expect((await call(`/sessions/${first.id}/messages`, { body: { text: "x", hat: "Chef" } })).status).toBe(400);
+    const chat = (await call("/sessions", { body: {} })).body.id;
+    expect((await call(`/sessions/${chat}/messages`, { body: { text: "x", hat: "CI Watch" } })).status).toBe(400);
+    reply([{ type: "text", text: "Looked." }]);
+    const signed = (await call(`/sessions/${first.id}/messages`, { body: { text: "Fix CI #41", hat: "CI Watch" } })).body as { event: { type: string; hat?: string } }[];
+    expect(signed.find(({ event }) => event.type === "user")!.event.hat).toBe("CI Watch");
+    expect((await call(`/sessions/${first.id}/events`)).body.find(({ event }: { event: { type: string } }) => event.type === "user" && "hat" in event)).toBeTruthy();
+
     // A settings file that cannot be read is an error, never looser rules.
     const file = path.join(root, "data", "bot.json");
     expect(statSync(file).mode & 0o777).toBe(0o600);

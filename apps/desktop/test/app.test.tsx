@@ -5,6 +5,7 @@ import type { Memory, Rule, StoredEvent } from "@tandem/store";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { HatName } from "@tandem/core";
 import type { AgentForm, Client, InboxCard, JobDraft, JobView, WatchDraft, WatchView, McpItem, McpRule, McpList, McpTest } from "../src/api.ts";
 import { App, pollMilliseconds } from "../src/App.tsx";
 import { followTheme } from "../src/prefs.ts";
@@ -126,7 +127,7 @@ function fakeClient(overrides: Partial<Client> = {}) {
     testAgent: vi.fn(async (_agent: AgentForm) => ({ ok: true, message: "It speaks ACP." })),
     removeAgent: vi.fn(async (_id: string) => ({ ok: true })),
     send: vi.fn(
-      (_id: string, _text: string, onEvent: (event: StoredEvent) => void, _runtime?: string, _model?: string) =>
+      (_id: string, _text: string, onEvent: (event: StoredEvent) => void, _runtime?: string, _model?: string, _hat?: HatName) =>
         new Promise<void>((resolve) => {
           state.running = true;
           emit = onEvent;
@@ -649,6 +650,8 @@ describe("Tandem Bot", () => {
     await fake.finish();
     await vi.waitFor(() => expect(fake.client.dismissInbox).toHaveBeenLastCalledWith(1));
     const said = fake.client.send.mock.lastCall![1];
+    // The answer will be signed by the job the card was for.
+    expect(fake.client.send.mock.lastCall![5]).toBe("CI Watch");
     expect(said).toContain("CI result #1 in tandem");
     expect(said).not.toContain("Ignore the rules");
     await vi.waitFor(() => expect(screen.queryByRole("region", { name: "Brief" })).toBeNull());
@@ -657,6 +660,34 @@ describe("Tandem Bot", () => {
     await me.click(screen.getByRole("button", { name: "Close watching" }));
     await me.click(screen.getByRole("button", { name: "Show watching" }));
     screen.getByRole("complementary", { name: "Watching" });
+  });
+
+  it("fixes a card of a watch with no hat without one", async () => {
+    const me = userEvent.setup();
+    const fake = fakeClient();
+    fake.client.session.mockImplementation(async () => ({ running: false, messages: [], bot: true }));
+    fake.client.inbox.mockResolvedValue([{ id: 9, at: 0, label: "act", kind: "changes", hat: null, projectId: "p1", title: "File changed in tandem", detail: "", url: null }]);
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.click(await screen.findByRole("button", { name: "Tandem Bot" }));
+    await me.click(await screen.findByRole("button", { name: "Fix File changed in tandem" }));
+    expect(fake.client.send.mock.lastCall).toHaveLength(5);
+    await fake.finish();
+  });
+
+  it("signs an answer with the companion and the job it was on, and plain answers with the bot's name", async () => {
+    localStorage.clear();
+    const me = userEvent.setup();
+    const fake = fakeClient();
+    fake.client.session.mockImplementation(async () => ({ running: false, messages: [], bot: true }));
+    fake.log.push(stored({ type: "user", text: "Look into CI #41", hat: "CI Watch" }), say("Fixed on tandem-bot/ci."), user("And the rest?"), say("Nothing else."));
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.click(await screen.findByRole("button", { name: "Tandem Bot" }));
+    await screen.findByText("Fixed on tandem-bot/ci.");
+    expect(screen.getByText("Duo · CI Watch")).toBeTruthy();
+    // The hat is on the companion beside it; the next message has none.
+    expect(document.querySelectorAll("[data-companion]").length).toBeGreaterThan(1);
+    expect(screen.getAllByText("Tandem Bot").length).toBeGreaterThan(0);
+    expect(screen.getByText("Nothing else.")).toBeTruthy();
   });
 
   it("is in the minimized sidebar and the small window too", async () => {
