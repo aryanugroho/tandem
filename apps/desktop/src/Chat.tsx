@@ -3,6 +3,7 @@ import { Copy, FileText, ListTodo, Lock, Plug, ScrollText, SquarePen } from "@wo
 import { Fragment, useState } from "react";
 import type { Client, RuntimeChoice } from "./api.ts";
 import { Approval } from "./Approval.tsx";
+import { SentChip } from "./Attachments.tsx";
 import { ChangesCard } from "./Changes.tsx";
 import { Comparison } from "./Comparison.tsx";
 import { HeldCard } from "./HeldCard.tsx";
@@ -165,6 +166,13 @@ export function Transcript(props: Props) {
           spoken = false;
           return (
             <div key={item.seq} className="group flex flex-col items-end gap-space-1">
+              {item.attachments && (
+                <div role="group" aria-label="Attached files" className="flex max-w-[480px] flex-wrap justify-end gap-space-2">
+                  {item.attachments.map((attachment) => (
+                    <SentChip key={attachment.id} client={props.client} attachment={attachment} />
+                  ))}
+                </div>
+              )}
               <p className="max-w-[480px] rounded-radius-ml bg-bg px-space-3 py-space-2 whitespace-pre-wrap">{item.text}</p>
               <LinkCards links={linksIn(item.text)} onOpen={props.onLink} />
               <MessageActions text={item.text} at={item.at} />

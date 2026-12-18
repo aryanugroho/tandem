@@ -1,4 +1,4 @@
-import type { BotPrefs, HatName, Schedule, TriageLabel, WatchKind, Answer, CheckpointFile, ProjectSettings, UndoMode, AgentSettings, ProviderCheck, ProviderInfo, PermissionSettings, BotRules, Spend, Quota, SearchResults, Home, Message, ImportFound, ImportMode, ImportResult, StorageUse, Artifact } from "@tandem/core";
+import type { Attachment, BotPrefs, HatName, Schedule, TriageLabel, WatchKind, Answer, CheckpointFile, ProjectSettings, UndoMode, AgentSettings, ProviderCheck, ProviderInfo, PermissionSettings, BotRules, Spend, Quota, SearchResults, Home, Message, ImportFound, ImportMode, ImportResult, StorageUse, Artifact } from "@tandem/core";
 import type { Job, JobRun, Watch, Memory, Project, Rule, Session, SessionSummary, StoredEvent } from "@tandem/store";
 
 export type ProjectDetails = Project & { settings: ProjectSettings; instructions: string[]; memories: number; git: boolean };
@@ -158,8 +158,21 @@ export function createClient(daemon: Connection, fetcher: typeof fetch = fetch) 
     saveKey: (id: string, key: string) => json<ProviderCheck>(`/providers/${id}/key`, { key }),
     removeKey: (id: string) => json<ProviderInfo[]>(`/providers/${id}/remove`, {}),
     /** Sends a message and reports each event of the turn until it ends. */
-    send: (id: string, text: string, onEvent: (event: StoredEvent) => void, runtime?: string, model?: string, hat?: HatName) =>
-      stream(`/sessions/${id}/messages`, { text, runtime, model, hat }, onEvent),
+    send: (id: string, text: string, onEvent: (event: StoredEvent) => void, runtime?: string, model?: string, hat?: HatName, attachments?: string[]) =>
+      stream(`/sessions/${id}/messages`, { text, runtime, model, hat, attachments }, onEvent),
+    /** Hands a file to the daemon, which checks and keeps it; the id goes with the message. */
+    attach: async (file: File, type: string): Promise<Attachment> => {
+      const response = await fetcher(`http://127.0.0.1:${daemon.port}/attachments`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${daemon.token}`, "content-type": type, "x-file-name": encodeURIComponent(file.name) },
+        body: file,
+      });
+      const answer = (await response.json()) as Attachment & { error?: string };
+      if (!response.ok) throw new Error(answer.error);
+      return answer;
+    },
+    /** What was attached, to show a picture of it. */
+    attachment: async (id: string): Promise<Blob> => (await request(`/attachments/${id}`)).blob(),
     /** Carries the held threads on, on an outside agent or Tandem's own, and reports like `send`. */
     resume: (id: string, onEvent: (event: StoredEvent) => void, runtime?: string, model?: string, from?: string) =>
       stream(`/sessions/${id}/continue`, { runtime, model, from }, onEvent),

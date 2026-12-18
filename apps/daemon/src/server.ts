@@ -44,7 +44,7 @@ export function createApiServer(options: ServerOptions): Server {
       if (request.method === "OPTIONS") {
         response.writeHead(204, {
           "access-control-allow-methods": "GET, POST",
-          "access-control-allow-headers": "authorization, content-type",
+          "access-control-allow-headers": "authorization, content-type, x-file-name",
         });
         return void response.end();
       }

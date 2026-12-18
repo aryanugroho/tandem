@@ -116,7 +116,7 @@ describe("access", () => {
     const preflight = await fetch(url, { method: "OPTIONS", headers: { origin: "tauri://localhost" } });
     expect(preflight.status).toBe(204);
     expect(preflight.headers.get("access-control-allow-origin")).toBe("tauri://localhost");
-    expect(preflight.headers.get("access-control-allow-headers")).toBe("authorization, content-type");
+    expect(preflight.headers.get("access-control-allow-headers")).toBe("authorization, content-type, x-file-name");
     const foreign = await fetch(url, { method: "OPTIONS", headers: { origin: "https://evil.test" } });
     expect(foreign.status).toBe(403);
     expect(foreign.headers.get("access-control-allow-origin")).toBeNull();

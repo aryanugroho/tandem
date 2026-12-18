@@ -1,6 +1,8 @@
-import { ArrowUp, Check, Cpu, GitBranch, Laptop, Moon, Square } from "@wonderblok/icons/react";
-import { useState } from "react";
+import { maxAttachmentsPerMessage } from "@tandem/core";
+import { ArrowUp, Check, Cpu, GitBranch, Laptop, Moon, Paperclip, Square } from "@wonderblok/icons/react";
+import { useRef, useState } from "react";
 import type { Client, RuntimeChoice } from "./api.ts";
+import { attachable, PendingChip } from "./Attachments.tsx";
 import { ModelChooser } from "./ModelChooser.tsx";
 import { BrandMark, modelName, vendorName } from "./parts.tsx";
 
@@ -19,7 +21,8 @@ type Models = {
   onManageProviders(): void;
   onError(cause: unknown): void;
 };
-type Props = Runtimes & Models & { running: boolean; placeholder?: string | undefined; onSend(text: string): void; onStop(): void };
+type Props = Runtimes & Models & { running: boolean; placeholder?: string | undefined; /** `clear` empties the box once the files are safely with the daemon; until then a failure leaves them to try again. */
+  onSend(text: string, files: File[], clear: () => void): void; onStop(): void };
 
 function WhereThreadsRun({ runtimes, runtime, onRuntime, open, setOpen }: Runtimes & { open: boolean; setOpen(open: boolean): void }) {
   const chosen = runtimes.find((candidate) => candidate.id === runtime);
@@ -99,19 +102,46 @@ export function Composer({ client, model, coordinator, onModel, onManageProvider
   const [menu, setMenu] = useState<"model" | "where" | null>(null);
   const choosing = menu === "model";
   const setChoosing = (open: boolean) => setMenu(open ? "model" : null);
+  const [files, setFiles] = useState<File[]>([]);
+  const picker = useRef<HTMLInputElement>(null);
+  const add = (more: FileList | File[]) => setFiles((known) => [...known, ...more].slice(0, maxAttachmentsPerMessage));
   const send = () => {
     if (running || text.trim() === "") return;
-    onSend(text.trim());
-    setText("");
+    onSend(text.trim(), files, () => {
+      setText("");
+      setFiles([]);
+    });
   };
   return (
-    <div className="flex w-full flex-col gap-space-2 rounded-radius-ml border border-line bg-surface pt-space-3 pr-space-2 pb-space-2 pl-space-3">
+    <div
+      onDragOver={(event) => event.preventDefault()}
+      onDrop={(event) => {
+        // Dropped text is for the text box.
+        if (event.dataTransfer.files.length === 0) return;
+        event.preventDefault();
+        add(event.dataTransfer.files);
+      }}
+      className="flex w-full flex-col gap-space-2 rounded-radius-ml border border-line bg-surface pt-space-3 pr-space-2 pb-space-2 pl-space-3"
+    >
+      {files.length > 0 && (
+        <div role="group" aria-label="Attached files" className="flex flex-wrap gap-space-2">
+          {files.map((file, index) => (
+            <PendingChip key={`${file.name}-${index}`} file={file} onRemove={() => setFiles(files.filter((_, at) => at !== index))} />
+          ))}
+        </div>
+      )}
       <textarea
         aria-label="Message"
         placeholder={placeholder}
         rows={1}
         value={text}
         onChange={(event) => setText(event.target.value)}
+        onPaste={(event) => {
+          // A pasted screenshot or file is attached; pasted text goes in as it is.
+          if (event.clipboardData.files.length === 0) return;
+          event.preventDefault();
+          add(event.clipboardData.files);
+        }}
         onKeyDown={(event) => {
           // Enter while an input method is composing belongs to the input method.
           if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
@@ -122,6 +152,21 @@ export function Composer({ client, model, coordinator, onModel, onManageProvider
       />
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-space-3 px-space-1 text-ui-small">
+          <input
+            ref={picker}
+            type="file"
+            multiple
+            hidden
+            aria-label="Attach files"
+            accept={attachable}
+            onChange={(event) => {
+              add(event.target.files!);
+              event.target.value = "";
+            }}
+          />
+          <button type="button" aria-label="Attach" onClick={() => picker.current!.click()} className="flex size-[22px] items-center justify-center text-ink-2">
+            <Paperclip size={14} aria-hidden="true" />
+          </button>
           <span className="relative" onKeyDown={(event) => event.key === "Escape" && setChoosing(false)}>
             <button type="button" aria-expanded={choosing} onClick={() => setChoosing(!choosing)} className="flex items-center gap-space-1">
               <BrandMark model={model} />

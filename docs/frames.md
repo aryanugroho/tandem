@@ -17,7 +17,7 @@ Milestones here are a plan, not the PRD's contract.
 | pS5j4z | Where threads run | M2 | partial | Runtime chooser and outside agents built. No MCP line yet. Cloud sandbox is out of the MVP |
 | 7EUauw | Message hover actions | M2 | partial | Reactions, edit, forward, the more menu |
 | 1q0hy6 | Scrolled up, jump to latest | M2 | partial | Day and time separators |
-| DMPnAm | Attachments become mentions | M2 | todo |  |
+| DMPnAm | Attachments become mentions | M2 | partial | Paperclip, paste and drop attach up to 8 files (images, PDF, text) shown as chips above the text, not at the caret; sent chips stay in the conversation with a picture for images. Missing: inline mention at the caret, the @ menu (threads, artifacts, earlier files), PDF page ranges; the native coordinator gets the file path, not the pixels. |
 | S2v7Se | Project memory | M3 | done | "Add a fact" also on the filled tab. No "Edits in files stay live": the files are read on each request. |
 | EymOCM | Project settings, Folders | M3 | partial | No "Start from" or editable worktree folder and branch name |
 | mkbx9Z | Project settings, General | M3 | partial | No coordinator model, Quota guard, "After merge" or Tandem Bot yet (later milestones) |
