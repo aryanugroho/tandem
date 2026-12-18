@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { loadAgentSettings } from "../src/agents.ts";
 import { createApiServer } from "../src/server.ts";
 import { defaultPaths, start } from "../src/start.ts";
+import { openStore } from "@tandem/store";
 import { listen, listenOAuth } from "../../../packages/agent/test/fake-mcp.ts";
 import { fakeKeychain } from "../../../packages/providers/test/fake-keychain.ts";
 
@@ -213,6 +214,24 @@ describe("turns", () => {
     await call(`/sessions/${other}/cancel`, { method: "POST" });
     expect((await second).body.at(-1).event.type).toBe("cancelled");
     expect((await call(`/sessions/${other}`)).body.threads).toEqual([]);
+  });
+
+  it("ends what is still running when it stops, and writes that down first", async () => {
+    reply([{ type: "tool-call", call: { id: "1", name: "start_threads", input: { tasks: [{ title: "t", brief: "b" }] } } }]);
+    const data = path.join(root, "stopping");
+    const other = await start({ dataDirectory: data, storageRoot: path.join(root, "Tandem"), userHome: root, provider, keychain: keychain.run, fetch: listing, env: {} });
+    const send = (route: string, body: unknown) =>
+      fetch(`http://127.0.0.1:${other.port}${route}`, { method: "POST", headers: { authorization: `Bearer ${other.token}` }, body: JSON.stringify(body) });
+    const { id } = (await (await send("/sessions", { projectId: null })).json()) as { id: string };
+    const turn = await send(`/sessions/${id}/messages`, { text: "go" });
+    const reader = turn.body!.getReader();
+    let said = "";
+    while (!said.includes('"plan"')) said += new TextDecoder().decode((await reader.read()).value);
+    await other.stop();
+    await reader.cancel().catch(() => {});
+    const store = openStore(path.join(data, "tandem.db"));
+    expect(store.events(id).at(-1)!.event.type).toBe("cancelled");
+    store.close();
   });
 
   it("asks before a risky write, then undoes the whole checkpoint", async () => {

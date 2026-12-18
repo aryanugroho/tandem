@@ -430,6 +430,24 @@ describe("the desktop UI, end to end", () => {
     await page.getByRole("complementary", { name: "Sources" }).waitFor();
     await shot("sources");
     await page.getByRole("button", { name: "Close sources" }).click();
+    // The daemon stops answering, then comes back.
+    const seen = problems.length;
+    await page.route("**/health", (route) => route.abort());
+    await page.getByText("Lost the connection to the Tandem daemon").waitFor();
+    await shot("daemon-lost");
+    await page.unroute("**/health");
+    await page.getByRole("button", { name: "Retry now" }).click();
+    await page.getByText("Back online").waitFor();
+    await shot("daemon-back");
+    await page.getByRole("button", { name: "Dismiss" }).click();
+    // The browser notes the requests that were cut off; anything else still counts.
+    problems.push(...problems.splice(seen).filter((problem) => !problem.includes("net::ERR_FAILED")));
+    // A window that cannot reach a daemon at all says so.
+    const alone = await browser.newPage();
+    await alone.goto(address);
+    await alone.getByRole("alertdialog").waitFor();
+    if (shots) await alone.screenshot({ path: path.join(shots, "daemon-failed.png") });
+    await alone.close();
     // The same chat in the dark theme, then Home.
     await page.getByRole("button", { name: "Settings" }).click();
     await page.getByRole("navigation", { name: "Settings" }).getByRole("button", { name: "General" }).click();

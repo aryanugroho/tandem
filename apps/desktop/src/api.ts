@@ -38,8 +38,10 @@ export type McpTest = Pick<McpItem, "status" | "tools" | "error">;
 export type Connection = { port: number; token: string };
 
 /** The daemon's HTTP API on loopback. */
-export function createClient({ port, token }: Connection, fetcher: typeof fetch = fetch) {
+export function createClient(daemon: Connection, fetcher: typeof fetch = fetch) {
   async function request(path: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
+    // Read each time: a restarted daemon has another port and token.
+    const { port, token } = daemon;
     const response = await fetcher(`http://127.0.0.1:${port}${path}`, {
       method: body === undefined ? "GET" : "POST",
       ...(signal ? { signal } : {}),
@@ -66,6 +68,7 @@ export function createClient({ port, token }: Connection, fetcher: typeof fetch 
   }
 
   return {
+    health: () => json<{ ok: true }>("/health", undefined, AbortSignal.timeout(10_000)),
     model: () => json<{ model: string }>("/model"),
     home: () => json<Home>("/home"),
     storage: () => json<StorageUse>("/storage"),

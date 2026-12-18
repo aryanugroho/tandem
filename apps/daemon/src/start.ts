@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
+import { setTimeout as delay } from "node:timers/promises";
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { defaultRoots } from "@tandem/importers";
@@ -107,9 +108,12 @@ export async function start(options: StartOptions) {
   writeFileSync(info, JSON.stringify({ port, token }), { mode: 0o600 });
   const stop = async () => {
     rmSync(info, { force: true });
-    server.closeAllConnections();
     server.close();
-    await once(server, "close");
+    const closed = once(server, "close");
+    // shortcut: a turn that ignores the abort is left after 2 s, within the shell's 3 s before it kills.
+    await Promise.race([handle.stop(), delay(2000, undefined, { ref: false })]);
+    server.closeAllConnections();
+    await closed;
     store.close();
   };
   return { port, token, info, stop };
