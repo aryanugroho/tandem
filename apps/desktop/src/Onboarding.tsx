@@ -256,7 +256,7 @@ function AgentsStep({ client, onBack, onNext }: { client: Client; onBack(): void
   const [failed, setFailed] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
   const fail = useCallback((cause: unknown) => setFailed((cause as Error).message), []);
-  const [providers, reload] = useProviders(client, fail);
+  const [providers, reload] = useProviders(client, fail, true);
   const readRuntimes = useCallback(() => void client.runtimes().then(setRuntimes, fail), [client, fail]);
   useEffect(readRuntimes, [readRuntimes]);
   const found = (runtimes ?? []).filter((each) => each.installed).map((each) => each.name);

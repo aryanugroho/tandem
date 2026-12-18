@@ -22,7 +22,7 @@ export function Approval({ item, who, running, onAnswer, project, onSaveRule }: 
   const memory = item.tool === "remember";
   const agent = item.tool === "agent";
   const mcp = item.tool === "mcp";
-  const pictures = item.tool === "generate_images";
+  const pictures = item.tool === "generate_images" || item.tool === "generate_voice";
   const action = command
     ? "run a command in"
     : memory
@@ -32,7 +32,9 @@ export function Approval({ item, who, running, onAnswer, project, onSaveRule }: 
         : mcp
           ? "call"
           : pictures
-            ? "make pictures with"
+            ? item.tool === "generate_voice"
+              ? "record speech with"
+              : "make pictures with"
             : item.tool === "write_file"
             ? "write"
             : "edit";
@@ -70,7 +72,7 @@ export function Approval({ item, who, running, onAnswer, project, onSaveRule }: 
       </pre>
       <p className="flex items-center gap-space-1 text-ui-meta text-ink-2">
         <CornerDownRight size={12} aria-hidden="true" />
-        {pictures ? "Every picture request asks first" : "Your safety rules ask first"}: {item.reason}.
+        {pictures ? "Every paid request asks first" : "Your safety rules ask first"}: {item.reason}.
       </p>
       {item.remember && (
         <p className="text-ui-meta text-ink-2">

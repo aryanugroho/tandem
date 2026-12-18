@@ -8,11 +8,12 @@ export type ProviderRow = ProviderInfo & { check: ProviderCheck | null };
 export const usable = (provider: ProviderInfo) => provider.key !== null || provider.local;
 
 /** Every provider, then what each one says about its key and models. */
-export function useProviders(client: Client, onError: (cause: unknown) => void) {
+export function useProviders(client: Client, onError: (cause: unknown) => void, withVoice = false) {
   const [rows, setRows] = useState<ProviderRow[]>([]);
   const load = useCallback(async () => {
     try {
-      const list = await client.providers();
+      // A provider of speech is never a place to choose a chat model from.
+      const list = (await client.providers()).filter((provider) => withVoice || !provider.voice);
       setRows(list.map((provider) => ({ ...provider, check: null })));
       await Promise.all(
         list.filter(usable).map(async (provider) => {
@@ -23,7 +24,7 @@ export function useProviders(client: Client, onError: (cause: unknown) => void) 
     } catch (error) {
       onError(error);
     }
-  }, [client, onError]);
+  }, [client, onError, withVoice]);
   useEffect(() => void load(), [load]);
   return [rows, load] as const;
 }

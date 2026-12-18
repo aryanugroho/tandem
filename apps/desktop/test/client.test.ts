@@ -119,7 +119,7 @@ describe("the desktop client against a real daemon", () => {
     expect((await client.saveBotPrefs({ needsYou: "brief" })).needsYou).toBe("brief");
     expect(await client.botPrefs()).toMatchObject({ on: true, needsYou: "brief" });
     expect((await client.continueQuota("Claude Code")).atLimit).toBe("pause");
-    expect((await client.providers()).map((provider) => provider.key)).toEqual([null, null, null, null]);
+    expect((await client.providers()).map((provider) => provider.key)).toEqual([null, null, null, null, null]);
     expect((await client.saveKey("openai", "sk-0123456789abcdefgh")).status).toBe("ok");
     expect((await client.checkProvider("openai")).status).toBe("ok");
     expect((await client.removeKey("openai")).every((provider) => provider.key === null)).toBe(true);

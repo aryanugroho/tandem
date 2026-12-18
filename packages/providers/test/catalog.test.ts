@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { apiHosts, isModelSpec, listModels, maskKey, removeKey, runFile, setKey, toModelMessages } from "../src/index.ts";
+import { apiHosts, envKey, isModelSpec, listModels, listVoices, maskKey, removeKey, runFile, setKey, toModelMessages, voiceProviders } from "../src/index.ts";
 import { fakeKeychain } from "./fake-keychain.ts";
 
 const key = "sk-test-0123456789abcdef";
@@ -90,6 +90,33 @@ describe("listModels", () => {
       throw new Error("ECONNREFUSED");
     }) as typeof fetch;
     expect((await listModels("openai-compatible", { baseURL: "http://127.0.0.1:1/v1", fetch: down })).message).toBe("could not reach it");
+  });
+});
+
+describe("listVoices", () => {
+  const key = "xi-secret-0123456789";
+  it("lists the voices of an account with the key in the one header ElevenLabs reads, and never follows a redirect", async () => {
+    const asked: { url: string; headers: unknown; redirect: unknown }[] = [];
+    const fake = (async (url: string, init: RequestInit) => {
+      asked.push({ url, headers: init.headers, redirect: init.redirect });
+      return Response.json({ voices: [{ voice_id: "a", name: "Calm" }, { voice_id: "b" }, { name: "No id" }] });
+    }) as unknown as typeof fetch;
+    expect(await listVoices({ key, fetch: fake })).toEqual({ status: "ok", models: [{ id: "a", name: "Calm" }] });
+    expect(asked).toEqual([{ url: `${apiHosts.elevenlabs}/v2/voices?page_size=100`, headers: { "xi-api-key": key }, redirect: "error" }]);
+    expect(await listVoices({ key, fetch: (async () => Response.json({})) as unknown as typeof fetch })).toEqual({ status: "ok", models: [] });
+  });
+  it("tells a refused key from a refused request, without the key", async () => {
+    const reply = (status: number, body: unknown) => (async () => Response.json(body, { status })) as unknown as typeof fetch;
+    expect(await listVoices({ key, fetch: reply(401, { detail: { message: `bad ${key}` } }) })).toEqual({ status: "rejected", message: "401 bad [redacted]", models: [] });
+    expect(await listVoices({ key, fetch: reply(403, { detail: "no" }) })).toEqual({ status: "rejected", message: "403 no", models: [] });
+    expect(await listVoices({ key, fetch: reply(500, {}) })).toEqual({ status: "unreachable", message: "500", models: [] });
+    expect(await listVoices({ key, fetch: (async () => new Response("<html>", { status: 502 })) as unknown as typeof fetch })).toMatchObject({ status: "unreachable" });
+    expect(await listVoices({ key, fetch: (async () => Promise.reject(new Error("offline"))) as unknown as typeof fetch })).toEqual({ status: "unreachable", message: "could not reach it", models: [] });
+  });
+  it("is a voice provider with its own key variable, not a chat one", () => {
+    expect(voiceProviders).toEqual(["elevenlabs"]);
+    expect(envKey("elevenlabs")).toBe("ELEVENLABS_API_KEY");
+    expect(isModelSpec("elevenlabs:voice")).toBe(false);
   });
 });
 

@@ -8,7 +8,7 @@ import { createImports } from "./imports.ts";
 import { holdsWork, storageUse } from "./storage.ts";
 import { type Contender, findInstructions, findProgram, type PreparedRuntime, type Runtime, runtimes as installable, runAcp, signInCommand, runTurn } from "@tandem/agent";
 import { type AgentEvent, type Answer, cardOf, describeSchedule, type HatName, hatOf, isHat, lastRun, type ModelProvider, nextRun, parseSchedule, type ProjectSettings, replyLanguages, type UndoMode, type WatchEvent, type WatchKind, watchKinds } from "@tandem/core";
-import { isModelSpec, type ProviderName, providerNames } from "@tandem/providers";
+import { isModelSpec, type KeyName, providerNames, voiceProviders } from "@tandem/providers";
 import { addMemory, editMemory, type Job, listMemory, removeMemory, type Store, type Watch } from "@tandem/store";
 import {
   botGate,
@@ -109,8 +109,8 @@ async function readRaw(request: IncomingMessage, max: number): Promise<Buffer> {
   return Buffer.concat(chunks);
 }
 
-function providerNamed(id: string): ProviderName {
-  const found = providerNames.find((name) => name === id);
+function providerNamed(id: string): KeyName {
+  const found = [...providerNames, ...voiceProviders].find((name) => name === id);
   if (!found) throw new HttpError(404, "unknown provider");
   return found;
 }
@@ -234,7 +234,7 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
   }
 
   const attachments = createAttachments(storageRoot);
-  const media = createMedia({ storageRoot, key: () => providers.key("openai"), room: (usd) => permissions.room(usd), ...(sendRequest ? { fetch: sendRequest } : {}) });
+  const media = createMedia({ storageRoot, key: (name) => providers.key(name), room: (usd) => permissions.room(usd), ...(sendRequest ? { fetch: sendRequest } : {}) });
   attachments.sweep((id) => store.mentions(id), clock(), 24 * 60 * 60_000);
   /** The files a message names, checked: only ones that were stored, each once. */
   const attachedFiles = (ids: unknown): AttachedFile[] => {
@@ -337,9 +337,9 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
       findProgram(runtime.command[0]!) === null ? [] : [{ name: runtime.name, runtime: () => outsideAgent(id) }],
     );
     const wanted = (id: string) => !only || only.some((name) => name.startsWith(`${id}:`));
-    const ready = providers.list().filter((each) => (each.key !== null || each.local) && wanted(each.id));
+    const ready = providers.list().filter((each) => !each.voice && (each.key !== null || each.local) && wanted(each.id));
     const models = await Promise.all(
-      ready.map(async ({ id }) => (await providers.check(id as ProviderName)).models.map((model) => `${id}:${model.id}`)),
+      ready.map(async ({ id }) => (await providers.check(id as KeyName)).models.map((model) => `${id}:${model.id}`)),
     );
     // Each model call counts against the spend limit like the coordinator's own.
     return [...agents, ...models.flat().filter(isModelSpec).map((name) => ({ name, provider: () => permissions.guard(name, provider(name)) }))];

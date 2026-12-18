@@ -8,6 +8,9 @@ import { aiSdkProvider } from "./ai-sdk.ts";
 
 export const providerNames = ["anthropic", "openai", "google", "openai-compatible"] as const;
 export type ProviderName = (typeof providerNames)[number];
+/** Providers of voice, not of chat: they hold a key but never appear as a model. */
+export const voiceProviders = ["elevenlabs"] as const;
+export type KeyName = ProviderName | (typeof voiceProviders)[number];
 export const keychainService = "dev.tandem.app";
 
 // Always passed to the SDKs: they otherwise read *_BASE_URL from the environment and send the key there.
@@ -15,6 +18,7 @@ export const apiHosts = {
   anthropic: "https://api.anthropic.com/v1",
   openai: "https://api.openai.com/v1",
   google: "https://generativelanguage.googleapis.com/v1beta",
+  elevenlabs: "https://api.elevenlabs.io",
 } as const;
 
 /** US dollars per million input and output tokens. Anthropic's list prices as of 2026-11-03. */
@@ -30,7 +34,7 @@ export const anthropicPrices: Record<string, Price> = {
 
 export type Run = (file: string, args: string[], input?: string) => string;
 export const runFile: Run = (file, args, input = "") => execFileSync(file, args, { encoding: "utf8", input, stdio: ["pipe", "pipe", "ignore"] });
-export const envKey = (provider: ProviderName) => `${provider.toUpperCase().replace("-", "_")}_API_KEY`;
+export const envKey = (provider: KeyName) => `${provider.toUpperCase().replace("-", "_")}_API_KEY`;
 
 /** "provider:model-id", as saved and as sent with a message. */
 export function isModelSpec(value: unknown): value is string {
@@ -40,7 +44,7 @@ export function isModelSpec(value: unknown): value is string {
 }
 
 /** Keys live in the macOS Keychain. An environment variable is accepted for development. */
-export function apiKey(provider: ProviderName, env: NodeJS.ProcessEnv = process.env, run: Run = runFile) {
+export function apiKey(provider: KeyName, env: NodeJS.ProcessEnv = process.env, run: Run = runFile) {
   const fromEnv = env[envKey(provider)];
   if (fromEnv) return fromEnv;
   try {

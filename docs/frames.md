@@ -32,7 +32,7 @@ Milestones here are a plan, not the PRD's contract.
 | fTetsr | Chat, held back by the spend limit | M5 | partial | Claude chat calls are held once the limit is reached, not when a call would cross it (picture requests are checked against their estimate first); no composer chip or threads panel count yet |
 | 0ACYb1 | Out of quota, switch and continue | M5 | partial | Switches between outside agents or to Tandem's own agent, in a new session with the brief, notes and branch. No per-model choices, no rejected-key row, no "N threads waiting" chip |
 | Gn1UMp | Model chooser | M5 | partial | No context size. Notes only for Claude models |
-| UiEjLh | Settings, Providers | M5 | partial | No usage bars (quota), ElevenLabs (media) or "Add provider". "Add ACP agent" (kWvqLL) is built: variables are named, not given values in the form, and Test reports only the asking mode. Ollama's "Models" is in the chooser |
+| UiEjLh | Settings, Providers | M5 | partial | No usage bars (quota) or "Add provider". ElevenLabs is listed (key and test only). "Add ACP agent" (kWvqLL) is built: variables are named, not given values in the form, and Test reports only the asking mode. Ollama's "Models" is in the chooser |
 | RItons | Compare on request | M5 | partial | No Tests row (Tandem runs none, and a thread's own claim is not one) or Recommended badge. Cost only where a price is known. "Use this" shows the branch to merge; it merges nothing and is not remembered |
 | WF59LK | Settings, Providers, API key states | M5 | partial | No last-worked time, rejected-at time or "Open billing" |
 | B3fUFh | Home | M6 | partial | Greeting with what happened since the window was left, Needs you (only a short plain command can be allowed from here), Recent chats, Timeline and Running now, with the all-caught-up state. From Tandem Bot (3 newest, plain text) and Jobs today. Missing: media in Recent (M11), profile row in the sidebar (M8) |
@@ -45,7 +45,7 @@ Milestones here are a plan, not the PRD's contract.
 | KewX1Q | Artifacts from other tools | M7 | partial | Artifacts tab by tool and project, with the found-work card. Opening one shows it in Finder: no preview. No Context or Browser tabs yet, no Cursor. ⌘K finds them by title. |
 | Sfbgke | Import into storage | M7 | partial | Claude Code, Antigravity and Codex; copy, link or skip. Projects are matched by folder, not chosen per tool. No Move, no time estimate, no Cursor. Codex format unverified on a real install. |
 | 0RoTag | Settings, Storage | M7 | partial | No Change… (moving the folder), no adding never-read rules, no switching access off (both are always on). Housekeeping comes with media (M11). |
-| svhmuv | Onboarding 0, Welcome | M8 | done | ElevenLabs is left off the list until media arrives (M11). |
+| svhmuv | Onboarding 0, Welcome | M8 | done | ElevenLabs is on the list as a voice provider (key only, never a chat model). |
 | Ns5u3u | Onboarding 1, Companion | M8 | done |  |
 | mkKbxQ | Onboarding 2, Storage folder | M8 | done | Choose… saves the folder and restarts the daemon; only before there is any work. |
 | EKXjly | Onboarding 3, Agents and providers | M8 | partial | Installed and missing agents with their sign-in or install line, ACP command, API keys. Missing: the on/off switch per agent, version and signed-in account, an Install button. |
@@ -68,7 +68,7 @@ Milestones here are a plan, not the PRD's contract.
 | JaYCzK | Tandem Bot crew | M9 | done | Hats for Duo, Miko and Kura generated from the frame by scripts/companion.py (crew-art.ts); the other companions stay plain |
 | VwymfW | Browser with annotate and comment | M10 | partial | Browser tab (also in the small window): address bar, back, forward, reload, pages on this Mac shown in a sandboxed frame, other pages opened in the user's browser; pen, rectangle, arrow, note and comment pins; comments listed under the page (the frame has them beside it); Send to coordinator sends the marks as words with positions. Missing: no screenshot goes with it (WKWebView snapshot unproven), no page source or DOM, and no engine check on the real Mac. Browser automation stays a non-goal. |
 | tP2TNy | Image generation | M11 | partial | Coordinator tool asks first with the price, then a grid you pick from, More like N, Use N (copies to assets/), spend limit checked before the call; no right-hand detail panel, Warmer light, Crop for mobile, Change prompt, Download all, elapsed time, or inline timing; pictures are not listed in the Artifacts tab yet |
-| WXCiJO | Voice-over | M11 | todo |  |
+| WXCiJO | Voice-over | M11 | partial | Built: the coordinator records a script on your ElevenLabs key (price card first), a player, the script as lines with the current one highlighted, Redo line N, Another voice, Save to assets. Not built: the waveform, the speed control, Save as ⌘↵, and the Artifacts-tab listing. The highlighted line follows the share of characters, since ElevenLabs sends no timings. |
 | O3UBLs | Video clip | M11 | todo |  |
 | vWRl7T | Terminal output block | M2 | partial | Panel with Find and Open in Terminal, live output and Stop, Run again, saved rule line, working directory |
 | z2cI0b | Plan marks threads that edit | M2 | partial | Where each step writes, Reading and Will edit files groups in the panel, worktrees |
