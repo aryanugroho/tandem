@@ -37,8 +37,25 @@ export type Answer = "once" | "turn" | "always" | "deny";
 /** The checkout a thread made its changes in. */
 export type ThreadWorktree = { path: string; branch: string; commit: string };
 
+/** A file the user attached to a message. It is kept by the daemon; the id is all the UI needs. */
+export type Attachment = { id: string; name: string; mime: string; size: number };
+export const maxAttachmentBytes = 10 * 1024 * 1024;
+export const maxAttachmentsPerMessage = 8;
+/** What can be attached: images, PDFs and plain text. Each has the extensions its file may carry. */
+export const attachmentTypes: readonly { mime: string; extensions: readonly string[] }[] = [
+  { mime: "image/png", extensions: ["png"] },
+  { mime: "image/jpeg", extensions: ["jpg", "jpeg"] },
+  { mime: "image/gif", extensions: ["gif"] },
+  { mime: "image/webp", extensions: ["webp"] },
+  { mime: "application/pdf", extensions: ["pdf"] },
+  { mime: "text/plain", extensions: ["txt", "log"] },
+  { mime: "text/markdown", extensions: ["md"] },
+  { mime: "text/csv", extensions: ["csv"] },
+  { mime: "application/json", extensions: ["json"] },
+];
+
 export type AgentEvent =
-  | { type: "user"; text: string; /** The job a watch's bot was on, when a card sent it. */ hat?: HatName }
+  | { type: "user"; text: string; /** The job a watch's bot was on, when a card sent it. */ hat?: HatName; attachments?: Attachment[] }
   | { type: "context"; files: string[] }
   /** Older messages were replaced by a summary in what the model sees. */
   | { type: "compacted"; count: number; tokensBefore: number; tokensAfter: number; summary: string }

@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
-import type { ImportMode } from "@tandem/core";
+import { type Attachment, type ImportMode, maxAttachmentBytes, maxAttachmentsPerMessage } from "@tandem/core";
 import type { Roots } from "@tandem/importers";
 import { createImports } from "./imports.ts";
 import { holdsWork, storageUse } from "./storage.ts";
@@ -27,6 +27,7 @@ import {
 import { loadAgentSettings, saveAgentSettings } from "./agents.ts";
 import type { McpService } from "./mcp.ts";
 import { createActivity, firstName } from "./home.ts";
+import { AttachmentError, createAttachments } from "./attachments.ts";
 import { createJobs } from "./jobs.ts";
 import { createWatches } from "./watches.ts";
 import { isEditor, openWith, reveal } from "./open.ts";
@@ -74,6 +75,7 @@ export type AppOptions = {
 };
 
 const maxBodyBytes = 1024 * 1024;
+type AttachedFile = { attachment: Attachment; path: string };
 
 async function readBody(request: IncomingMessage): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
@@ -91,6 +93,17 @@ async function readBody(request: IncomingMessage): Promise<Record<string, unknow
   }
   if (typeof body !== "object" || body === null) throw new HttpError(400, "request body must be an object");
   return body as Record<string, unknown>;
+}
+
+async function readRaw(request: IncomingMessage, max: number): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of request as AsyncIterable<Buffer>) {
+    size += chunk.length;
+    if (size > max) throw new HttpError(413, "the file is too large");
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
 }
 
 function providerNamed(id: string): ProviderName {
@@ -158,7 +171,7 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
   };
 
   /** Runs one turn to the end. It keeps going if the client leaves; only cancel stops it. */
-  async function turn(sessionId: string, message: string, runtime: PreparedRuntime | undefined, chosenModel: string | undefined, write: (line: string) => void, resume = false, from?: string, hat?: HatName): Promise<void> {
+  async function turn(sessionId: string, message: string, runtime: PreparedRuntime | undefined, chosenModel: string | undefined, write: (line: string) => void, resume = false, from?: string, hat?: HatName, attached: AttachedFile[] = []): Promise<void> {
     const controller = new AbortController();
     running.set(sessionId, controller);
     const end = Promise.withResolvers<void>();
@@ -188,6 +201,7 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
         denied,
         sessionId,
         text: message,
+        ...(attached.length ? { attachments: attached } : {}),
         ...(runtime ? { runtime } : {}),
         ...(servers ? { mcp: servers } : {}),
         agents: loadAgentSettings(agentsFile),
@@ -215,6 +229,17 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
     }
   }
 
+  const attachments = createAttachments(storageRoot);
+  /** The files a message names, checked: only ones that were stored, each once. */
+  const attachedFiles = (ids: unknown): AttachedFile[] => {
+    if (ids === undefined) return [];
+    if (!Array.isArray(ids) || ids.length > maxAttachmentsPerMessage || ids.some((each) => typeof each !== "string")) throw new HttpError(400, "attachments must be a short list of ids");
+    return [...new Set(ids as string[])].map((each) => {
+      const found = attachments.find(each);
+      if (!found) throw new HttpError(404, "unknown attachment");
+      return found;
+    });
+  };
   const jobs = createJobs({ store, clock, busy: (id) => running.has(id), run: (id, text, chosen, write) => turn(id, text, undefined, chosen, write) });
   const jobView = (job: Job) => ({ ...job, summary: describeSchedule(job.schedule), next: job.enabled ? nextRun(job.schedule, clock()) : null, runs: store.runs(job.id, 3) });
   /** The fields of a job in a request, checked. */
@@ -555,6 +580,33 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
         await browse(url.href);
         return sendJson(response, 200, {});
       }
+      // The bytes arrive as they are, with their type in Content-Type and their name in X-File-Name.
+      case "POST attachments": {
+        const name = request.headers["x-file-name"];
+        if (typeof name !== "string") throw new HttpError(400, "X-File-Name is missing");
+        let decoded: string;
+        try {
+          decoded = decodeURIComponent(name);
+        } catch {
+          throw new HttpError(400, "X-File-Name is not valid");
+        }
+        const mime = (request.headers["content-type"] ?? "").split(";")[0]!.trim();
+        const bytes = await readRaw(request, maxAttachmentBytes);
+        try {
+          return sendJson(response, 201, attachments.save(decoded, mime, bytes));
+        } catch (error) {
+          if (error instanceof AttachmentError) throw new HttpError(400, error.message);
+          throw error;
+        }
+      }
+      case "GET attachments/:id": {
+        const found = attachments.read(id!);
+        if (!found) throw new HttpError(404, "unknown attachment");
+        // Shown only by the app's own code, as it is: never run or sniffed as something else.
+        response.writeHead(200, { "content-type": found.attachment.mime, "content-length": found.bytes.length, "x-content-type-options": "nosniff", "content-security-policy": "sandbox", "cache-control": "private, max-age=3600" });
+        response.end(found.bytes);
+        return;
+      }
       case "GET artifacts":
         return sendJson(response, 200, await imports.artifacts());
       case "GET discovered/:id":
@@ -748,10 +800,11 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
         if (chosenModel !== undefined && !isModelSpec(chosenModel)) throw new HttpError(400, "unknown model");
         const hat = body["hat"];
         if (hat !== undefined && (!isHat(hat) || !store.isBot(id!))) throw new HttpError(400, "unknown hat");
+        const attached = attachedFiles(body["attachments"]);
         if (running.has(id!)) throw new HttpError(409, "this conversation is already working");
         if (resume && !store.threads(id!).some((thread) => thread.status === "held")) throw new HttpError(409, "nothing is waiting here");
         response.writeHead(200, { "content-type": "application/x-ndjson" });
-        await turn(id!, message, runtime, chosenModel, (line) => void (response.destroyed || response.write(line)), resume, from, hat);
+        await turn(id!, message, runtime, chosenModel, (line) => void (response.destroyed || response.write(line)), resume, from, hat, attached);
         response.end();
         return;
       }
