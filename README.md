@@ -36,7 +36,7 @@ Then add a project folder with the + next to Projects.
 
 ### Releasing and updates
 
-Installed copies update themselves (Settings, General) from GitHub Releases, and only accept a download signed with the update key. To ship a version: `scripts/release.sh bump 0.2.0`, commit and merge that, then `scripts/release.sh --publish` on main. Without `--publish` it only builds `dist/release/`. The private key stays in `~/Library/Application Support/Tandem-release/updater.key`; back it up and never commit it.
+Installed copies update themselves (Settings, General) from GitHub Releases, and only accept a download signed with the update key. To ship a version: `scripts/release.sh bump 0.2.0`, commit and merge that, then `scripts/release.sh --key PATH --publish` on main. Without `--publish` it only builds `dist/release/`. `--key` is required (there is no default location), and `--key-password-env NAME` names the variable that holds the key's password; see `--help` for `--repo` and `--out`. Keep the private key outside the repo, back it up and never commit it.
 
 ## The CLI
 
