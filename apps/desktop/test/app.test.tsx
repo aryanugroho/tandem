@@ -72,6 +72,8 @@ function fakeClient(overrides: Partial<Client> = {}) {
     removeJob: vi.fn(async (_id: string) => ({})),
     botRules: vi.fn(async (): Promise<BotRules> => ({ read: "own", ownBranches: "own", outward: "ask" })),
     saveBotRules: vi.fn(async (change: Partial<BotRules>): Promise<BotRules> => ({ read: "own", ownBranches: "own", outward: "ask", ...change })),
+    housekeeping: vi.fn(async () => ({ keepMediaDays: 0 })),
+    saveHousekeeping: vi.fn(async (keepMediaDays: number) => ({ keepMediaDays, removed: keepMediaDays === 30 ? 3 : keepMediaDays === 90 ? 1 : 0 })),
     botPrefs: vi.fn(async (): Promise<BotPrefs> => ({ ...defaultBotPrefs })),
     saveBotPrefs: vi.fn(async (change: Partial<BotPrefs>): Promise<BotPrefs> => ({ ...defaultBotPrefs, ...change })),
     events: vi.fn(async () => [...log]),
@@ -1830,6 +1832,30 @@ describe("coordinator settings", () => {
     await me.click(screen.getByRole("switch", { name: "Use the fallback when quota runs low" }));
     expect(fake.client.saveAgents).toHaveBeenLastCalledWith({ useFallback: false });
   });
+
+  it("lists who makes images, voice and video, and which of them still needs a key, without offering it as a model", async () => {
+    const me = userEvent.setup();
+    const fake = fakeClient({
+      agents: vi.fn(async () => ({ showPlan: true, threads: 3 })),
+      providers: vi.fn(async () => [
+        { id: "anthropic", name: "Anthropic", local: false, key: "sk-…1", fromEnv: false },
+        { id: "openai", name: "OpenAI", local: false, key: "sk-…2", fromEnv: false },
+        { id: "elevenlabs", name: "ElevenLabs", local: false, key: null, fromEnv: false, voice: true },
+      ] as ProviderInfo[]),
+      checkProvider: vi.fn(async (): Promise<ProviderCheck> => ({ status: "ok", models: [{ id: "small", name: "Small" }] })),
+    });
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.click(await screen.findByRole("button", { name: "Settings" }));
+    await me.click(screen.getByRole("button", { name: "Agents" }));
+    const rows = await screen.findByText("macOS converter");
+    const text = (label: string) => screen.getByText(label).parentElement!.textContent;
+    expect(text("Images")).toBe("ImagesOpenAI imagesReady");
+    expect(text("Voice")).toBe("VoiceElevenLabsAdd a key under Providers");
+    expect(text("Video")).toBe("VideomacOS converterReady");
+    expect(rows).toBeTruthy();
+    expect(within(await screen.findByRole("combobox", { name: "Code" })).queryByText("ElevenLabs")).toBeNull();
+    expect(fake.client.checkProvider).not.toHaveBeenCalledWith("elevenlabs");
+  });
 });
 
 describe("MCP servers", () => {
@@ -2962,6 +2988,39 @@ describe("storage", () => {
     await screen.findByText("no Finder");
     await me.click(screen.getByRole("button", { name: "Reveal in Finder" }));
     expect(fake.client.revealStorage).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps media for ever until a time is chosen, and says how many files went", async () => {
+    const fake = fakeClient();
+    const me = userEvent.setup();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.click(await screen.findByRole("button", { name: "Settings" }));
+    await me.click(screen.getByRole("button", { name: "Storage" }));
+    const choice = (await screen.findByRole("combobox", { name: "Keep large media" })) as HTMLSelectElement;
+    await waitFor(() => expect(choice.disabled).toBe(false));
+    expect(choice.value).toBe("0");
+    expect([...choice.options].map((each) => each.text)).toEqual(["Forever", "30 days", "90 days", "1 year"]);
+    expect(screen.queryByText(/Removed/)).toBeNull();
+    await me.selectOptions(choice, "30");
+    expect(fake.client.saveHousekeeping).toHaveBeenLastCalledWith(30);
+    expect(await screen.findByText("Removed 3 files.")).toBeTruthy();
+    await me.selectOptions(choice, "90");
+    expect(await screen.findByText("Removed 1 file.")).toBeTruthy();
+    await me.selectOptions(choice, "0");
+    await waitFor(() => expect(screen.queryByText(/Removed/)).toBeNull());
+  });
+
+  it("says so when the choice cannot be read or saved", async () => {
+    const fake = fakeClient();
+    fake.client.housekeeping.mockRejectedValueOnce(new Error("no file"));
+    fake.client.saveHousekeeping.mockRejectedValueOnce(new Error("disk full"));
+    const me = userEvent.setup();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.click(await screen.findByRole("button", { name: "Settings" }));
+    await me.click(screen.getByRole("button", { name: "Storage" }));
+    await screen.findByText("no file");
+    const choice = screen.getByRole("combobox", { name: "Keep large media" }) as HTMLSelectElement;
+    expect(choice.disabled).toBe(true);
   });
 
   it("says so when it cannot measure", async () => {

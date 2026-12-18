@@ -28,6 +28,7 @@ import { loadAgentSettings, saveAgentSettings } from "./agents.ts";
 import type { McpService } from "./mcp.ts";
 import { createActivity, firstName } from "./home.ts";
 import { AttachmentError, createAttachments } from "./attachments.ts";
+import { createHousekeeping } from "./housekeeping.ts";
 import { createMedia, MediaError } from "./media.ts";
 import { createJobs } from "./jobs.ts";
 import { createWatches } from "./watches.ts";
@@ -238,6 +239,9 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
   const attachments = createAttachments(storageRoot);
   const media = createMedia({ storageRoot, key: (name) => providers.key(name), room: (usd) => permissions.room(usd), ...(sendRequest ? { fetch: sendRequest } : {}), ...(converter ? { converter } : {}) });
   attachments.sweep((id) => store.mentions(id), clock(), 24 * 60 * 60_000);
+  const housekeeping = createHousekeeping(path.join(path.dirname(customFile), "housekeeping.json"));
+  // Only when the user chose a time: the default keeps everything.
+  if (housekeeping.days() > 0) media.sweep(housekeeping.days(), clock());
   /** The files a message names, checked: only ones that were stored, each once. */
   const attachedFiles = (ids: unknown): AttachedFile[] => {
     if (ids === undefined) return [];
@@ -701,6 +705,13 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
         } catch (error) {
           throw error instanceof HttpError ? error : new HttpError(400, (error as Error).message);
         }
+      }
+      case "GET housekeeping":
+        return sendJson(response, 200, { keepMediaDays: housekeeping.days() });
+      case "POST housekeeping": {
+        const saved = housekeeping.save((await readBody(request))["keepMediaDays"]);
+        if (saved === null) throw new HttpError(400, "unknown choice");
+        return sendJson(response, 200, { keepMediaDays: saved, removed: saved > 0 ? media.sweep(saved, clock()) : 0 });
       }
       case "GET bot-rules":
         return sendJson(response, 200, bot.rules());

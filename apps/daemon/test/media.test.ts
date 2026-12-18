@@ -1,4 +1,4 @@
-import { chmodSync, closeSync, existsSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
@@ -413,3 +413,26 @@ describe("trimming a video", () => {
   });
 });
 
+describe("housekeeping", () => {
+  it("removes what is older than the chosen days with its words, and nothing else", async () => {
+    const { media, folder } = setup({ converter: converter("ok", writes) });
+    const old = (await media.service.images(request, signal())).items;
+    const [recent] = (await media.service.trim({ source: video(), ...cut }, signal())).items;
+    const day = 86_400_000;
+    const aged = new Date(Date.now() - 40 * day);
+    for (const item of old) for (const file of readdirSync(folder).filter((name) => name.startsWith(item.id))) utimesSync(path.join(folder, file), aged, aged);
+    // Other files are not Tandem's to remove, and a link is not followed.
+    writeFileSync(path.join(folder, "notes.txt"), "mine");
+    utimesSync(path.join(folder, "notes.txt"), new Date(0), new Date(0));
+    const target = path.join(root, "linked.png");
+    writeFileSync(target, "x");
+    symlinkSync(target, path.join(folder, "00000000-0000-4000-8000-000000000000.png"));
+    expect(media.sweep(90, Date.now())).toBe(0);
+    expect(media.sweep(30, Date.now())).toBe(2);
+    expect(existsSync(target)).toBe(true);
+    expect(readdirSync(folder).sort()).toEqual(["00000000-0000-4000-8000-000000000000.png", `${recent!.id}.json`, `${recent!.id}.mp4`, "notes.txt"].sort());
+    expect(media.read(old[0]!.id)).toBeNull();
+    expect(media.read(recent!.id)).not.toBeNull();
+    expect(setup().media.sweep(30, Date.now())).toBe(0);
+  });
+});

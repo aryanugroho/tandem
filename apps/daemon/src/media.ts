@@ -330,6 +330,24 @@ export function createMedia({ storageRoot, key, room, fetch: get = fetch, conver
       }
       return target;
     },
+    /**
+     * Removes pictures, recordings and clips made more than `days` days before `now`, and the words kept beside them.
+     * Copies saved to a project's assets are separate files and stay. Returns how many files went.
+     */
+    sweep(days: number, now: number): number {
+      if (!existsSync(folder)) return 0;
+      let removed = 0;
+      for (const file of readdirSync(folder)) {
+        const [id, extension] = file.split(".");
+        if (!idPattern.test(id!) || !["png", "mp3", "mp4", "json"].includes(extension!)) continue;
+        const full = path.join(folder, file);
+        const stats = lstatSync(full);
+        if (!stats.isFile() || now - stats.mtimeMs <= days * 86_400_000) continue;
+        rmSync(full, { force: true });
+        if (extension !== "json") removed += 1;
+      }
+      return removed;
+    },
     /** What is kept is the user's, and stays whether or not a chat still shows it. */
     list: () => (existsSync(folder) ? readdirSync(folder).filter((file) => /\.(png|mp3|mp4)$/.test(file)).length : 0),
   };

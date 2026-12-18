@@ -113,6 +113,8 @@ export function createClient(daemon: Connection, fetcher: typeof fetch = fetch) 
     removeJob: (id: string) => json(`/jobs/${id}/remove`, {}),
     botRules: () => json<BotRules>("/bot-rules"),
     saveBotRules: (change: Partial<BotRules>) => json<BotRules>("/bot-rules", change),
+    housekeeping: () => json<Housekeeping>("/housekeeping"),
+    saveHousekeeping: (keepMediaDays: number) => json<Housekeeping & { removed: number }>("/housekeeping", { keepMediaDays }),
     botPrefs: () => json<BotPrefs>("/bot-prefs"),
     saveBotPrefs: (change: Partial<BotPrefs>) => json<BotPrefs>("/bot-prefs", change),
     events: (id: string, after = 0) => json<StoredEvent[]>(`/sessions/${id}/events?after=${after}`),
@@ -182,5 +184,8 @@ export function createClient(daemon: Connection, fetcher: typeof fetch = fetch) 
       stream(`/sessions/${id}/continue`, { runtime, model, from }, onEvent),
   };
 }
+
+/** How long pictures, recordings and clips stay in storage; 0 is for ever. */
+export type Housekeeping = { keepMediaDays: number };
 
 export type Client = ReturnType<typeof createClient>;

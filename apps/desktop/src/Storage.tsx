@@ -1,4 +1,4 @@
-import type { StorageUse } from "@tandem/core";
+import { mediaKeepDays, type StorageUse } from "@tandem/core";
 import { Folder, FolderOpen, HardDrive, Import as ImportIcon } from "@wonderblok/icons/react";
 import { useEffect, useState } from "react";
 import type { Client } from "./api.ts";
@@ -24,6 +24,14 @@ function Always({ title, about }: { title: string; about: string }) {
 export function Storage({ client, onImport, onError }: { client: Client; onImport(): void; onError(cause: unknown): void }) {
   const [use, setUse] = useState<StorageUse>();
   useEffect(() => void client.storage().then(setUse, onError), [client, onError]);
+  const [keep, setKeep] = useState<number>();
+  const [removed, setRemoved] = useState<number | null>(null);
+  useEffect(() => void client.housekeeping().then((found) => setKeep(found.keepMediaDays), onError), [client, onError]);
+  const choose = (days: number) =>
+    client.saveHousekeeping(days).then((saved) => {
+      setKeep(saved.keepMediaDays);
+      setRemoved(saved.removed);
+    }, onError);
   if (!use) return <p className="text-ui-meta text-ink-2">Measuring the storage folder…</p>;
   return (
     <>
@@ -81,6 +89,31 @@ export function Storage({ client, onImport, onError }: { client: Client; onImpor
             </ul>
           </div>
         </div>
+      </section>
+      <section aria-label="Housekeeping" className="flex flex-col gap-space-2">
+        <h3 className="text-ui-label text-ink-2">Housekeeping</h3>
+        <div className="flex flex-col divide-y divide-line rounded-radius-ml border border-line">
+          <div className="flex flex-wrap items-center justify-between gap-space-3 p-space-3">
+            <div>
+              <p>Keep large media</p>
+              <p className="text-ui-meta text-ink-2">Pictures, recordings and clips older than this are removed from storage. Copies you saved to a project stay.</p>
+            </div>
+            <select
+              aria-label="Keep large media"
+              value={keep ?? 0}
+              disabled={keep === undefined}
+              onChange={(event) => void choose(Number(event.target.value))}
+              className="rounded-radius-md border border-line bg-surface px-space-2"
+            >
+              {mediaKeepDays.map((days) => (
+                <option key={days} value={days}>
+                  {days === 0 ? "Forever" : days === 365 ? "1 year" : `${days} days`}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+        {removed !== null && removed > 0 && <p className="text-ui-meta text-ink-2">Removed {removed} {removed === 1 ? "file" : "files"}.</p>}
       </section>
     </>
   );

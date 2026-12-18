@@ -1906,3 +1906,53 @@ describe("pictures", () => {
     });
   });
 });
+
+describe("housekeeping", () => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  const aged = new Date(Date.now() - 100 * 86_400_000);
+  const mediaFolder = (storage: string) => path.join(storage, "artifacts", "media");
+  const oldPicture = (storage: string) => {
+    mkdirSync(mediaFolder(storage), { recursive: true });
+    for (const file of [`${id}.png`, `${id}.json`]) {
+      writeFileSync(path.join(mediaFolder(storage), file), "x");
+      utimesSync(path.join(mediaFolder(storage), file), aged, aged);
+    }
+  };
+
+  it("keeps everything until a time is chosen, takes only the allowed times, and removes at once what is older", async () => {
+    const data = path.join(root, "hk-data");
+    const storage = path.join(root, "hk-storage");
+    const own = await start({ dataDirectory: data, storageRoot: storage, userHome: root, provider, keychain: fakeKeychain().run, fetch: listing, env: {} });
+    const previous = daemon;
+    daemon = own;
+    try {
+      expect((await call("/housekeeping")).body).toEqual({ keepMediaDays: 0 });
+      oldPicture(storage);
+      expect((await call("/housekeeping", { body: { keepMediaDays: 0 } })).body).toEqual({ keepMediaDays: 0, removed: 0 });
+      expect(existsSync(path.join(mediaFolder(storage), `${id}.png`))).toBe(true);
+      for (const bad of [7, "30", null, undefined]) expect((await call("/housekeeping", { body: { keepMediaDays: bad } })).status).toBe(400);
+      expect((await call("/housekeeping", { body: { keepMediaDays: 90 } })).body).toEqual({ keepMediaDays: 90, removed: 1 });
+      expect(existsSync(path.join(mediaFolder(storage), `${id}.png`))).toBe(false);
+      expect(existsSync(path.join(mediaFolder(storage), `${id}.json`))).toBe(false);
+      expect((await call("/housekeeping")).body).toEqual({ keepMediaDays: 90 });
+      expect(statSync(path.join(data, "housekeeping.json")).mode & 0o777).toBe(0o600);
+    } finally {
+      daemon = previous;
+      await own.stop();
+    }
+  });
+
+  it("sweeps when the daemon starts, but only for a time the user chose; a broken file means for ever", async () => {
+    const data = path.join(root, "hk2-data");
+    const storage = path.join(root, "hk2-storage");
+    mkdirSync(data, { recursive: true });
+    oldPicture(storage);
+    for (const [content, kept] of [['{"keepMediaDays":7}', true], ["not json", true], ['{"keepMediaDays":30}', false]] as const) {
+      writeFileSync(path.join(data, "housekeeping.json"), content);
+      const own = await start({ dataDirectory: data, storageRoot: storage, userHome: root, provider, keychain: fakeKeychain().run, fetch: listing, env: {} });
+      await own.stop();
+      expect(existsSync(path.join(mediaFolder(storage), `${id}.png`))).toBe(kept);
+    }
+  });
+});
+

@@ -8,6 +8,9 @@ const row = "flex min-h-[52px] items-center gap-space-3 px-space-3 py-space-2 [&
 
 const kinds = [["code", "Code"], ["research", "Research"]] as const;
 
+/** What makes pictures, speech and clips. Each has one maker for now, so there is nothing to choose; a key is its only setting. */
+const media = [["Images", "OpenAI images", "openai"], ["Voice", "ElevenLabs", "elevenlabs"], ["Video", "macOS converter", null]] as const;
+
 /** How the coordinator plans and hands work to threads. */
 export function Agents({ client, onError }: { client: Client; onError(cause: unknown): void }) {
   const [settings, setSettings] = useState<AgentSettings>();
@@ -16,7 +19,9 @@ export function Agents({ client, onError }: { client: Client; onError(cause: unk
     client.agents().then(setSettings, onError);
     client.model().then((found) => setModel(found.model), onError);
   }, [client, onError]);
-  const [providers] = useProviders(client, onError);
+  const [everyone] = useProviders(client, onError, true);
+  // Models to route to come from the chat providers only; the voice provider is listed under media.
+  const providers = everyone.filter((provider) => !provider.voice);
   const [runtimes, setRuntimes] = useState<RuntimeChoice[]>([]);
   useEffect(() => void client.runtimes().then(setRuntimes, onError), [client, onError]);
   const installed = runtimes.filter((each) => each.installed);
@@ -113,6 +118,16 @@ export function Agents({ client, onError }: { client: Client; onError(cause: unk
               {choice(label, rule?.to ?? "", "Coordinator's model", (to) => set(to, rule?.then ?? ""))}
               <span className="text-ui-meta text-ink-2">then</span>
               {choice(`${label}, then`, rule?.then ?? "", "None", (then) => set(rule!.to, then), !rule)}
+            </div>
+          );
+        })}
+        {media.map(([label, uses, provider]) => {
+          const ready = provider === null || everyone.find((each) => each.id === provider)?.key != null;
+          return (
+            <div key={label} className={row}>
+              <span className="mr-auto">{label}</span>
+              <span>{uses}</span>
+              <span className="text-ui-meta text-ink-2">{ready ? "Ready" : "Add a key under Providers"}</span>
             </div>
           );
         })}
