@@ -1,3 +1,4 @@
+import type { GoalCheck, GoalResult } from "./goal.ts";
 import type { HatName } from "./watch.ts";
 export type FileTouch = { path: string; access: "read" | "write" };
 
@@ -78,6 +79,12 @@ export type AgentEvent =
   | { type: "compacted"; count: number; tokensBefore: number; tokensAfter: number; summary: string }
   | { type: "plan"; planId: string; tasks: PlanTask[] }
   | { type: "plan-answer"; planId: string; approved: boolean }
+  /** What the work is for, checked when it ends. `planId`: the plan whose threads it waits for; without one it is the conversation's. */
+  | { type: "goal"; goalId: string; text: string; checks: GoalCheck[]; planId?: string }
+  /** The outcome of every check, in order; each check run replaces the one before. */
+  | { type: "goal-check"; goalId: string; results: GoalResult[] }
+  /** The user takes the goal as unmet and lets the run end. */
+  | { type: "goal-answer"; goalId: string }
   /** An action the policy will not take on its own; the run waits for the user. */
   | { type: "approval"; approvalId: string; tool: string; path: string; reason: string; preview: string; argv?: string[]; /** `always` can be answered: the server gets a saved rule. */ remember?: boolean }
   /** `revision` is the project's state when it was answered; a rule saved from it goes stale after that. */
@@ -306,5 +313,6 @@ export type BotRules = {
 };
 
 export const defaultBotRules: BotRules = { read: "own", ownBranches: "own", outward: "ask" };
+export * from "./goal.ts";
 export * from "./schedule.ts";
 export * from "./watch.ts";

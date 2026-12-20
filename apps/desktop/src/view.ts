@@ -1,3 +1,4 @@
+import { type GoalState, goalsOf } from "@tandem/core";
 import type { Attachment, TaskStatus, ThreadWorktree, AgentEvent, FileTouch, Answer, HatName, MediaSet, PlanTask, ToolCall, Variant } from "@tandem/core";
 import type { StoredEvent } from "@tandem/store";
 
@@ -81,7 +82,7 @@ export type Item =
   | { kind: "handoff"; seq: number; from: string; to: string };
 
 /** `cost` is null once any part of the conversation ran on a model without a known price. */
-export type View = { items: Item[]; threads: Map<string, ThreadView>; tokens: number; cost: number | null };
+export type View = { items: Item[]; threads: Map<string, ThreadView>; tokens: number; cost: number | null; goals: GoalState[] };
 
 /** Everything the chat and the threads panel show, built from the session's event log. */
 export function deriveView(events: StoredEvent[], running: boolean): View {
@@ -273,7 +274,7 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
 
   // A thread with no end in a session that is not working was cut off with the daemon.
   if (!running) for (const thread of threads.values()) if (thread.status === "running") thread.status = "interrupted";
-  return { items, threads, tokens, cost };
+  return { items, threads, tokens, cost, goals: goalsOf(events.map((stored) => stored.event)) };
 }
 
 /** A path under the home folder, the way people read it. */

@@ -80,7 +80,7 @@ Milestones here are a plan, not the PRD's contract.
 | pa0j2X | Threads in parallel, sharing findings | G4 | partial | Running N of M, Waiting, Start now (slice 2); thread menu, "Shared between threads" (finding, from → to) and "Passed a finding" chat rows (slice 4); the menu is a simple popover, not the canvas icons |
 | 4hcEGf | v3 · Needs you dock | M2 | partial | Dock above the composer built (keyboard pick, Save & next sends several at once, skip, dismiss, undo, reopen; ⌘J jumps to it). Missing: Home opens the same card instead of the thread |
 | QV7Vxd | v3 · Plan card before it starts | M3 | todo | Goal, roles, provider and quota share per thread, concurrency, verifier, Approve/Edit/Reject |
-| YcZYvY | v3 · Goal and progress | M3 | todo | `/goal`, progress strip, goal check card |
+| YcZYvY | v3 · Goal and progress | M3 | partial | `/goal` (checks split on lines or `;`, `$ ` runs a command in the thread checkout), strip with "N of M checks", goal check card (Keep going, Accept as unmet). Missing: the plan strip does not yet show the goal bar inside the plan card |
 | 17ogXN | v3 · Verifier on another model family | M5 | todo | Verifier role, different-family rule, same-family card |
 | Bw8lt2 | v3 · Tandem Bot · PR autofix | M9 | todo | PR autofix job, push approval card |
 

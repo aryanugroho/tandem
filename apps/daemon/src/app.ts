@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
 import { homedir, tmpdir } from "node:os";
@@ -6,8 +7,8 @@ import { type Attachment, type ImportMode, maxAttachmentBytes, maxAttachmentsPer
 import type { Roots } from "@tandem/importers";
 import { createImports } from "./imports.ts";
 import { holdsWork, storageUse } from "./storage.ts";
-import { type Contender, findInstructions, findProgram, type PreparedRuntime, type Runtime, runtimes as installable, type SteerKind, runAcp, signInCommand, runTurn } from "@tandem/agent";
-import { type AgentEvent, type Answer, cardOf, describeSchedule, type HatName, hatOf, isHat, lastRun, type ModelProvider, nextRun, parseSchedule, type ProjectSettings, replyLanguages, type UndoMode, type WatchEvent, type WatchKind, watchKinds } from "@tandem/core";
+import { type Contender, findInstructions, findProgram, type PreparedRuntime, type Runtime, runtimes as installable, type SteerKind, runAcp, signInCommand, runTurn, type TurnOptions } from "@tandem/agent";
+import { type AgentEvent, type Answer, cardOf, describeSchedule, goalSettled, goalsOf, type GoalState, parseGoal, showCheck, type HatName, hatOf, isHat, lastRun, type ModelProvider, nextRun, parseSchedule, type ProjectSettings, replyLanguages, type UndoMode, type WatchEvent, type WatchKind, watchKinds } from "@tandem/core";
 import { isModelSpec, type KeyName, providerNames, voiceProviders } from "@tandem/providers";
 import { addMemory, editMemory, type Job, listMemory, removeMemory, type Store, type Watch } from "@tandem/store";
 import {
@@ -169,10 +170,29 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
     },
     ended(sessionId, planId, text) {
       if (running.has(sessionId)) waitingReports.set(sessionId, [...(waitingReports.get(sessionId) ?? []), { planId, text }]);
-      else void turn(sessionId, "", undefined, undefined, () => {}, false, undefined, undefined, [], true, { planId, text });
+      else void turn(sessionId, "", undefined, undefined, () => {}, false, undefined, undefined, [], true, { planId, text }, openGoal(sessionId, planId));
     },
   });
   const working = (sessionId: string) => running.has(sessionId) || background.working(sessionId);
+  /** The goals of a conversation, from what it has recorded. */
+  const goals = (sessionId: string) => goalsOf(store.events(sessionId).map((stored) => stored.event));
+  /** The goal of this plan that is not settled yet, as a check to run before the reports go to the coordinator. */
+  function openGoal(sessionId: string, planId: string) {
+    const goal = goals(sessionId).find((each) => each.planId === planId && !goalSettled(each));
+    return goal ? checking(sessionId, goal, false) : undefined;
+  }
+  /** What a check of this goal needs: what the ended threads reported, and the checkout of the last one that changed files. */
+  const checking = (sessionId: string, goal: GoalState, only: boolean): NonNullable<TurnOptions["goal"]> => {
+    const ended = store.threads(sessionId).filter((thread) => thread.status !== "running" && thread.result !== "");
+    const worktree = ended.map((thread) => store.worktree(thread.id)?.worktree).findLast((each) => each);
+    return {
+      goalId: goal.goalId,
+      checks: goal.checks,
+      evidence: ended.slice(-6).map((thread) => `## ${thread.title} (${thread.status})\n${thread.result.slice(-2000)}`).join("\n\n"),
+      worktree,
+      ...(only ? { only } : {}),
+    };
+  };
   /** No one is waiting on these any more: every question of this conversation, or of one thread, counts as a no. */
   const refuse = (sessionId: string, threadId?: string) => {
     for (const [id, waiting] of approvals) {
@@ -211,7 +231,7 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
   };
 
   /** Runs one turn to the end. It keeps going if the client leaves; only cancel stops it. */
-  async function turn(sessionId: string, message: string, runtime: PreparedRuntime | undefined, chosenModel: string | undefined, write: (line: string) => void, resume = false, from?: string, hat?: HatName, attached: AttachedFile[] = [], asBackground = false, reports?: { planId: string; text: string }): Promise<void> {
+  async function turn(sessionId: string, message: string, runtime: PreparedRuntime | undefined, chosenModel: string | undefined, write: (line: string) => void, resume = false, from?: string, hat?: HatName, attached: AttachedFile[] = [], asBackground = false, reports?: { planId: string; text: string }, goal?: TurnOptions["goal"]): Promise<void> {
     const controller = new AbortController();
     running.set(sessionId, controller);
     const end = Promise.withResolvers<void>();
@@ -260,6 +280,7 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
         ...(runtime ? { runtime } : {}),
         ...(asBackground ? { background: { start: (planId: string, jobs: Parameters<typeof background.start>[2]) => background.start(sessionId, planId, jobs), steer: (title: string, text: string, kind?: SteerKind) => background.steer(sessionId, title, text, kind), report: () => background.report(sessionId) } } : {}),
         ...(reports ? { reports } : {}),
+        ...(goal ? { goal } : {}),
         ...(servers ? { mcp: servers } : {}),
         agents: loadAgentSettings(agentsFile),
         media: media.service,
@@ -290,7 +311,7 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
       end.resolve();
       // What threads reported while this turn ran goes to the coordinator now.
       const next = waitingReports.get(sessionId)?.shift();
-      if (next && !stopping) void turn(sessionId, "", undefined, undefined, () => {}, false, undefined, undefined, [], true, next);
+      if (next && !stopping) void turn(sessionId, "", undefined, undefined, () => {}, false, undefined, undefined, [], true, next, openGoal(sessionId, next.planId));
     }
   }
 
@@ -927,6 +948,40 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
         refuse(id!);
         waitingReports.delete(id!);
         return sendJson(response, 200, { ok: true });
+      case "POST sessions/:id/goal": {
+        session(id!);
+        const said = text((await readBody(request))["text"], "text");
+        const checks = (() => {
+          try {
+            return parseGoal(said);
+          } catch (error) {
+            throw new HttpError(400, (error as Error).message);
+          }
+        })();
+        // The goal is kept in the transcript, so a secret typed into it is not kept.
+        if (checks.some((check) => redact(showCheck(check)) !== showCheck(check))) throw new HttpError(400, "this looks like it holds a secret, which is never kept in a goal");
+        const goalId = randomUUID();
+        // A goal set while a plan runs waits for that plan's threads; otherwise it is checked when asked.
+        const planId = background.state(id!).running[0]?.planId;
+        store.addEvent(id!, null, { type: "goal", goalId, text: checks.map(showCheck).join(" · "), checks, ...(planId ? { planId } : {}) });
+        return sendJson(response, 200, { goalId });
+      }
+      case "POST sessions/:id/goal-check":
+      case "POST sessions/:id/goal-accept": {
+        session(id!);
+        const goalId = text((await readBody(request))["goalId"], "goalId");
+        const goal = goals(id!).find((each) => each.goalId === goalId);
+        if (!goal) throw new HttpError(404, "unknown goal");
+        if (action === "goal-accept") {
+          store.addEvent(id!, null, { type: "goal-answer", goalId });
+          return sendJson(response, 200, { ok: true });
+        }
+        if (running.has(id!)) throw new HttpError(409, "this conversation is already working");
+        response.writeHead(200, { "content-type": "application/x-ndjson" });
+        await turn(id!, "", undefined, undefined, (line) => void (response.destroyed || response.write(line)), false, undefined, undefined, [], false, undefined, checking(id!, goal, true));
+        response.end();
+        return;
+      }
       case "POST threads/:id/messages": {
         const found = store.worktree(id!);
         if (!found) throw new HttpError(404, "unknown thread");

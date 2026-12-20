@@ -1,4 +1,4 @@
-import { type BotPrefs, type BotRules, defaultBotPrefs } from "@tandem/core";
+import { type BotPrefs, type BotRules, defaultBotPrefs, parseGoal } from "@tandem/core";
 import { type AgentSettings, defaultGuard, defaultPermissions, heldBack, type PermissionSettings, type Quota, type QuotaReading, type ProviderCheck, type ProviderInfo, type Spend } from "@tandem/core";
 import type { AgentEvent, Artifact, CheckpointFile, Home, ImportFound, ImportResult, Message, StorageUse, SearchResults } from "@tandem/core";
 import type { Memory, Rule, StoredEvent } from "@tandem/store";
@@ -81,6 +81,13 @@ function fakeClient(overrides: Partial<Client> = {}) {
     cancel: vi.fn(async () => ({})),
     stopThread: vi.fn(async () => ({})),
     pauseThread: vi.fn(async () => ({})),
+    setGoal: vi.fn(async (_id: string, text: string) => {
+      // The daemon refuses what it cannot parse; the stand-in only refuses nothing.
+      log.push(stored({ type: "goal", goalId: "g1", text, checks: parseGoal(text) }));
+      return { goalId: "g1" };
+    }),
+    checkGoal: vi.fn(async (_id: string, _goalId: string, _onEvent: (event: StoredEvent) => void) => {}),
+    acceptGoal: vi.fn(async (_id: string, goalId: string) => (log.push(stored({ type: "goal-answer", goalId })), {})),
     startWaiting: vi.fn(async () => ({})),
     addTask: vi.fn(async () => ({})),
     approve: vi.fn(async () => ({})),
@@ -308,6 +315,93 @@ describe("the app", () => {
     expect(screen.getByRole("combobox")).toHaveProperty("value", "p1");
     await me.selectOptions(screen.getByRole("combobox"), "");
     expect(screen.getByText("A plain chat, without a project.")).toBeTruthy();
+  });
+
+  it("sets a goal with /goal, shows how far it is, and does not end until it is met or accepted as unmet", async () => {
+    const fake = fakeClient({ projects: vi.fn(async () => []) });
+    fake.sessions.push({ id: "s1", projectId: null, title: "old chat" });
+    fake.log.push(user("old chat"), stored({ type: "plan", planId: "p", tasks: [{ title: "Trace", brief: "b" }] }), stored({ type: "plan-answer", planId: "p", approved: true }), stored({ type: "thread-start", title: "Trace", brief: "b" }, "t1"), stored({ type: "thread-end", status: "completed" }, "t1"));
+    const me = userEvent.setup();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.click(await screen.findByRole("button", { name: "old chat" }));
+    const box = await screen.findByRole("textbox", { name: /message/i });
+    // The goal belongs to the plan that ran, so the plan is not complete until it is met.
+    fake.client.setGoal.mockImplementationOnce(async (_id: string, text: string) => {
+      fake.log.push(stored({ type: "goal", goalId: "g1", text, checks: parseGoal(text), planId: "p" }));
+      return { goalId: "g1" };
+    });
+    // Not what the model is sent: the daemon keeps it.
+    await me.type(box, "/goal the restore bug is gone; $ pnpm test{Enter}");
+    expect(fake.client.setGoal).toHaveBeenCalledWith("s1", "the restore bug is gone; $ pnpm test");
+    expect(fake.client.send).not.toHaveBeenCalled();
+    const strip = await screen.findByRole("region", { name: "Goal" });
+    expect(within(strip).getByText(/not checked yet/)).toBeTruthy();
+    expect(screen.getByText(/not complete until its goal is met/)).toBeTruthy();
+    // A check streams its events in; one that comes after the user went elsewhere is not shown here.
+    fake.client.checkGoal.mockImplementationOnce(async (_id: string, _goalId: string, onEvent: (event: StoredEvent) => void) => onEvent(stored({ type: "text", text: "checking" })));
+    await me.click(within(strip).getByRole("button", { name: "Check now" }));
+    expect(fake.client.checkGoal).toHaveBeenCalledWith("s1", "g1", expect.any(Function));
+    fake.log.push(stored({ type: "goal-check", goalId: "g1", results: [{ passed: true, note: "judged met" }, { passed: false, note: "exit code 1" }] }));
+    await me.click(within(strip).getByRole("button", { name: "Check now" }));
+    const card = await screen.findByRole("region", { name: "Goal check" });
+    expect(within(card).getByText("exit code 1")).toBeTruthy();
+    expect(within(strip).getByText("1 of 2 checks")).toBeTruthy();
+    await me.click(within(card).getByRole("button", { name: "Keep going" }));
+    expect(fake.client.send).toHaveBeenCalledWith("s1", expect.stringContaining("Not passing: $ pnpm test (exit code 1)"), expect.any(Function), undefined, undefined);
+    // While it works the card waits; when it stops, the goal is still open.
+    expect(screen.queryByRole("region", { name: "Goal check" })).toBeNull();
+    await fake.finish();
+    await me.click(await screen.findByRole("button", { name: "Accept as unmet" }));
+    expect(fake.client.acceptGoal).toHaveBeenCalledWith("s1", "g1");
+    await vi.waitFor(() => expect(screen.queryByRole("region", { name: "Goal check" })).toBeNull());
+    expect(within(strip).getByText("accepted as unmet")).toBeTruthy();
+    expect(within(strip).queryByRole("button", { name: "Check now" })).toBeNull();
+  });
+
+  it("says so when /goal has no chat yet", async () => {
+    const fake = fakeClient({ projects: vi.fn(async () => []) });
+    const me = userEvent.setup();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.type(await screen.findByRole("textbox"), "/goal x{Enter}");
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Start the work first/);
+    expect(fake.client.setGoal).not.toHaveBeenCalled();
+  });
+
+  it("says so when the daemon refuses the goal, and when a check cannot run", async () => {
+    const fake = fakeClient({ projects: vi.fn(async () => []) });
+    const me = userEvent.setup();
+    fake.sessions.push({ id: "s1", projectId: null, title: "old chat" });
+    fake.log.push(user("old chat"));
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.click(await screen.findByRole("button", { name: "old chat" }));
+    fake.client.setGoal.mockRejectedValueOnce(new Error("say what the goal is"));
+    await me.type(await screen.findByRole("textbox", { name: /message/i }), "/goal{Enter}");
+    expect((await screen.findByRole("alert")).textContent).toBe("say what the goal is");
+    // What was typed stays in the box when the goal is refused.
+    await me.clear(screen.getByRole("textbox", { name: /message/i }));
+    await me.type(screen.getByRole("textbox", { name: /message/i }), "/goal done{Enter}");
+    fake.client.checkGoal.mockRejectedValueOnce(new Error("already working"));
+    await me.click(await screen.findByRole("button", { name: "Check now" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("already working");
+  });
+
+  it("leaves the screen alone when a goal check ends after the user went to another chat", async () => {
+    const fake = fakeClient({ projects: vi.fn(async () => []) });
+    fake.sessions.push({ id: "s1", projectId: null, title: "old chat" }, { id: "s2", projectId: null, title: "other chat" });
+    fake.log.push(user("old chat"));
+    const done = Promise.withResolvers<void>();
+    fake.client.checkGoal.mockImplementationOnce(() => done.promise);
+    const me = userEvent.setup();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.click(await screen.findByRole("button", { name: "old chat" }));
+    await me.type(await screen.findByRole("textbox", { name: /message/i }), "/goal it works{Enter}");
+    await me.click(await screen.findByRole("button", { name: "Check now" }));
+    await me.click(await screen.findByRole("button", { name: "other chat" }));
+    const lists = fake.client.sessions.mock.calls.length;
+    done.resolve();
+    // The app lists the chats again once the check ends.
+    await vi.waitFor(() => expect(fake.client.sessions.mock.calls.length).toBeGreaterThan(lists));
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("answers an approval, a question and a plan from the dock above the composer, all at once", async () => {

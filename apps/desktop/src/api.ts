@@ -126,6 +126,11 @@ export function createClient(daemon: Connection, fetcher: typeof fetch = fetch) 
     pauseThread: (threadId: string, paused: boolean) => json(`/threads/${threadId}/pause`, { paused }),
     addTask: (threadId: string, text: string) => json(`/threads/${threadId}/messages`, { text }),
     /** Starts a thread that waits for a free place, now. */
+    /** Sets the goal of the work: checks separated by lines or `;`, a command when it starts with `$ `. */
+    setGoal: (id: string, text: string) => json<{ goalId: string }>(`/sessions/${id}/goal`, { text }),
+    /** Runs the goal's checks now, through the same approvals as any command. */
+    checkGoal: (id: string, goalId: string, onEvent: (event: StoredEvent) => void) => stream(`/sessions/${id}/goal-check`, { goalId }, onEvent),
+    acceptGoal: (id: string, goalId: string) => json(`/sessions/${id}/goal-accept`, { goalId }),
     startWaiting: (id: string, planId: string, index: number) => json(`/sessions/${id}/start-waiting`, { planId, index }),
     /** Plans take yes or no; actions also take "turn". */
     approve: (id: string, approved: boolean | Answer) =>

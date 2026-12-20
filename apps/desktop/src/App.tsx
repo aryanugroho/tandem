@@ -11,6 +11,7 @@ import { ChangesPanel } from "./Changes.tsx";
 import { Transcript } from "./Chat.tsx";
 import { needsOf, type Value } from "./dock.ts";
 import { NeedsDock } from "./NeedsDock.tsx";
+import { GoalCard, GoalStrip } from "./Goal.tsx";
 import { Composer } from "./Composer.tsx";
 import { HomeScreen } from "./Home.tsx";
 import { Jobs } from "./Jobs.tsx";
@@ -26,6 +27,7 @@ import { Companion } from "./Companion.tsx";
 import type { Shell } from "./connect.ts";
 import { DaemonStatus } from "./Daemon.tsx";
 import { lastChatKey, openTo, useCompanion } from "./prefs.ts";
+import { goalSettled, showCheck } from "@tandem/core";
 import { compactCount, deriveView, type FindingItem, tilde, spent, type Source } from "./view.ts";
 import { filled, open, openWindows, resetText, usedText } from "./windows.ts";
 
@@ -192,8 +194,41 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
   );
 
   // `from` carries the threads held on that agent on, instead of sending a message.
+  /** `/goal`: what the work is for, checked when it ends. It goes to the daemon, not to the model. */
+  const setGoal = async (said: string, clear?: () => void) => {
+    const id = shown.current;
+    if (!id) return fail(new Error("Start the work first, then set its goal with /goal.")), false;
+    try {
+      await client.setGoal(id, said);
+      clear?.();
+      await catchUp(id);
+      return true;
+    } catch (cause) {
+      return fail(cause), false;
+    }
+  };
+  const checkGoal = async (goalId: string) => {
+    // The strip is only drawn in a chat that is open.
+    const id = shown.current!;
+    setError("");
+    setRunning(true);
+    setStreaming(true);
+    try {
+      await client.checkGoal(id, goalId, (event) => shown.current === id && setEvents((known) => merge(known, [event])));
+    } catch (cause) {
+      fail(cause);
+    } finally {
+      if (shown.current === id) {
+        setStreaming(false);
+        await catchUp(id);
+      }
+      await refresh();
+    }
+  };
   const send = async (text: string, on = runtime, from?: string, hat?: HatName, files: File[] = [], clear?: () => void): Promise<boolean> => {
     setError("");
+    const goal = /^\/goal(?:\s+([\s\S]*))?$/.exec(text.trim());
+    if (goal && !from && !hat) return setGoal(goal[1] ?? "", clear);
     try {
       // The daemon checks and keeps each file; a refused one stops the message before it goes.
       // Before the chat is made: the composer is drawn again once it is, and would lose what is in it.
@@ -423,6 +458,8 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
   const view = deriveView(events, running || working);
   const project = projects.find((candidate) => candidate.id === projectId);
   const threads = [...view.threads.values()];
+  // The newest goal is the one that counts.
+  const goal = view.goals.at(-1);
   const review = view.items.flatMap((item) => (item.kind === "changes" && item.checkpoint === reviewing ? [item] : []))[0];
   const unread = readUpTo === null ? 0 : view.items.filter((item) => item.seq > readUpTo).length;
   // The fullest window of an outside agent once it is worth saying.
@@ -818,6 +855,7 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
             <div className="relative flex min-h-0 flex-1 flex-col">
               {/* Covered rather than removed, so that the chat keeps its place. */}
               <div inert={covered} className="flex min-h-0 flex-1 flex-col">
+                {goal && <GoalStrip goal={goal} busy={running} onCheck={(goalId) => void checkGoal(goalId)} />}
                 <div
                   ref={chat}
                   onScroll={({ currentTarget }) => scrolled(currentTarget)}
@@ -898,6 +936,17 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
                       <LoaderCircle size={12} className="animate-[spin_3.2s_linear_infinite] text-accent" aria-hidden="true" />
                       Working
                     </p>
+                  )}
+                  {goal && goal.results !== null && !goalSettled(goal) && !(running || working) && (
+                    <GoalCard
+                      goal={goal}
+                      onKeepGoing={(each) =>
+                        void send(
+                          `The goal is not met yet: ${each.text}. Not passing: ${each.checks.flatMap((check, index) => (each.results![index]!.passed ? [] : [`${showCheck(check)} (${each.results![index]!.note})`])).join("; ")}. Keep working until every check passes.`,
+                        )
+                      }
+                      onAccept={(goalId) => void client.acceptGoal(sessionId!, goalId).then(() => catchUp(sessionId!), fail)}
+                    />
                   )}
                   {!atBot && (
                     <NeedsDock

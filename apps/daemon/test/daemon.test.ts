@@ -510,6 +510,11 @@ function scripted(lines: ModelEvent[][], threadFirst?: ModelEvent[], consulted =
       yield { type: "text", text: consulted };
       return;
     }
+    // The judge of a goal's claim.
+    if ((request as { system: string }).system.startsWith("You judge whether")) {
+      yield { type: "text", text: "PASS: it holds" };
+      return;
+    }
     gate.threads++;
     if (threadFirst && gate.threads === 1) {
       yield* threadFirst;
@@ -724,6 +729,57 @@ describe("threads in the background", () => {
     // It has ended, so there is nothing to pause.
     expect((await pause({ paused: true })).status).toBe(409);
     await until(async () => !(await call(`/sessions/${id}`)).body.working);
+  });
+
+  it("keeps a goal, checks it when asked, and lets the user accept it as unmet", async () => {
+    scripted([text("Fine.")]);
+    const id = await newSession();
+    const goal = (body: unknown, target = id) => call(`/sessions/${target}/goal`, { body });
+    expect((await goal({ text: "x" }, "nobody")).status).toBe(404);
+    expect((await goal({ text: "  ; " })).status).toBe(400);
+    expect((await goal({ text: 7 })).status).toBe(400);
+    expect((await goal({ text: "token sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789 is not in logs" })).body.error).toMatch(/secret/);
+    const made = await goal({ text: "restore keeps dirty files" });
+    expect(made.status).toBe(200);
+    const goalId = made.body.goalId as string;
+    expect((await eventsOf(id)).find((entry) => entry.event.type === "goal")!.event).toMatchObject({ goalId, text: "restore keeps dirty files", checks: [{ kind: "claim", text: "restore keeps dirty files" }] });
+    // Nothing runs, so it is the conversation's own: no plan is named.
+    expect((await eventsOf(id)).find((entry) => entry.event.type === "goal")!.event).not.toHaveProperty("planId");
+
+    expect((await call(`/sessions/${id}/goal-check`, { body: { goalId: "nobody" } })).status).toBe(404);
+    const checked = await call(`/sessions/${id}/goal-check`, { body: { goalId } });
+    expect(checked.status).toBe(200);
+    expect((await eventsOf(id)).find((entry) => entry.event.type === "goal-check")!.event).toMatchObject({ goalId, results: [{ passed: true, note: "it holds" }] });
+
+    expect((await call(`/sessions/${id}/goal-accept`, { body: { goalId: "nobody" } })).status).toBe(404);
+    expect((await call(`/sessions/${id}/goal-accept`, { body: { goalId } })).status).toBe(200);
+    expect(await types(id)).toContain("goal-answer");
+  });
+
+  it("checks a goal set while a plan runs when its threads have ended, before the coordinator reads the reports", async () => {
+    const run = scripted([plan("Trace"), text("Started it.")]);
+    const id = await newSession();
+    await begin(id);
+    await until(async () => run.gate.threads === 1);
+    const goalId = (await call(`/sessions/${id}/goal`, { body: { text: "it works" } })).body.goalId as string;
+    // The thread is running, so the goal waits for its plan.
+    expect((await eventsOf(id)).find((entry) => entry.event.type === "goal")!.event).toMatchObject({ planId: expect.any(String) });
+    run.release();
+    await until(async () => (await types(id)).includes("goal-check"));
+    await until(async () => !(await call(`/sessions/${id}`)).body.working);
+    expect((await eventsOf(id)).find((entry) => entry.event.type === "goal-check")!.event).toMatchObject({ goalId, results: [{ passed: true }] });
+  });
+
+  it("does not check a goal in the middle of a turn", async () => {
+    const run = scripted([text("late")]);
+    const held = run.hold(0);
+    const id = await newSession();
+    const turn = call(`/sessions/${id}/messages`, { body: { text: "go" } });
+    await until(async () => (await call(`/sessions/${id}`)).body.running === true);
+    const goalId = (await call(`/sessions/${id}/goal`, { body: { text: "it works" } })).body.goalId as string;
+    expect((await call(`/sessions/${id}/goal-check`, { body: { goalId } })).status).toBe(409);
+    held.go();
+    await turn;
   });
 
   it("passes the user's words to a running thread through the coordinator, which runs it by its title", async () => {

@@ -1,4 +1,4 @@
-import { type Answer, type Artifact, heldBack } from "@tandem/core";
+import { type Answer, type Artifact, goalSettled, heldBack } from "@tandem/core";
 import { Copy, FileText, ListTodo, Lock, Plug, ScrollText, SquarePen } from "@wonderblok/icons/react";
 import { Fragment, useState } from "react";
 import type { Client, RuntimeChoice } from "./api.ts";
@@ -58,6 +58,7 @@ type Props = {
 type PlanProps = Pick<Props, "view" | "running" | "onAnswer" | "onOpenThread"> & { item: Extract<Item, { kind: "plan" }> };
 
 function Plan({ item, view, running, onAnswer, onOpenThread }: PlanProps) {
+  const goal = view.goals.find((each) => each.planId === item.planId);
   const threads = item.threads.map((id) => view.threads.get(id)!);
   const done = threads.filter((thread) => thread.status === "completed").length;
   const waiting = item.approved === null && running;
@@ -69,6 +70,7 @@ function Plan({ item, view, running, onAnswer, onOpenThread }: PlanProps) {
         <h2 className="text-ui-strong">Plan</h2>
         <p className="text-ui-meta text-ink-2">
           {item.approved === false ? "Not started" : `${done} of ${item.tasks.length} done`}
+          {goal && !goalSettled(goal) && done === item.tasks.length && " · not complete until its goal is met"}
           {editing > 0 && ` · ${editing} ${editing === 1 ? "step edits" : "steps edit"} files`}
         </p>
       </div>
