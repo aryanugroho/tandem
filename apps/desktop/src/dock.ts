@@ -29,7 +29,16 @@ export function needsOf(view: View, live: boolean, speaker: string): Need[] {
       if (item.remember) options.push({ label: `Always for ${item.path.split(" · ")[0]}`, value: { type: "approval", id: item.approvalId, answer: "always" } });
       options.push({ label: "Deny", value: { type: "approval", id: item.approvalId, answer: "deny" } });
       const who = item.threadId ? view.threads.get(item.threadId)!.title : speaker;
-      needs.push({ id: item.approvalId, kind: "approval", who, title: item.tool === "run_command" ? `${who} wants to run a command` : `${who} wants to change ${item.path}`, detail: item.preview, options });
+      // PR autofix: the commits are the whole decision, so they are all there is to answer with.
+      const push = item.tool === "git push";
+      needs.push({
+        id: item.approvalId,
+        kind: "approval",
+        who,
+        title: push ? item.reason : item.tool === "run_command" ? `${who} wants to run a command` : `${who} wants to change ${item.path}`,
+        detail: item.preview,
+        options: push ? [{ label: "Push", value: { type: "approval", id: item.approvalId, answer: "once" } }, { label: "Don't push", value: { type: "approval", id: item.approvalId, answer: "deny" } }] : options,
+      });
     } else if (item.kind === "verify-ask" && item.approved === null) {
       needs.push({
         id: item.verifyId,

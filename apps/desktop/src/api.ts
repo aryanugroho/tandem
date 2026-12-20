@@ -1,4 +1,4 @@
-import type { Attachment, BotPrefs, HatName, Schedule, TriageLabel, WatchKind, Answer, CheckpointFile, ProjectSettings, UndoMode, AgentSettings, ProviderCheck, ProviderInfo, PermissionSettings, BotRules, Spend, Quota, SearchResults, Home, Message, ImportFound, ImportMode, ImportResult, StorageUse, Artifact } from "@tandem/core";
+import type { Attachment, BotPrefs, HatName, Schedule, TriageLabel, WatchKind, Answer, CheckpointFile, ProjectSettings, UndoMode, AgentSettings, ProviderCheck, ProviderInfo, PermissionSettings, BotRules, Spend, Quota, SearchResults, Home, Message, ImportFound, ImportMode, ImportResult, StorageUse, Artifact, FixRecord } from "@tandem/core";
 import type { Job, JobRun, Watch, Memory, Project, Rule, Session, SessionSummary, StoredEvent } from "@tandem/store";
 
 export type ProjectDetails = Project & { settings: ProjectSettings; instructions: string[]; memories: number; git: boolean };
@@ -142,6 +142,8 @@ export function createClient(daemon: Connection, fetcher: typeof fetch = fetch) 
     project: (projectId: string) => json<ProjectDetails>(`/projects/${projectId}`),
     updateProject: (projectId: string, change: Partial<ProjectSettings> & { folders?: Project["folders"] }) =>
       json<ProjectDetails>(`/projects/${projectId}`, change),
+    /** What PR autofix did lately in a project, and why it could not look. */
+    autofix: (projectId: string) => json<{ records: FixRecord[]; error: string | null }>(`/projects/${projectId}/autofix`),
     runtimes: () => json<RuntimeChoice[]>("/runtimes"),
     addAgent: (agent: AgentForm) => json<{ ok: boolean }>("/agents-custom", { action: "add", ...agent }),
     testAgent: (agent: AgentForm) => json<{ ok: boolean; message: string }>("/agents-custom", { action: "test", ...agent }),

@@ -194,6 +194,8 @@ export type ProjectSettings = {
   language: (typeof replyLanguages)[number] | null;
   /** Writing threads get their own git worktree. */
   worktrees: boolean;
+  /** PR autofix: off unless the user turned it on for this project. */
+  autofix?: boolean;
   /** Files and folders you pinned: read into every chat, or named so they are read when a task needs them. */
   context: { path: string; mode: "always" | "relevant" }[];
 };

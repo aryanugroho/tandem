@@ -84,6 +84,7 @@ describe("who may be fixed", () => {
     expect(ok({ headRepo: null })).toContain("not in this project's repository");
     expect(ok({ headRepo: "me/other" })).toContain("not in this project's repository");
     for (const headRef of ["-delete", "a..b", "x.lock", "x/", "", "has space", "a;rm", "a\nb"]) expect(ok({ headRef }), headRef).toBe("its branch name is not one Tandem pushes to");
+    expect(ok({ baseRef: "-x" })).toBe("its branch name is not one Tandem pushes to");
     expect(ok({ headRef: "main", baseRef: "main" })).toBe("its branch is the base");
     expect(ok({ headSha: "abc" })).toBe("it has no commit to start from");
   });

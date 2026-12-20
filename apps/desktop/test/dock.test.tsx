@@ -34,6 +34,12 @@ describe("what waits for the user", () => {
     expect(needs(true, [{ type: "approval", approvalId: "a9", tool: "run_command", path: "/code", reason: "r", preview: "ls" }])[0]!.who).toBe("Coordinator");
   });
 
+  it("asks about a push with its commits, and offers nothing wider than that push", () => {
+    const [push] = needs(true, [{ type: "approval", approvalId: "g1", tool: "git push", path: "claude/restore", reason: "Push 2 commits to claude/restore? PR #41 is yours.", preview: "a41c9e0 Fix\nb52d1f1 Merge main" }]);
+    expect(push).toMatchObject({ who: "Coordinator", title: "Push 2 commits to claude/restore? PR #41 is yours.", detail: "a41c9e0 Fix\nb52d1f1 Merge main" });
+    expect(push!.options.map((option) => option.label)).toEqual(["Push", "Don't push"]);
+  });
+
   it("leaves out what was answered, a single thread's own title, and everything once nobody is waiting", () => {
     const answered = needs(true, plan, start, approval("a1"), [{ type: "approval-answer", approvalId: "a1", answer: "once" }, "t1"], [{ type: "plan-answer", planId: "p1", approved: true }]);
     expect(answered).toEqual([]);

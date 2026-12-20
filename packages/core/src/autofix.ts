@@ -93,13 +93,14 @@ export function openComments(json: string, me: string): ReviewComment[] {
 }
 
 const safeBranch = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/;
+const safeName = (name: string) => safeBranch.test(name) && !name.includes("..") && !name.endsWith(".lock") && !name.endsWith("/");
 
 /** Why a pull request is not fixed on its own, or null when it may be. Decided here, from fields, never from a sorter's word. */
 export function whyNotFixed(pr: PrFacts, me: string, repo: string): string | null {
   if (pr.crossRepo) return "it comes from a fork";
   if (pr.author === "" || pr.author.toLowerCase() !== me.toLowerCase()) return "it is not yours";
   if (pr.headRepo === null || pr.headRepo.toLowerCase() !== repo.toLowerCase()) return "its branch is not in this project's repository";
-  if (!safeBranch.test(pr.headRef) || pr.headRef.includes("..") || pr.headRef.endsWith(".lock") || pr.headRef.endsWith("/")) return "its branch name is not one Tandem pushes to";
+  if (!safeName(pr.headRef) || !safeName(pr.baseRef)) return "its branch name is not one Tandem pushes to";
   if (pr.headRef === pr.baseRef) return "its branch is the base";
   if (!/^[0-9a-f]{40}$/.test(pr.headSha)) return "it has no commit to start from";
   return null;

@@ -1,7 +1,8 @@
-import { type ProjectSettings, replyLanguages } from "@tandem/core";
+import { type FixRecord, type ProjectSettings, replyLanguages } from "@tandem/core";
 import { FileText, Folder, FolderPlus, Plus, Trash } from "@wonderblok/icons/react";
 import { type FormEvent, type ReactNode, useCallback, useEffect, useState } from "react";
 import type { Client, ProjectDetails } from "./api.ts";
+import { Toggle } from "./parts.tsx";
 import { tilde } from "./view.ts";
 
 type Props = {
@@ -46,6 +47,9 @@ export function ProjectTab({ tab, client, projectId, pickFolder, onChanged, onEr
   const [pinning, setPinning] = useState<string | null>(null);
   const load = useCallback(() => client.project(projectId).then(setProject, onError), [client, projectId, onError]);
   useEffect(() => void load(), [load]);
+  const [fixes, setFixes] = useState<{ records: FixRecord[]; error: string | null } | null>(null);
+  const looked = useCallback(() => client.autofix(projectId).then(setFixes, onError), [client, projectId, onError]);
+  useEffect(() => void looked(), [looked, project?.settings.autofix]);
   if (!project) return <p className="text-ink-2">Loading settings…</p>;
 
   const { folders, settings } = project;
@@ -113,6 +117,17 @@ export function ProjectTab({ tab, client, projectId, pickFolder, onChanged, onEr
             </Row>
             <Row title="Worktree folder" note="~/Tandem/.worktrees" />
             <Row title="Branch name" note="tandem/<thread>, from the last commit of the branch you are on" />
+          </Group>
+        )}
+        {project.git && (
+          <Group title="PR autofix">
+            <Row title="Fix my pull requests" note="Off unless you turn it on. Only your own pull requests on branches of this repository, never forks. It fixes a failing check, a review comment or a merge conflict, and asks before every push. It never merges or force-pushes.">
+              <Toggle label="Fix my pull requests" on={settings.autofix === true} onChange={(autofix) => void save({ autofix })} />
+            </Row>
+            {fixes?.error && <Row title="Could not look at GitHub" note={fixes.error} />}
+            {fixes?.records.map((record) => (
+              <Row key={`${record.key}-${record.at}`} title={`PR #${record.pr} · ${record.title}`} note={`${record.state}: ${record.note.split("\n")[0]}`} />
+            ))}
           </Group>
         )}
       </>

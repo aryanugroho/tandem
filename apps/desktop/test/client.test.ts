@@ -205,5 +205,6 @@ describe("the desktop client against a real daemon", () => {
     const [app] = await client.projects();
     expect((await client.project(app!.id)).settings.worktrees).toBe(true);
     expect((await client.updateProject(app!.id, { language: "English" })).settings.language).toBe("English");
+    expect(await client.autofix(app!.id)).toEqual({ records: [], error: null });
   });
 });

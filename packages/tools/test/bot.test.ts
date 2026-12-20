@@ -82,6 +82,9 @@ describe("Tandem Bot red team", () => {
     ]) expect(fix(...argv), argv.join(" ")).toBe("deny");
     // What stays is what any bot thread may do, and that asks.
     for (const argv of [["git", "status"], ["git", "-C", ".", "log", "-c"], ["git", "add", "-A"], ["pnpm", "test"]]) expect(fix(...argv), argv.join(" ")).toBe("ask");
+    // A command with no verb is not a push.
+    const { bot, ...plain } = policy;
+    expect(decide("executor", { type: "command", argv: ["git", "--version"], cwd: path.join(root, "app") }, { ...plain, noPush: true }).kind).toBe("ask");
     // Without a fix of a pull request, a bot thread still asks to push its own branch.
     expect(command("git", "push", "origin", "tandem-bot/fix")).toBe("ask");
   });

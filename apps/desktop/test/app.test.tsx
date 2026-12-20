@@ -1,6 +1,6 @@
 import { type BotPrefs, type BotRules, defaultBotPrefs, parseGoal } from "@tandem/core";
 import { type AgentSettings, defaultGuard, defaultPermissions, heldBack, type PermissionSettings, type Quota, type QuotaReading, type ProviderCheck, type ProviderInfo, type Spend } from "@tandem/core";
-import type { AgentEvent, Artifact, CheckpointFile, Home, ImportFound, ImportResult, Message, StorageUse, SearchResults } from "@tandem/core";
+import type { AgentEvent, Artifact, CheckpointFile, FixRecord, Home, ImportFound, ImportResult, Message, StorageUse, SearchResults } from "@tandem/core";
 import type { Memory, Rule, StoredEvent } from "@tandem/store";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -111,6 +111,7 @@ function fakeClient(overrides: Partial<Client> = {}) {
     memory: vi.fn(async (): Promise<Memory[]> => []),
     project: vi.fn(async (): Promise<ProjectDetails> => details()),
     updateProject: vi.fn(async (_id: string, _change: object): Promise<ProjectDetails> => details()),
+    autofix: vi.fn(async (_id: string): Promise<{ records: FixRecord[]; error: string | null }> => ({ records: [], error: null })),
     addMemory: vi.fn(async (): Promise<Memory> => ({}) as Memory),
     editMemory: vi.fn(async (): Promise<unknown> => ({})),
     removeMemory: vi.fn(async (): Promise<unknown> => ({})),
@@ -2066,6 +2067,21 @@ describe("project settings", () => {
     expect(sent()).toEqual({ context: [{ path: "design", mode: "always" }] });
   });
 
+  it("turns PR autofix on, and shows what it did and why it could not look", async () => {
+    const records: FixRecord[] = [{ key: "41:checks:unit", pr: 41, kind: "checks", title: "Restore keeps untracked files", state: "pushed", note: "Pushed 2 commits to claude/restore\nmore", commits: [], at: 1 }];
+    const { me, fake, sent } = await open(details({ folders: [folder("tandem")], git: true }));
+    fake.client.autofix.mockResolvedValue({ records, error: "this folder was not cloned from a GitHub repository" });
+    await me.click(await screen.findByRole("button", { name: "Folders" }));
+    const toggle = await screen.findByRole("switch", { name: "Fix my pull requests" });
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    await me.click(toggle);
+    expect(sent()).toEqual({ autofix: true });
+    expect(await screen.findByText("PR #41 · Restore keeps untracked files")).toBeTruthy();
+    expect(screen.getByText("pushed: Pushed 2 commits to claude/restore")).toBeTruthy();
+    expect(screen.getByText("this folder was not cloned from a GitHub repository")).toBeTruthy();
+    expect(screen.getByRole("switch", { name: "Fix my pull requests" }).getAttribute("aria-checked")).toBe("true");
+  });
+
   it("copes with a project that has no folder", async () => {
     await open(details({ folders: [], instructions: ["/elsewhere/AGENTS.md"] }));
     expect(await screen.findByText("/elsewhere/AGENTS.md")).toBeTruthy();
@@ -3697,6 +3713,20 @@ describe("pictures", () => {
     Object.assign(URL, { createObjectURL: vi.fn(() => "blob:picture"), revokeObjectURL: revoke });
     return revoke;
   };
+
+  it("asks about a push in the chat with its commits, and only yes or no", async () => {
+    const fake = fakeClient();
+    const me = userEvent.setup();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await screen.findByRole("option", { name: "tandem" });
+    await me.type(message(), "hi{Enter}");
+    await fake.emit(user("hi"), stored({ type: "approval", approvalId: "p9", tool: "git push", path: "claude/restore", reason: "Push 1 commit to claude/restore? PR #41 is yours", preview: "a41c9e0 Fix restore" }));
+    const card = within(screen.getByRole("region", { name: "Coordinator needs you" }));
+    expect(card.getByText(/I want to push commits to claude\/restore/)).toBeTruthy();
+    expect(card.queryByRole("button", { name: "Allow for this plan" })).toBeNull();
+    await me.click(card.getByRole("button", { name: "Don't push" }));
+    expect(fake.client.approve).toHaveBeenCalledWith("p9", "deny");
+  });
 
   it("asks with the price first, and shows the pictures with their cost and prompt, one at a time", async () => {
     const revoke = stubUrls();
