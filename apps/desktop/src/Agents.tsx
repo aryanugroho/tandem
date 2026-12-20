@@ -67,6 +67,10 @@ export function Agents({ client, onError }: { client: Client; onError(cause: unk
           <span className="mr-auto">Show a plan before starting threads</span>
           <Toggle label="Show a plan before starting threads" on={settings.showPlan} onChange={(showPlan) => void save({ showPlan })} />
         </div>
+        <div className={row}>
+          <span className="mr-auto">Check changes with a Verifier</span>
+          <Toggle label="Check changes with a Verifier" on={settings.verify === true} onChange={(verify) => void save({ verify })} />
+        </div>
         <label className={row}>
           <span>Threads at once</span>
           <select

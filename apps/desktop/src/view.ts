@@ -1,3 +1,4 @@
+import { type Finding, type GoalState, goalsOf, type PlanCard } from "@tandem/core";
 import type { Attachment, TaskStatus, ThreadWorktree, AgentEvent, FileTouch, Answer, HatName, MediaSet, PlanTask, ToolCall, Variant } from "@tandem/core";
 import type { StoredEvent } from "@tandem/store";
 
@@ -63,7 +64,7 @@ export type Item =
   | { kind: "coordinator"; seq: number; at: number; text: string; hat?: HatName }
   | { kind: "context"; seq: number; files: string[] }
   | { kind: "step"; seq: number; at: number; step: Step }
-  | { kind: "plan"; seq: number; planId: string; tasks: PlanTask[]; approved: boolean | null; threads: string[] }
+  | { kind: "plan"; seq: number; planId: string; tasks: PlanTask[]; approved: boolean | null; threads: string[]; card?: PlanCard }
   | { kind: "finished"; seq: number; at: number; threadId: string }
   | { kind: "reports"; seq: number; at: number }
   | AskItem
@@ -77,11 +78,14 @@ export type Item =
   | { kind: "quota"; seq: number; agent: string; threadId: string }
   | { kind: "comparison"; seq: number; title: string; variants: Variant[] }
   | { kind: "media"; seq: number; set: MediaSet }
+  /** Only one model family is connected: `approved` is the user's yes or no to a check on the same one. */
+  | { kind: "verify-ask"; seq: number; verifyId: string; title: string; family: string; approved: boolean | null }
+  | { kind: "verify"; seq: number; threadId: string; title: string; agent: string; same: boolean; findings: Finding[] | null }
   /** A thread took over from one that stopped. */
   | { kind: "handoff"; seq: number; from: string; to: string };
 
 /** `cost` is null once any part of the conversation ran on a model without a known price. */
-export type View = { items: Item[]; threads: Map<string, ThreadView>; tokens: number; cost: number | null };
+export type View = { items: Item[]; threads: Map<string, ThreadView>; tokens: number; cost: number | null; goals: GoalState[] };
 
 /** Everything the chat and the threads panel show, built from the session's event log. */
 export function deriveView(events: StoredEvent[], running: boolean): View {
@@ -245,6 +249,12 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
     if (event.type === "context" && event.files.length > 0) items.push({ kind: "context", seq, files: event.files });
     if (event.type === "comparison") items.push({ kind: "comparison", seq, title: event.title, variants: event.variants });
     if (event.type === "media") items.push({ kind: "media", seq, set: event.set });
+    if (event.type === "verify-ask") items.push({ kind: "verify-ask", seq, verifyId: event.verifyId, title: event.title, family: event.family, approved: null });
+    if (event.type === "verify-answer") {
+      const asked = items.find((item) => item.kind === "verify-ask" && item.verifyId === event.verifyId);
+      if (asked?.kind === "verify-ask") asked.approved = event.approved;
+    }
+    if (event.type === "verify") items.push({ kind: "verify", seq, threadId: event.threadId, title: event.title, agent: event.agent, same: event.same, findings: event.findings });
     if (event.type === "tool-start" && !["start_threads", "compare"].includes(event.call.name)) {
       const step = started(event.call);
       coordinatorSteps.push(step);
@@ -257,7 +267,7 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
       else items.push({ kind: "coordinator", seq, at, text: event.text, ...(hat ? { hat } : {}) });
     }
     if (event.type === "plan") {
-      plan = { kind: "plan", seq, planId: event.planId, tasks: event.tasks, approved: null, threads: [] };
+      plan = { kind: "plan", seq, planId: event.planId, tasks: event.tasks, approved: null, threads: [], ...(event.card ? { card: event.card } : {}) };
       items.push(plan);
     }
     if (event.type === "plan-answer") plan!.approved = event.approved;
@@ -273,7 +283,7 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
 
   // A thread with no end in a session that is not working was cut off with the daemon.
   if (!running) for (const thread of threads.values()) if (thread.status === "running") thread.status = "interrupted";
-  return { items, threads, tokens, cost };
+  return { items, threads, tokens, cost, goals: goalsOf(events.map((stored) => stored.event)) };
 }
 
 /** A path under the home folder, the way people read it. */

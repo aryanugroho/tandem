@@ -22,6 +22,7 @@ export function Approval({ item, who, running, onAnswer, project, onSaveRule }: 
   const memory = item.tool === "remember";
   const agent = item.tool === "agent";
   const mcp = item.tool === "mcp";
+  const push = item.tool === "git push";
   const media = new Set(["generate_images", "generate_voice", "trim_video"]);
   const pictures = media.has(item.tool);
   const action = command
@@ -30,7 +31,9 @@ export function Approval({ item, who, running, onAnswer, project, onSaveRule }: 
       ? "save this to memory in"
       : agent
         ? "use my own tools on"
-        : mcp
+        : push
+          ? "push commits to"
+          : mcp
           ? "call"
           : pictures
             ? item.tool === "generate_voice"
@@ -84,10 +87,10 @@ export function Approval({ item, who, running, onAnswer, project, onSaveRule }: 
       )}
       <div className="flex items-center gap-space-2">
         <button type="button" onClick={() => onAnswer(item.approvalId, "once")} className="h-[26px] rounded-radius-md bg-primary px-space-3 text-ui-strong text-on-primary">
-          Allow once
+          {push ? "Push" : "Allow once"}
         </button>
-        {/* Every memory is asked about on its own. */}
-        {!memory && !pictures && (
+        {/* Every memory is asked about on its own; a push is asked about every time. */}
+        {!memory && !pictures && !push && (
           <button type="button" onClick={() => onAnswer(item.approvalId, "turn")} className="h-[26px] rounded-radius-md border border-line bg-surface px-space-3">
             Allow for this plan
           </button>
@@ -98,7 +101,7 @@ export function Approval({ item, who, running, onAnswer, project, onSaveRule }: 
           </button>
         )}
         <button type="button" onClick={() => onAnswer(item.approvalId, "deny")} className="h-[26px] rounded-radius-md border border-line bg-surface px-space-3 text-danger">
-          Deny
+          {push ? "Don't push" : "Deny"}
         </button>
       </div>
     </section>

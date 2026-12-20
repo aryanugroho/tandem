@@ -1,4 +1,4 @@
-import type { Attachment, BotPrefs, HatName, Schedule, TriageLabel, WatchKind, Answer, CheckpointFile, ProjectSettings, UndoMode, AgentSettings, ProviderCheck, ProviderInfo, PermissionSettings, BotRules, Spend, Quota, SearchResults, Home, Message, ImportFound, ImportMode, ImportResult, StorageUse, Artifact } from "@tandem/core";
+import type { Attachment, BotPrefs, HatName, Schedule, TriageLabel, WatchKind, Answer, CheckpointFile, ProjectSettings, UndoMode, AgentSettings, ProviderCheck, ProviderInfo, PermissionSettings, BotRules, Spend, Quota, SearchResults, Home, Message, ImportFound, ImportMode, ImportResult, StorageUse, Artifact, FixRecord } from "@tandem/core";
 import type { Job, JobRun, Watch, Memory, Project, Rule, Session, SessionSummary, StoredEvent } from "@tandem/store";
 
 export type ProjectDetails = Project & { settings: ProjectSettings; instructions: string[]; memories: number; git: boolean };
@@ -126,6 +126,11 @@ export function createClient(daemon: Connection, fetcher: typeof fetch = fetch) 
     pauseThread: (threadId: string, paused: boolean) => json(`/threads/${threadId}/pause`, { paused }),
     addTask: (threadId: string, text: string) => json(`/threads/${threadId}/messages`, { text }),
     /** Starts a thread that waits for a free place, now. */
+    /** Sets the goal of the work: checks separated by lines or `;`, a command when it starts with `$ `. */
+    setGoal: (id: string, text: string) => json<{ goalId: string }>(`/sessions/${id}/goal`, { text }),
+    /** Runs the goal's checks now, through the same approvals as any command. */
+    checkGoal: (id: string, goalId: string, onEvent: (event: StoredEvent) => void) => stream(`/sessions/${id}/goal-check`, { goalId }, onEvent),
+    acceptGoal: (id: string, goalId: string) => json(`/sessions/${id}/goal-accept`, { goalId }),
     startWaiting: (id: string, planId: string, index: number) => json(`/sessions/${id}/start-waiting`, { planId, index }),
     /** Plans take yes or no; actions also take "turn". */
     approve: (id: string, approved: boolean | Answer) =>
@@ -137,6 +142,8 @@ export function createClient(daemon: Connection, fetcher: typeof fetch = fetch) 
     project: (projectId: string) => json<ProjectDetails>(`/projects/${projectId}`),
     updateProject: (projectId: string, change: Partial<ProjectSettings> & { folders?: Project["folders"] }) =>
       json<ProjectDetails>(`/projects/${projectId}`, change),
+    /** What PR autofix did lately in a project, and why it could not look. */
+    autofix: (projectId: string) => json<{ records: FixRecord[]; error: string | null }>(`/projects/${projectId}/autofix`),
     runtimes: () => json<RuntimeChoice[]>("/runtimes"),
     addAgent: (agent: AgentForm) => json<{ ok: boolean }>("/agents-custom", { action: "add", ...agent }),
     testAgent: (agent: AgentForm) => json<{ ok: boolean; message: string }>("/agents-custom", { action: "test", ...agent }),

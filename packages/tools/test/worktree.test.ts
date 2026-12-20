@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { addWorktree, commandTool, commitSummary, commitWorktree, decide, type Policy, removeWorktree, sandboxProfile, type Worktree } from "../src/index.ts";
+import { addWorktree, commandTool, commitPatch, commitSummary, commitWorktree, decide, type Policy, removeWorktree, sandboxProfile, type Worktree } from "../src/index.ts";
 
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "tandem-worktree-")));
 const at = (...parts: string[]) => path.join(root, ...parts);
@@ -38,6 +38,20 @@ describe("worktrees", () => {
     expect(await reason(repo)).toContain("not on a branch");
   });
 
+  it("starts at a commit that is in the repository, and says so when it is not", async () => {
+    const repo = repository("pinned");
+    const first = git(repo, "rev-parse", "HEAD").trim();
+    writeFileSync(path.join(repo, "a.txt"), "two");
+    git(repo, "commit", "-aqm", "two");
+    const pinned = (await addWorktree(repo, parent, "pinned", undefined, "tandem-bot/", first)) as Worktree;
+    expect(pinned.branch).toBe("tandem-bot/pinned");
+    expect(git(pinned.path, "rev-parse", "HEAD").trim()).toBe(first);
+    const reason = async (sha: string) => ((await addWorktree(repo, parent, "nowhere", undefined, undefined, sha)) as { reason: string }).reason;
+    expect(await reason("b".repeat(40))).toContain("not in the repository");
+    expect(await reason("HEAD")).toContain("not in the repository");
+    expect(await reason("--help")).toContain("not in the repository");
+  });
+
   it("sums up a commit, binary files counted without lines", async () => {
     const repo = repository("summed");
     const worktree = await made("summed", repo);
@@ -46,6 +60,17 @@ describe("worktrees", () => {
     await commitWorktree(worktree, "add");
     expect(await commitSummary(worktree)).toEqual({ added: 3, removed: 0, files: 2, snippet: "+first\n+second" });
     expect(await commitSummary({ repo, branch: "tandem/none" })).toBeUndefined();
+  });
+  it("hands over the patch of a commit with secrets removed, cut at a limit, and nothing when git cannot say", async () => {
+    const repo = repository("patched");
+    const worktree = await made("patched", repo);
+    writeFileSync(path.join(worktree.path, "new.txt"), "key sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789\n" + "line\n".repeat(50));
+    await commitWorktree(worktree, "add");
+    const patch = (await commitPatch(worktree))!;
+    expect(patch).toContain("+++ b/new.txt");
+    expect(patch).not.toContain("sk-ant-api03");
+    expect(await commitPatch(worktree, 100)).toMatch(/\[the patch goes on; it was cut here\]$/);
+    expect(await commitPatch({ repo, branch: "tandem/none" })).toBeUndefined();
   });
   it("starts on an earlier branch when it is still there", async () => {
     const repo = repository("carried");

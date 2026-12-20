@@ -1,6 +1,6 @@
 import type { QuotaReading } from "@tandem/core";
 
-const names: Record<string, string> = {
+export const windowKinds: Record<string, string> = {
   five_hour: "5-hour window",
   seven_day: "weekly window",
   seven_day_opus: "weekly Opus window",
@@ -9,7 +9,7 @@ const names: Record<string, string> = {
   overage: "extra usage",
   plan: "plan limit",
 };
-export const windowName = (window: QuotaReading) => names[window.kind]!;
+export const windowName = (window: QuotaReading) => windowKinds[window.kind]!;
 
 /** A reading says nothing once its window has reset; one without a time is dropped after five hours. */
 export const open = (window: QuotaReading) => (window.resetsAt ?? window.at + 5 * 3_600_000) > Date.now();

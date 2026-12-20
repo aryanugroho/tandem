@@ -178,6 +178,16 @@ describe("the desktop client against a real daemon", () => {
     await client.send(id, "background", () => {});
     expect((await client.session(id)).background).toEqual({ running: [], waiting: [], slots: expect.any(Number) });
   });
+  it("sets, checks and accepts a goal", async () => {
+    const { id } = await client.createSession(null);
+    await expect(client.setGoal(id, "")).rejects.toThrow();
+    const { goalId } = await client.setGoal(id, "the bug is gone");
+    const seen: string[] = [];
+    await client.checkGoal(id, goalId, (event) => seen.push(event.event.type));
+    expect(seen).toContain("goal-check");
+    await client.acceptGoal(id, goalId);
+    expect((await client.events(id)).map((entry) => entry.event.type)).toContain("goal-answer");
+  });
   it("adds a project from a folder", async () => {
     const added = await client.addProject("app", path.join(root, "app"));
     expect(added.folders).toEqual([{ path: path.join(root, "app"), access: "rw", trusted: true }]);
@@ -195,5 +205,6 @@ describe("the desktop client against a real daemon", () => {
     const [app] = await client.projects();
     expect((await client.project(app!.id)).settings.worktrees).toBe(true);
     expect((await client.updateProject(app!.id, { language: "English" })).settings.language).toBe("English");
+    expect(await client.autofix(app!.id)).toEqual({ records: [], error: null });
   });
 });

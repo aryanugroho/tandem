@@ -1,3 +1,6 @@
+import type { FixKind, FixState } from "./autofix.ts";
+import type { GoalCheck, GoalResult } from "./goal.ts";
+import type { Finding } from "./verify.ts";
 import type { HatName } from "./watch.ts";
 export type FileTouch = { path: string; access: "read" | "write" };
 
@@ -30,6 +33,20 @@ export type Tool = ToolSpec & { run(input: unknown, signal: AbortSignal): Promis
 /** `edits` lets the thread change files. `servers` are the MCP servers its task needs. */
 /** `on` names who it is routed to, when that is not the coordinator's model. */
 export type PlanTask = { title: string; brief: string; edits?: boolean; servers?: string[]; on?: string; tasks?: ThreadTask[] };
+/**
+ * What the plan card says beyond the threads. A share of a plan window is `estimated` only when Tandem has a basis for it and
+ * `unknown` otherwise; nothing is made up, and dollars are shown only for keys that are billed per use.
+ */
+export type PlanCard = {
+  /** What the user said they want, while a goal is open. */
+  goal?: string;
+  /** How many threads run at once. */
+  concurrency: number;
+  /** A Verifier checks changes after the threads end. */
+  verifier: boolean;
+  /** The windows of the outside agents the plan uses, as last read, and what this plan adds to them. */
+  quota: { agent: string; kind: string; used: number | null; resetsAt: number | null; share: "estimated" | "unknown"; percent?: number }[];
+};
 /**
  * One piece of a thread's own work. Its role follows `edits`: false is a researcher that only reads, true an executor.
  * `after` names earlier tasks of the same thread, counted from 1. Tasks run in the order given; one that fails stops the thread.
@@ -76,8 +93,21 @@ export type AgentEvent =
   | { type: "context"; files: string[] }
   /** Older messages were replaced by a summary in what the model sees. */
   | { type: "compacted"; count: number; tokensBefore: number; tokensAfter: number; summary: string }
-  | { type: "plan"; planId: string; tasks: PlanTask[] }
+  | { type: "plan"; planId: string; tasks: PlanTask[]; card?: PlanCard }
   | { type: "plan-answer"; planId: string; approved: boolean }
+  /** What the work is for, checked when it ends. `planId`: the plan whose threads it waits for; without one it is the conversation's. */
+  | { type: "goal"; goalId: string; text: string; checks: GoalCheck[]; planId?: string }
+  /** The outcome of every check, in order; each check run replaces the one before. */
+  | { type: "goal-check"; goalId: string; results: GoalResult[] }
+  /** The user takes the goal as unmet and lets the run end. */
+  | { type: "goal-answer"; goalId: string }
+  /** No connected agent is of another family than the one that did the work: the user decides whether the same family checks it. */
+  | { type: "verify-ask"; verifyId: string; title: string; family: string }
+  | { type: "verify-answer"; verifyId: string; approved: boolean }
+  /** What a Verifier said of a thread's change. `findings` is null when it gave no verdict. */
+  | { type: "verify"; verifyId: string; threadId: string; title: string; agent: string; same: boolean; findings: Finding[] | null }
+  /** What PR autofix did with one thing to fix on a pull request. */
+  | { type: "autofix"; key: string; pr: number; kind: FixKind; title: string; state: FixState; note: string; commits: string[] }
   /** An action the policy will not take on its own; the run waits for the user. */
   | { type: "approval"; approvalId: string; tool: string; path: string; reason: string; preview: string; argv?: string[]; /** `always` can be answered: the server gets a saved rule. */ remember?: boolean }
   /** `revision` is the project's state when it was answered; a rule saved from it goes stale after that. */
@@ -164,6 +194,8 @@ export type ProjectSettings = {
   language: (typeof replyLanguages)[number] | null;
   /** Writing threads get their own git worktree. */
   worktrees: boolean;
+  /** PR autofix: off unless the user turned it on for this project. */
+  autofix?: boolean;
   /** Files and folders you pinned: read into every chat, or named so they are read when a task needs them. */
   context: { path: string; mode: "always" | "relevant" }[];
 };
@@ -179,6 +211,8 @@ export type AgentSettings = {
   model?: string;
   /** Who gets a thread when the message did not choose: by whether it edits. */
   routing?: Partial<Record<TaskKind, Route>>;
+  /** On: a thread that changed files is checked by a Verifier, on another model family when one is connected. */
+  verify?: boolean;
   /** Off: a route's second choice is left unused when the first is out of its plan window. */
   useFallback?: boolean;
 };
@@ -306,5 +340,8 @@ export type BotRules = {
 };
 
 export const defaultBotRules: BotRules = { read: "own", ownBranches: "own", outward: "ask" };
+export * from "./autofix.ts";
+export * from "./goal.ts";
+export * from "./verify.ts";
 export * from "./schedule.ts";
 export * from "./watch.ts";

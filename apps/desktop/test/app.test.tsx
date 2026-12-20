@@ -1,6 +1,6 @@
-import { type BotPrefs, type BotRules, defaultBotPrefs } from "@tandem/core";
+import { type BotPrefs, type BotRules, defaultBotPrefs, parseGoal } from "@tandem/core";
 import { type AgentSettings, defaultGuard, defaultPermissions, heldBack, type PermissionSettings, type Quota, type QuotaReading, type ProviderCheck, type ProviderInfo, type Spend } from "@tandem/core";
-import type { AgentEvent, Artifact, CheckpointFile, Home, ImportFound, ImportResult, Message, StorageUse, SearchResults } from "@tandem/core";
+import type { AgentEvent, Artifact, CheckpointFile, FixRecord, Home, ImportFound, ImportResult, Message, StorageUse, SearchResults } from "@tandem/core";
 import type { Memory, Rule, StoredEvent } from "@tandem/store";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -81,6 +81,13 @@ function fakeClient(overrides: Partial<Client> = {}) {
     cancel: vi.fn(async () => ({})),
     stopThread: vi.fn(async () => ({})),
     pauseThread: vi.fn(async () => ({})),
+    setGoal: vi.fn(async (_id: string, text: string) => {
+      // The daemon refuses what it cannot parse; the stand-in only refuses nothing.
+      log.push(stored({ type: "goal", goalId: "g1", text, checks: parseGoal(text) }));
+      return { goalId: "g1" };
+    }),
+    checkGoal: vi.fn(async (_id: string, _goalId: string, _onEvent: (event: StoredEvent) => void) => {}),
+    acceptGoal: vi.fn(async (_id: string, goalId: string) => (log.push(stored({ type: "goal-answer", goalId })), {})),
     startWaiting: vi.fn(async () => ({})),
     addTask: vi.fn(async () => ({})),
     approve: vi.fn(async () => ({})),
@@ -104,6 +111,7 @@ function fakeClient(overrides: Partial<Client> = {}) {
     memory: vi.fn(async (): Promise<Memory[]> => []),
     project: vi.fn(async (): Promise<ProjectDetails> => details()),
     updateProject: vi.fn(async (_id: string, _change: object): Promise<ProjectDetails> => details()),
+    autofix: vi.fn(async (_id: string): Promise<{ records: FixRecord[]; error: string | null }> => ({ records: [], error: null })),
     addMemory: vi.fn(async (): Promise<Memory> => ({}) as Memory),
     editMemory: vi.fn(async (): Promise<unknown> => ({})),
     removeMemory: vi.fn(async (): Promise<unknown> => ({})),
@@ -221,7 +229,7 @@ describe("the app", () => {
     expect(within(plan).getByText("2 tasks")).toBeTruthy();
     expect(within(plan).getByText("1 task")).toBeTruthy();
     expect(screen.getByText("Two threads.")).toBeTruthy();
-    await me.click(within(plan).getByRole("button", { name: "Start 2 threads" }));
+    await me.click(within(plan).getByRole("button", { name: "Approve plan" }));
     expect(fake.client.approve).toHaveBeenCalledWith("plan-1", true);
 
     const call = (id: string, name: string, input: unknown) => stored({ type: "tool-start", call: { id, name, input } }, "t1");
@@ -310,6 +318,180 @@ describe("the app", () => {
     expect(screen.getByText("A plain chat, without a project.")).toBeTruthy();
   });
 
+  it("sets a goal with /goal, shows how far it is, and does not end until it is met or accepted as unmet", async () => {
+    const fake = fakeClient({ projects: vi.fn(async () => []) });
+    fake.sessions.push({ id: "s1", projectId: null, title: "old chat" });
+    fake.log.push(user("old chat"), stored({ type: "plan", planId: "p", tasks: [{ title: "Trace", brief: "b" }] }), stored({ type: "plan-answer", planId: "p", approved: true }), stored({ type: "thread-start", title: "Trace", brief: "b" }, "t1"), stored({ type: "thread-end", status: "completed" }, "t1"));
+    const me = userEvent.setup();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.click(await screen.findByRole("button", { name: "old chat" }));
+    const box = await screen.findByRole("textbox", { name: /message/i });
+    // The goal belongs to the plan that ran, so the plan is not complete until it is met.
+    fake.client.setGoal.mockImplementationOnce(async (_id: string, text: string) => {
+      fake.log.push(stored({ type: "goal", goalId: "g1", text, checks: parseGoal(text), planId: "p" }));
+      return { goalId: "g1" };
+    });
+    // Not what the model is sent: the daemon keeps it.
+    await me.type(box, "/goal the restore bug is gone; $ pnpm test{Enter}");
+    expect(fake.client.setGoal).toHaveBeenCalledWith("s1", "the restore bug is gone; $ pnpm test");
+    expect(fake.client.send).not.toHaveBeenCalled();
+    const strip = await screen.findByRole("region", { name: "Goal" });
+    expect(within(strip).getByText(/not checked yet/)).toBeTruthy();
+    expect(screen.getByText(/not complete until its goal is met/)).toBeTruthy();
+    // A check streams its events in; one that comes after the user went elsewhere is not shown here.
+    fake.client.checkGoal.mockImplementationOnce(async (_id: string, _goalId: string, onEvent: (event: StoredEvent) => void) => onEvent(stored({ type: "text", text: "checking" })));
+    await me.click(within(strip).getByRole("button", { name: "Check now" }));
+    expect(fake.client.checkGoal).toHaveBeenCalledWith("s1", "g1", expect.any(Function));
+    fake.log.push(stored({ type: "goal-check", goalId: "g1", results: [{ passed: true, note: "judged met" }, { passed: false, note: "exit code 1" }] }));
+    await me.click(within(strip).getByRole("button", { name: "Check now" }));
+    const card = await screen.findByRole("region", { name: "Goal check" });
+    expect(within(card).getByText("exit code 1")).toBeTruthy();
+    expect(within(strip).getByText("1 of 2 checks")).toBeTruthy();
+    await me.click(within(card).getByRole("button", { name: "Keep going" }));
+    expect(fake.client.send).toHaveBeenCalledWith("s1", expect.stringContaining("Not passing: $ pnpm test (exit code 1)"), expect.any(Function), undefined, undefined);
+    // While it works the card waits; when it stops, the goal is still open.
+    expect(screen.queryByRole("region", { name: "Goal check" })).toBeNull();
+    await fake.finish();
+    await me.click(await screen.findByRole("button", { name: "Accept as unmet" }));
+    expect(fake.client.acceptGoal).toHaveBeenCalledWith("s1", "g1");
+    await vi.waitFor(() => expect(screen.queryByRole("region", { name: "Goal check" })).toBeNull());
+    expect(within(strip).getByText("accepted as unmet")).toBeTruthy();
+    expect(within(strip).queryByRole("button", { name: "Check now" })).toBeNull();
+  });
+
+  it("says so when /goal has no chat yet", async () => {
+    const fake = fakeClient({ projects: vi.fn(async () => []) });
+    const me = userEvent.setup();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.type(await screen.findByRole("textbox"), "/goal x{Enter}");
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Start the work first/);
+    expect(fake.client.setGoal).not.toHaveBeenCalled();
+  });
+
+  it("says so when the daemon refuses the goal, and when a check cannot run", async () => {
+    const fake = fakeClient({ projects: vi.fn(async () => []) });
+    const me = userEvent.setup();
+    fake.sessions.push({ id: "s1", projectId: null, title: "old chat" });
+    fake.log.push(user("old chat"));
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.click(await screen.findByRole("button", { name: "old chat" }));
+    fake.client.setGoal.mockRejectedValueOnce(new Error("say what the goal is"));
+    await me.type(await screen.findByRole("textbox", { name: /message/i }), "/goal{Enter}");
+    expect((await screen.findByRole("alert")).textContent).toBe("say what the goal is");
+    // What was typed stays in the box when the goal is refused.
+    await me.clear(screen.getByRole("textbox", { name: /message/i }));
+    await me.type(screen.getByRole("textbox", { name: /message/i }), "/goal done{Enter}");
+    fake.client.checkGoal.mockRejectedValueOnce(new Error("already working"));
+    await me.click(await screen.findByRole("button", { name: "Check now" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("already working");
+  });
+
+  it("shows what a plan will use before it starts, and turns it down with a change that goes out once the turn is over", async () => {
+    const fake = fakeClient({ projects: vi.fn(async () => []) });
+    fake.state.running = true;
+    fake.sessions.push({ id: "s1", projectId: null, title: "old chat" });
+    const card = { goal: "pnpm test passes", concurrency: 2, verifier: true, quota: [{ agent: "Claude Code", kind: "five_hour", used: 0.4, resetsAt: null, share: "unknown" as const }, { agent: "Codex", kind: "seven_day", used: null, resetsAt: null, share: "estimated" as const, percent: 6 }] };
+    // An earlier plan with a card of its own: no Verifier, no goal, no window.
+    fake.log.push(
+      user("old chat"),
+      stored({ type: "plan", planId: "p0", tasks: [{ title: "Z", brief: "z" }], card: { concurrency: 1, verifier: false, quota: [] } }),
+      stored({ type: "plan-answer", planId: "p0", approved: false }),
+      stored({ type: "plan", planId: "p", tasks: [{ title: "A", brief: "a" }, { title: "B", brief: "b" }], card }),
+    );
+    const me = userEvent.setup();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.click(await screen.findByRole("button", { name: "old chat" }));
+    const plans = await screen.findAllByRole("region", { name: "Plan" });
+    expect(within(plans[0]!).getByText(/1 at a time · No Verifier\./)).toBeTruthy();
+    const plan = plans[1]!;
+    expect(within(plan).getByText("pnpm test passes")).toBeTruthy();
+    expect(within(plan).getByText(/2 at a time · A Verifier checks changes/)).toBeTruthy();
+    expect(within(plan).getByText("Claude Code · 5-hour window · 40% used")).toBeTruthy();
+    expect(within(plan).getByText("share of this plan unknown")).toBeTruthy();
+    expect(within(plan).getByText("about 6% of what is left")).toBeTruthy();
+    // Edit asks for the change in words, can be taken back, and rejects the plan.
+    await me.click(within(plan).getByRole("button", { name: "Edit plan" }));
+    await me.click(within(plan).getByRole("button", { name: "Cancel" }));
+    await me.click(within(plan).getByRole("button", { name: "Edit plan" }));
+    expect((within(plan).getByRole("button", { name: "Send change" }) as HTMLButtonElement).disabled).toBe(true);
+    // Empty words do not send: the button stays off, and Enter does nothing.
+    await me.type(within(plan).getByRole("textbox", { name: "What to change in the plan" }), "   {Enter}");
+    expect(fake.client.approve).not.toHaveBeenCalled();
+    await me.type(within(plan).getByRole("textbox", { name: "What to change in the plan" }), "only the docs thread{Enter}");
+    expect(fake.client.approve).toHaveBeenCalledWith("p", false);
+    expect(fake.client.send).not.toHaveBeenCalled();
+    fake.state.running = false;
+    await fake.finish();
+    await vi.waitFor(() => expect(fake.client.send).toHaveBeenCalledWith("s1", "Change the plan: only the docs thread", expect.any(Function), undefined, undefined));
+  });
+
+  it("shows what a Verifier found, and takes the user's answer when only the same family is connected", async () => {
+    const fake = fakeClient({ projects: vi.fn(async () => []) });
+    fake.state.running = true;
+    fake.sessions.push({ id: "s1", projectId: null, title: "old chat" });
+    fake.log.push(
+      user("old chat"),
+      stored({ type: "verify", verifyId: "v1", threadId: "t1", title: "Fix restore", agent: "Codex", same: false, findings: [{ title: "Files are overwritten", where: "restore.ts:42", detail: "copyFile replaces it" }] }),
+      stored({ type: "verify-ask", verifyId: "v2", title: "Fix docs", family: "anthropic" }),
+    );
+    const me = userEvent.setup();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.click(await screen.findByRole("button", { name: "old chat" }));
+    expect(await screen.findByText("Files are overwritten")).toBeTruthy();
+    // The chat card and the dock offer the same answer.
+    await me.click((await screen.findAllByRole("button", { name: "Check on anthropic anyway" }))[0]!);
+    expect(fake.client.approve).toHaveBeenCalledWith("v2", "once");
+    await me.click(screen.getByRole("button", { name: "Open the verifier thread" }));
+  });
+
+  it("leaves the screen alone when a goal check ends after the user went to another chat", async () => {
+    const fake = fakeClient({ projects: vi.fn(async () => []) });
+    fake.sessions.push({ id: "s1", projectId: null, title: "old chat" }, { id: "s2", projectId: null, title: "other chat" });
+    fake.log.push(user("old chat"));
+    const done = Promise.withResolvers<void>();
+    fake.client.checkGoal.mockImplementationOnce(() => done.promise);
+    const me = userEvent.setup();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.click(await screen.findByRole("button", { name: "old chat" }));
+    await me.type(await screen.findByRole("textbox", { name: /message/i }), "/goal it works{Enter}");
+    await me.click(await screen.findByRole("button", { name: "Check now" }));
+    await me.click(await screen.findByRole("button", { name: "other chat" }));
+    const lists = fake.client.sessions.mock.calls.length;
+    done.resolve();
+    // The app lists the chats again once the check ends.
+    await vi.waitFor(() => expect(fake.client.sessions.mock.calls.length).toBeGreaterThan(lists));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("answers an approval, a question and a plan from the dock above the composer, all at once", async () => {
+    const fake = fakeClient({ projects: vi.fn(async () => []) });
+    fake.sessions.push({ id: "s1", projectId: null, title: "old chat" });
+    fake.log.push(
+      user("old chat"),
+      stored({ type: "thread-start", title: "Trace", brief: "b" }, "t1"),
+      stored({ type: "approval", approvalId: "a1", tool: "run_command", path: "/code", reason: "r", preview: "pnpm test", argv: ["pnpm", "test"] }, "t1"),
+      stored({ type: "thread-ask", askId: "q1", question: "Mark them?" }, "t1"),
+      stored({ type: "thread-escalate", askId: "q1" }, "t1"),
+      stored({ type: "plan", planId: "p", tasks: [{ title: "Tests", brief: "b" }] }),
+    );
+    fake.state.running = true;
+    const me = userEvent.setup();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.click(await screen.findByRole("button", { name: "old chat" }));
+    const dock = await screen.findByRole("region", { name: "Needs you" });
+    expect(within(dock).getByText("3 need you")).toBeTruthy();
+    await me.click(within(dock).getByRole("button", { name: "1 Allow once" }));
+    await me.click(within(dock).getByRole("button", { name: /Save & next/ }));
+    await me.type(within(dock).getByRole("textbox", { name: "Your answer" }), "Yes, both");
+    await me.click(within(dock).getByRole("button", { name: /Save & next/ }));
+    await me.click(within(dock).getByRole("button", { name: "1 Approve plan" }));
+    expect(fake.client.approve).not.toHaveBeenCalled();
+    await me.click(within(dock).getByRole("button", { name: /Send 3/ }));
+    expect(fake.client.approve).toHaveBeenCalledWith("a1", "once");
+    expect(fake.client.answerAsk).toHaveBeenCalledWith("q1", "Yes, both");
+    expect(fake.client.approve).toHaveBeenCalledWith("p", true);
+  });
+
   it("follows threads that run on after the turn ended, stops one and starts a waiting one", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const fake = fakeClient({ projects: vi.fn(async () => []) });
@@ -392,9 +574,9 @@ describe("the app", () => {
     render(<App client={fake.client} pickFolder={noFolder} />);
     expect(screen.getByText("No projects yet")).toBeTruthy();
     await me.click(await screen.findByRole("button", { name: "old chat" }));
-    expect(await screen.findByRole("button", { name: "Start thread" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Approve plan" })).toBeTruthy();
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Chat");
-    await me.click(screen.getByRole("button", { name: "Not now" }));
+    await me.click(screen.getByRole("button", { name: "Reject" }));
     expect(fake.client.approve).toHaveBeenCalledWith("p", false);
 
     fake.log.push(stored({ type: "plan-answer", planId: "p", approved: false }), say("ok then"));
@@ -1885,6 +2067,21 @@ describe("project settings", () => {
     expect(sent()).toEqual({ context: [{ path: "design", mode: "always" }] });
   });
 
+  it("turns PR autofix on, and shows what it did and why it could not look", async () => {
+    const records: FixRecord[] = [{ key: "41:checks:unit", pr: 41, kind: "checks", title: "Restore keeps untracked files", state: "pushed", note: "Pushed 2 commits to claude/restore\nmore", commits: [], at: 1 }];
+    const { me, fake, sent } = await open(details({ folders: [folder("tandem")], git: true }));
+    fake.client.autofix.mockResolvedValue({ records, error: "this folder was not cloned from a GitHub repository" });
+    await me.click(await screen.findByRole("button", { name: "Folders" }));
+    const toggle = await screen.findByRole("switch", { name: "Fix my pull requests" });
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    await me.click(toggle);
+    expect(sent()).toEqual({ autofix: true });
+    expect(await screen.findByText("PR #41 · Restore keeps untracked files")).toBeTruthy();
+    expect(screen.getByText("pushed: Pushed 2 commits to claude/restore")).toBeTruthy();
+    expect(screen.getByText("this folder was not cloned from a GitHub repository")).toBeTruthy();
+    expect(screen.getByRole("switch", { name: "Fix my pull requests" }).getAttribute("aria-checked")).toBe("true");
+  });
+
   it("copes with a project that has no folder", async () => {
     await open(details({ folders: [], instructions: ["/elsewhere/AGENTS.md"] }));
     expect(await screen.findByText("/elsewhere/AGENTS.md")).toBeTruthy();
@@ -1961,6 +2158,8 @@ describe("coordinator settings", () => {
     expect(saved.routing).toEqual({ code: { to: "anthropic:small", then: "anthropic:small" } });
     await me.click(screen.getByRole("switch", { name: "Use the fallback when quota runs low" }));
     expect(fake.client.saveAgents).toHaveBeenLastCalledWith({ useFallback: false });
+    await me.click(screen.getByRole("switch", { name: "Check changes with a Verifier" }));
+    expect(fake.client.saveAgents).toHaveBeenLastCalledWith({ verify: true });
   });
 
   it("lists who makes images, voice and video, and which of them still needs a key, without offering it as a model", async () => {
@@ -3514,6 +3713,20 @@ describe("pictures", () => {
     Object.assign(URL, { createObjectURL: vi.fn(() => "blob:picture"), revokeObjectURL: revoke });
     return revoke;
   };
+
+  it("asks about a push in the chat with its commits, and only yes or no", async () => {
+    const fake = fakeClient();
+    const me = userEvent.setup();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await screen.findByRole("option", { name: "tandem" });
+    await me.type(message(), "hi{Enter}");
+    await fake.emit(user("hi"), stored({ type: "approval", approvalId: "p9", tool: "git push", path: "claude/restore", reason: "Push 1 commit to claude/restore? PR #41 is yours", preview: "a41c9e0 Fix restore" }));
+    const card = within(screen.getByRole("region", { name: "Coordinator needs you" }));
+    expect(card.getByText(/I want to push commits to claude\/restore/)).toBeTruthy();
+    expect(card.queryByRole("button", { name: "Allow for this plan" })).toBeNull();
+    await me.click(card.getByRole("button", { name: "Don't push" }));
+    expect(fake.client.approve).toHaveBeenCalledWith("p9", "deny");
+  });
 
   it("asks with the price first, and shows the pictures with their cost and prompt, one at a time", async () => {
     const revoke = stubUrls();

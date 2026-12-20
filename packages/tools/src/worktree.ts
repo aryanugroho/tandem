@@ -12,7 +12,7 @@ const run = promisify(execFile);
 // The daemon runs git outside any sandbox, so nothing a repository configures may run a program here.
 const inert = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"];
 
-async function git(cwd: string, ...args: string[]): Promise<string> {
+export async function git(cwd: string, ...args: string[]): Promise<string> {
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")));
   const { stdout } = await run("git", [...inert, ...args], { cwd, env, timeout: 60_000, maxBuffer: 32 * 1024 * 1024 });
   return stdout.trim();
@@ -20,15 +20,17 @@ async function git(cwd: string, ...args: string[]): Promise<string> {
 
 /**
  * A new branch and checkout from the repository's last commit, or why the thread has to work in place.
- * `from` starts it on an earlier thread's branch instead, if that is still there.
+ * `from` starts it on an earlier thread's branch instead, if that is still there; `at`, a commit that is already in the
+ * repository, starts it there (and says so when it is not).
  */
-export async function addWorktree(repo: string, parent: string, slug: string, from?: string, prefix = "tandem/"): Promise<Worktree | { reason: string }> {
+export async function addWorktree(repo: string, parent: string, slug: string, from?: string, prefix = "tandem/", at?: string): Promise<Worktree | { reason: string }> {
   const probe = (...args: string[]) => git(repo, ...args).catch(() => null);
   const top = await probe("rev-parse", "--show-toplevel");
   if (top === null) return { reason: "not a git repository" };
   if (canonicalPath(top) !== canonicalPath(repo)) return { reason: "the project folder is not the top of its repository" };
   const kept = from === undefined ? null : await probe("rev-parse", "--verify", "-q", `refs/heads/${from}`);
-  const base = kept === null ? "HEAD" : `refs/heads/${from}`;
+  if (at !== undefined && (!/^[0-9a-f]{40}$/.test(at) || (await probe("rev-parse", "--verify", "-q", `${at}^{commit}`)) === null)) return { reason: "the commit to start from is not in the repository" };
+  const base = at ?? (kept === null ? "HEAD" : `refs/heads/${from}`);
   const commit = await probe("rev-parse", "--short", base);
   if (commit === null) return { reason: "the repository has no commits yet" };
   if ((await probe("symbolic-ref", "-q", "HEAD")) === null) return { reason: "the repository is not on a branch" };
@@ -92,6 +94,14 @@ export async function commitSummary({ repo, branch }: Pick<Worktree, "repo" | "b
   const lines = patch.split("\n").filter((line) => line.startsWith("+") && !line.startsWith("+++"));
   // Redacted before it is cut, or half a key would no longer look like one.
   return { added, removed, files, snippet: redact(lines.slice(0, 2).join("\n")).slice(0, 200) };
+}
+
+/** What a thread's commit changed, as a patch for a reader that never saw the work. Redacted, then cut. */
+export async function commitPatch({ repo, branch }: Pick<Worktree, "repo" | "branch">, max = 30_000) {
+  const patch = await git(repo, "show", "--no-ext-diff", "--no-textconv", "--format=", `refs/heads/${branch}`).catch(() => undefined);
+  if (patch === undefined) return undefined;
+  const clean = redact(patch);
+  return clean.length > max ? `${clean.slice(0, max)}\n[the patch goes on; it was cut here]` : clean;
 }
 
 /**
