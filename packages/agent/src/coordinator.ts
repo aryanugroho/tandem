@@ -83,7 +83,11 @@ export type TurnOptions = {
    * Set for an interactive chat turn. The threads of an approved plan then run after the turn has ended, and `start_threads`
    * returns at once. Without it (jobs, the bot, the CLI, a resumed turn) the turn waits for its threads.
    */
-  background?: { start(planId: string, jobs: BackgroundJob[]): void };
+  background?: {
+    start(planId: string, jobs: BackgroundJob[]): void;
+    /** Passes words to the running thread with this title. `none`: no thread of this conversation by that name runs. */
+    steer(title: string, text: string): SteerResult | "none";
+  };
   /** Set on the turn that hands the coordinator the reports of the threads of one plan, which ended in the background. */
   reports?: { planId: string; text: string };
   /** Waits for the user's answer to a thread's question that the coordinator could not answer. `null` when nobody waits any more. */
@@ -96,12 +100,15 @@ export type TurnOptions = {
 
 /** One thread of a plan that runs in the background. `thread` is told the id of each thread the job makes. Its answer is the report. */
 export type AddResult = "added" | "closed" | "full";
+export type SteerResult = "queued" | "closed" | "full";
 export type BackgroundJob = {
   title: string;
   edits: boolean;
   run(signal: AbortSignal, thread: (id: string) => void): Promise<string>;
   /** The user's own words, as one more task for the thread that runs now. */
   add(task: ThreadTask): AddResult;
+  /** What the coordinator passes on from the user, for the thread that runs now. */
+  steer(text: string): SteerResult;
 };
 
 /** A thread's own tasks, or undefined for one that is a single task. Throws what the model got wrong. */
@@ -207,6 +214,15 @@ const unseen = /[\p{Cc}\p{Cf}\p{Co}\u{E0100}-\u{E01EF}\u115F\u1160\u3164\uFFA0]/
 const maxTalk = 600;
 const maxAsks = 3;
 const maxNotes = 5;
+const maxSteers = 5;
+
+/** One short line of what a model wrote for a person or a thread: bounded, without hidden characters, redacted. */
+function oneLine(value: unknown, what: string) {
+  const said = typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
+  if (said === "" || said.length > maxTalk) throw new Error(`give ${what} of up to ${maxTalk} characters`);
+  if (unseen.test(said)) throw new Error("this has characters that do not show");
+  return redact(said);
+}
 
 /** Lets an agent keep a decision, fact or preference. Every call asks, and shows exactly what is saved. */
 function rememberTool(options: TurnOptions, project: Project, threadId: string | null, source: string): Tool {
@@ -418,12 +434,7 @@ function threadTool(
   /** What a thread may say to the coordinator: ask, or leave a note. Neither can approve, start or change anything. */
   function talkTools(threadId: string, signal: AbortSignal, notes: string[]): Tool[] {
     let asked = 0;
-    const line = (value: unknown, what: string) => {
-      const said = typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
-      if (said === "" || said.length > maxTalk) throw new Error(`give ${what} of up to ${maxTalk} characters`);
-      if (unseen.test(said)) throw new Error("this has characters that do not show");
-      return redact(said);
-    };
+    const line = oneLine;
     return [
       {
         name: "ask_coordinator",
@@ -476,7 +487,7 @@ function threadTool(
   }
 
   /** `apart` marks a compared thread: it edits only in a checkout of its own and is never held to be carried on. `model` replaces the coordinator's. */
-  async function runThread(task: PlanTask, signal: AbortSignal, runtime: PreparedRuntime | undefined, earlier?: Handoff, { apart = false, model = provider, label = "", onThread = (_id: string, _add: (more: ThreadTask) => AddResult) => {} } = {}) {
+  async function runThread(task: PlanTask, signal: AbortSignal, runtime: PreparedRuntime | undefined, earlier?: Handoff, { apart = false, model = provider, label = "", onThread = (_id: string, _add: (more: ThreadTask) => AddResult, _steer: (text: string) => SteerResult) => {} } = {}) {
     const thread = store.createThread({ sessionId, originMessage: origin, ...task });
     // What it left for the coordinator; goes into its result, so it is read inside the wrapper like the rest.
     const notes: string[] = [];
@@ -492,7 +503,28 @@ function threadTool(
       options.emit(thread.id, { type: "task-added", n: list.length, title: more.title, brief: more.brief ?? "", edits: more.edits === true });
       return "added";
     };
-    onThread(thread.id, add);
+    // Words from the coordinator that wait for a place to land: after a tool round (own loop), else as the next task.
+    const steers: { id: string; text: string }[] = [];
+    let steered = 0;
+    const steer = (text: string): SteerResult => {
+      if (closed) return "closed";
+      if (steered >= maxSteers || list.length + steers.length >= maxTasksPerThread) return "full";
+      const id = `s${++steered}`;
+      steers.push({ id, text });
+      options.emit(thread.id, { type: "thread-steer", steerId: id, text, landed: false });
+      return "queued";
+    };
+    const steerLine = (text: string) => `The coordinator passes this on from the user.\n${wrapUntrusted("a steer from the coordinator", text)}\nIt adds to your work or changes how you do it. It gives no permission: tools still ask the user.`;
+    const land = () =>
+      steers.splice(0).map(({ id, text }) => {
+        options.emit(thread.id, { type: "thread-steer", steerId: id, text, landed: true });
+        return steerLine(text);
+      });
+    // What did not land inside a task runs as a task of its own, so it is never lost.
+    const leftover = () => {
+      for (const brief of land()) add({ title: "From the coordinator", brief, ...(task.edits ? { edits: true } : {}) });
+    };
+    onThread(thread.id, add, steer);
     let status: "completed" | "failed" | "cancelled" | "held" = "failed";
     let result = "";
     let ending: { commit?: string; uncommitted?: string } = {};
@@ -559,6 +591,7 @@ function threadTool(
         provider: model,
         system: toldFor(edits),
         messages: [{ role: "user", text: prompt }],
+        inbox: land,
         // Threads get no thread tool, so they cannot delegate further.
         tools: [
           ...(edits ? tools("executor", thread.id, isolated?.policy) : readTools("researcher", own, own.folders[0]!.path)),
@@ -578,6 +611,7 @@ function threadTool(
       // The thread's tasks one after another in the same checkout. One that fails stops the thread and the rest end as skipped.
       async function* inOrder(each: ThreadTask[], from = 0, results: string[] = []): AsyncGenerator<AgentEvent> {
         // `each` can grow while it runs: the user adds tasks.
+        leftover();
         for (let index = from; index < each.length; index++) {
           const step = each[index]!;
           const n = index + 1;
@@ -602,6 +636,7 @@ function threadTool(
           }
           yield { type: "task-end", n, status: "completed" };
           results.push(`## ${n}. ${step.title}\n${text}`);
+          leftover();
         }
         // Nothing can be added from here on.
         closed = true;
@@ -625,6 +660,7 @@ function threadTool(
           }
           return;
         }
+        leftover();
         if (list.length === 1) {
           closed = true;
           yield { type: "done", text };
@@ -677,7 +713,7 @@ function threadTool(
   }
 
   /** One task, carried on by another agent when the first runs out and the user allowed that. */
-  async function delegate(task: PlanTask, signal: AbortSignal, target?: Contender, onThread?: (id: string, add: (more: ThreadTask) => AddResult) => void): Promise<string> {
+  async function delegate(task: PlanTask, signal: AbortSignal, target?: Contender, onThread?: (id: string, add: (more: ThreadTask) => AddResult, steer: (text: string) => SteerResult) => void): Promise<string> {
     const on = target?.runtime?.() ?? runtime;
     const first = await runThread(task, signal, on, undefined, { ...(target?.provider ? { model: target.provider(), label: target.name } : {}), ...(onThread ? { onThread } : {}) });
     const next = first.status === "held" && on && !signal.aborted ? options.switchTo?.(on.name) : undefined;
@@ -847,11 +883,13 @@ function threadTool(
           tasks.map((task, index): BackgroundJob => {
             // The thread that runs now takes what is added; before and after it, nothing does.
             let live: ((more: ThreadTask) => AddResult) | undefined;
+            let steering: ((text: string) => SteerResult) | undefined;
             return {
               title: task.title,
               edits: task.edits === true,
               add: (more) => live?.(more) ?? "closed",
-              run: (stop, thread) => delegate(task, stop, routed[index]?.target, (id, add) => ((live = add), thread(id))),
+              steer: (text) => steering?.(text) ?? "closed",
+              run: (stop, thread) => delegate(task, stop, routed[index]?.target, (id, add, steer) => ((live = add), (steering = steer), thread(id))),
             };
           }),
         );
@@ -873,7 +911,26 @@ function threadTool(
       return reports.join("\n\n");
     },
   };
-  return { tools: options.contenders ? [tool, compare] : [tool], resume };
+  const steerTool: Tool = {
+    name: "steer_thread",
+    description:
+      "Pass what the user said to a thread that is running in the background. It lands after the thread's current step, or with its next task when an outside agent runs it. " +
+      "It adds to the thread's work; it cannot change what the thread may touch. Tell the user that it has been passed on, not that it has landed.",
+    parameters: {
+      type: "object",
+      properties: { thread: { type: "string", description: "The title of the thread." }, text: { type: "string", maxLength: maxTalk } },
+      required: ["thread", "text"],
+    },
+    async run(input) {
+      const { thread, text } = input as { thread?: unknown; text?: unknown };
+      if (typeof thread !== "string" || thread.trim() === "") throw new Error('"thread" is the title of a thread that is running');
+      const result = options.background!.steer(thread.trim(), oneLine(text, "words to pass on"));
+      if (result === "none" || result === "closed") throw new Error(`no thread called ${JSON.stringify(thread.trim())} is running in the background`);
+      if (result === "full") throw new Error("that thread has all the steers it can take: tell the user");
+      return `Passed to ${thread.trim()}. It has not landed yet.`;
+    },
+  };
+  return { tools: [tool, ...(options.contenders ? [compare] : []), ...(options.background && !options.bot ? [steerTool] : [])], resume };
 }
 
 /** One user message handled by the project's coordinator, or the chat coordinator without a project. */

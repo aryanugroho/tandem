@@ -71,6 +71,30 @@ describe("what a thread says to the coordinator", () => {
   });
 });
 
+describe("what the coordinator passes to a running thread", () => {
+  const start: Entry = [{ type: "thread-start", title: "Dirty-tree tests", brief: "b" }, "t1"];
+  const steer = (landed: boolean): Entry => [{ type: "thread-steer", steerId: "s1", text: "Skip Windows paths.", landed }, "t1"];
+  const panel = (view: ReturnType<typeof deriveView>) =>
+    render(<ThreadsPanel threads={[...view.threads.values()]} selected="t1" model="claude" now={5_000} full={false} tabs={null} onSelect={vi.fn()} onClose={vi.fn()} onOpen={vi.fn()} onRemove={vi.fn()} onStop={vi.fn()} onAdd={vi.fn(async () => true)} onStartWaiting={vi.fn()} />);
+
+  it("waits for the step to end, then shows as landed, as one item", () => {
+    const waiting = deriveView(log(start, steer(false)), true);
+    expect(waiting.items.filter((item) => item.kind === "steer")).toHaveLength(1);
+    panel(waiting);
+    within(screen.getByRole("region", { name: "With the coordinator" })).getByText("Waiting for the current step to end");
+    const landed = deriveView(log(start, steer(false), steer(true)), true);
+    expect(landed.items.filter((item) => item.kind === "steer")).toMatchObject([{ landed: true }]);
+    expect(landed.threads.get("t1")!.talk).toHaveLength(1);
+  });
+
+  it("says that an outside agent takes it between tasks", () => {
+    const view = deriveView(log([{ type: "thread-start", title: "Dirty-tree tests", brief: "b", runtime: "Codex CLI" }, "t1"], steer(true)), true);
+    panel(view);
+    screen.getByText(/Codex CLI runs through ACP: a steer lands between tasks/);
+    screen.getByText("Landed");
+  });
+});
+
 describe("a thread's tasks", () => {
   it("shows a failed task, the ones after it as skipped, and who each is for", () => {
     const tasks = open(

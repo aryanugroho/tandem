@@ -10,6 +10,8 @@ export type AgentOptions = {
   signal?: AbortSignal;
   maxSteps?: number;
   maxToolOutput?: number;
+  /** Asked after each round of tool results: words to hand the model before its next step. */
+  inbox?(): string[];
 };
 
 const reasonOf = (error: unknown) => redact(error instanceof Error ? error.message : String(error));
@@ -57,6 +59,7 @@ export async function* runAgent(options: AgentOptions): AsyncGenerator<AgentEven
           call.name === "run_command" ? { output } : call.name.startsWith("mcp__") ? { output: redact(output.slice(0, 4_000)) } : {};
         yield { type: "tool-end", callId: call.id, name: call.name, isError, durationMs, ...shown };
       }
+      for (const text of options.inbox?.() ?? []) messages.push({ role: "user", text });
     }
     yield { type: "failed", reason: `stopped after ${maxSteps} steps` };
   } catch (error) {

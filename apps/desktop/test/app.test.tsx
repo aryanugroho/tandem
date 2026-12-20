@@ -419,7 +419,11 @@ describe("the app", () => {
       stored({ type: "thread-start", title: "Dirty-tree tests", brief: "b" }, "t1"),
       stored({ type: "thread-ask", askId: "q1", question: "Mark the two failing tests?" }, "t1"),
       stored({ type: "thread-note", text: "Tests live in packages/tools/test" }, "t1"),
+      stored({ type: "thread-steer", steerId: "s1", text: "Skip Windows paths", landed: false }, "t1"),
     );
+    expect(screen.getByText(/Sent to Dirty-tree tests: Skip Windows paths · lands after its current step/)).toBeTruthy();
+    fake.emit(stored({ type: "thread-steer", steerId: "s1", text: "Skip Windows paths", landed: true }, "t1"));
+    expect(screen.getByText(/Sent to Dirty-tree tests: Skip Windows paths · landed/)).toBeTruthy();
     expect(screen.getByText(/Dirty-tree tests asked me: Mark the two failing tests\?/)).toBeTruthy();
     expect(screen.getByText(/Dirty-tree tests left a note: Tests live in packages/)).toBeTruthy();
     expect(screen.queryByRole("region", { name: "Dirty-tree tests asks you" })).toBeNull();

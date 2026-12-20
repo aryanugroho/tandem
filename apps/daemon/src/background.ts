@@ -1,4 +1,4 @@
-import type { AddResult, BackgroundJob } from "@tandem/agent";
+import type { AddResult, BackgroundJob, SteerResult } from "@tandem/agent";
 import { redact } from "@tandem/tools";
 
 type Plan = { id: string; sessionId: string; entries: Entry[]; reports: string[]; left: number; serial: boolean; dropped: boolean };
@@ -122,6 +122,12 @@ export function createBackground({ slots, ended, idle }: BackgroundOptions) {
       if (!entry || entry.threads.at(-1) !== threadId) return "none";
       const title = brief.split("\n").map((line) => line.replace(/[\p{Cc}\p{Cf}]/gu, "").trim()).find(Boolean)?.slice(0, 80) ?? "More work";
       return entry.job.add({ title, brief, ...(entry.job.edits ? { edits: true } : {}) });
+    },
+    /** The coordinator passes the user's words to the running thread with this title. */
+    steer(sessionId: string, title: string, text: string): SteerResult | "none" {
+      const wanted = title.toLowerCase();
+      const entry = live(sessionId).find((each) => each.started && each.job.title.toLowerCase() === wanted);
+      return entry ? entry.job.steer(text) : "none";
     },
     /** Starts a waiting thread now, even when every place is taken: the user asked. A second thread that writes still waits. */
     startNow(sessionId: string, planId: string, index: number): "started" | "none" | "busy" {

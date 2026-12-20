@@ -168,12 +168,18 @@ function Tasks({ tasks }: { tasks: TaskView[] }) {
 }
 
 /** What the thread asked the coordinator and the notes it left, with who answered. */
-function Talk({ talk }: { talk: ThreadView["talk"] }) {
+function Talk({ talk, outside }: { talk: ThreadView["talk"]; outside: string | undefined }) {
   return (
     <section aria-label="With the coordinator" className="flex flex-col gap-space-2">
       <p className="text-ui-label text-ink-2">With the coordinator</p>
       {talk.map((each) =>
-        each.kind === "note" ? (
+        each.kind === "steer" ? (
+          <p key={each.seq} className="rounded-radius-ml bg-accent-bg p-space-3">
+            <span className="block text-ui-label text-ink-2">From the coordinator, for you · {clock(each.at)}</span>
+            {each.text}
+            <span className="block text-ui-label text-ink-2">{each.landed ? "Landed" : "Waiting for the current step to end"}</span>
+          </p>
+        ) : each.kind === "note" ? (
           <p key={each.seq} className="rounded-radius-ml bg-bg p-space-3">
             <span className="block text-ui-label text-ink-2">Note to the coordinator · {clock(each.at)}</span>
             {each.text}
@@ -193,6 +199,7 @@ function Talk({ talk }: { talk: ThreadView["talk"] }) {
           </div>
         ),
       )}
+      {outside && talk.some((each) => each.kind === "steer") && <p className="text-ui-label text-ink-2">{outside} runs through ACP: a steer lands between tasks, never in the middle of one.</p>}
     </section>
   );
 }
@@ -251,7 +258,7 @@ function Detail({ thread, model, stoppable, onSelect, onOpen, onRemove, onStop, 
           <p className="whitespace-pre-wrap">{thread.brief}</p>
         </div>
         {thread.tasks && <Tasks tasks={thread.tasks} />}
-        {thread.talk.length > 0 && <Talk talk={thread.talk} />}
+        {thread.talk.length > 0 && <Talk talk={thread.talk} outside={thread.runtime} />}
         <Checkout thread={thread} onOpen={onOpen} onRemove={onRemove} />
         <ul className="flex flex-col gap-space-1">
           {thread.steps.map((step) => (

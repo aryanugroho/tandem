@@ -94,7 +94,7 @@ const newSession = async (projectId: string | null = null) => (await call("/sess
 const until = async (check: () => Promise<boolean>) => {
   while (!(await check())) await new Promise((resolve) => setTimeout(resolve, 5));
 };
-const eventsOf = async (id: string) => (await call(`/sessions/${id}/events`)).body as { seq: number; event: { type: string; planId?: string; askId?: string } }[];
+const eventsOf = async (id: string) => (await call(`/sessions/${id}/events`)).body as { seq: number; event: { type: string; planId?: string; askId?: string; landed?: boolean } }[];
 
 describe("access", () => {
   it("writes an owner-only info file", () => {
@@ -704,6 +704,22 @@ describe("threads in the background", () => {
     expect((await eventsOf(id)).filter((entry) => entry.event.type === "task-added")).toHaveLength(1);
     // It has ended, so nothing more is taken.
     expect((await say({ text: "late" })).status).toBe(409);
+    await until(async () => !(await call(`/sessions/${id}`)).body.working);
+  });
+
+  it("passes the user's words to a running thread through the coordinator, which runs it by its title", async () => {
+    const steer: ModelEvent[] = [{ type: "tool-call", call: { id: "s", name: "steer_thread", input: { thread: "Trace", text: "Skip Windows paths." } } }];
+    const run = scripted([plan("Trace"), text("Started."), steer, text("Passed it on."), text("Reports are in.")]);
+    const id = await newSession();
+    await begin(id);
+    await until(async () => run.gate.threads === 1);
+    expect((await call(`/sessions/${id}/messages`, { body: { text: "tell Trace to skip Windows paths", background: true } })).status).toBe(200);
+    expect((await eventsOf(id)).filter((entry) => entry.event.type === "thread-steer").map((entry) => entry.event.landed)).toEqual([false]);
+    run.release();
+    await until(async () => (await types(id)).includes("reports"));
+    // Nothing took it in the middle of a step, so it ran as a task of its own.
+    expect((await eventsOf(id)).filter((entry) => entry.event.type === "thread-steer").map((entry) => entry.event.landed)).toEqual([false, true]);
+    expect((await eventsOf(id)).filter((entry) => entry.event.type === "task-added")).toMatchObject([{ event: { title: "From the coordinator" } }]);
     await until(async () => !(await call(`/sessions/${id}`)).body.working);
   });
 
