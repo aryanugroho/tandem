@@ -80,6 +80,7 @@ function fakeClient(overrides: Partial<Client> = {}) {
     createSession: vi.fn(async (projectId: string | null) => ({ id: "s1", projectId })),
     cancel: vi.fn(async () => ({})),
     stopThread: vi.fn(async () => ({})),
+    pauseThread: vi.fn(async () => ({})),
     startWaiting: vi.fn(async () => ({})),
     addTask: vi.fn(async () => ({})),
     approve: vi.fn(async () => ({})),
@@ -345,7 +346,12 @@ describe("the app", () => {
     expect(await screen.findByText(/not running in the background/)).toBeTruthy();
     expect(within(panel).getByRole("textbox", { name: "Message this thread" })).toHaveProperty("value", "too late");
     await me.clear(within(panel).getByRole("textbox", { name: "Message this thread" }));
-    await me.click(within(panel).getByRole("button", { name: "Stop this thread" }));
+    // What can be done to it is in its menu: pausing is its own route, steering and asking go through the coordinator.
+    await me.click(within(panel).getByRole("button", { name: "Thread actions" }));
+    await me.click(within(panel).getByRole("menuitem", { name: "Pause after this step" }));
+    expect(fake.client.pauseThread).toHaveBeenCalledWith("t1", true);
+    await me.click(within(panel).getByRole("button", { name: "Thread actions" }));
+    await me.click(within(panel).getByRole("menuitem", { name: "Stop this thread others keep running" }));
     expect(fake.client.stopThread).toHaveBeenCalledWith("t1");
 
     // They end, and the coordinator is handed what they found.
@@ -358,6 +364,22 @@ describe("the app", () => {
     fake.client.session.mockClear();
     await act(() => vi.advanceTimersByTimeAsync(pollMilliseconds * 3));
     expect(fake.client.session).not.toHaveBeenCalled();
+  });
+
+  it("asks the coordinator what a running thread is doing, from its menu", async () => {
+    const fake = fakeClient({ projects: vi.fn(async () => []) });
+    fake.sessions.push({ id: "s1", projectId: null, title: "old chat" });
+    fake.log.push(user("old chat"), stored({ type: "thread-start", title: "Trace", brief: "b" }, "t1"));
+    fake.state.running = false;
+    fake.state.background = { running: [{ planId: "p", index: 0, title: "Trace", threads: ["t1"] }], waiting: [], slots: 3 };
+    const me = userEvent.setup();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.click(await screen.findByRole("button", { name: "old chat" }));
+    const panel = await screen.findByRole("complementary", { name: "Threads" });
+    await me.click(within(panel).getByText("Trace"));
+    await me.click(within(panel).getByRole("button", { name: "Thread actions" }));
+    await me.click(within(panel).getByRole("menuitem", { name: "Ask what it’s doing" }));
+    await waitFor(() => expect(JSON.stringify(fake.client.send.mock.calls.at(-1))).toContain("What is the thread"));
   });
 
   it("reopens conversations, follows one that is still working and drops what arrives too late", async () => {
@@ -419,7 +441,18 @@ describe("the app", () => {
       stored({ type: "thread-start", title: "Dirty-tree tests", brief: "b" }, "t1"),
       stored({ type: "thread-ask", askId: "q1", question: "Mark the two failing tests?" }, "t1"),
       stored({ type: "thread-note", text: "Tests live in packages/tools/test" }, "t1"),
+      stored({ type: "thread-steer", steerId: "s1", text: "Skip Windows paths", landed: false }, "t1"),
     );
+    expect(screen.getByText(/Sent to Dirty-tree tests: Skip Windows paths · lands after its current step/)).toBeTruthy();
+    // A thread that ended before it took the words in did not get them.
+    fake.emit(stored({ type: "thread-start", title: "Gone thread", brief: "b" }, "t2"));
+    fake.emit(stored({ type: "thread-steer", steerId: "s1", text: "Too late", landed: false }, "t2"));
+    fake.emit(stored({ type: "thread-end", status: "failed" }, "t2"));
+    expect(screen.getByText(/Sent to Gone thread: Too late · not delivered, the thread ended first/)).toBeTruthy();
+    fake.emit(stored({ type: "thread-steer", steerId: "s1", text: "Skip Windows paths", landed: true }, "t1"));
+    expect(screen.getByText(/Sent to Dirty-tree tests: Skip Windows paths · landed/)).toBeTruthy();
+    fake.emit(stored({ type: "finding", from: "Restore safety", to: "Dirty-tree tests", text: "restore() reads no status first." }));
+    expect(screen.getByText(/Passed a finding from Restore safety to Dirty-tree tests/)).toBeTruthy();
     expect(screen.getByText(/Dirty-tree tests asked me: Mark the two failing tests\?/)).toBeTruthy();
     expect(screen.getByText(/Dirty-tree tests left a note: Tests live in packages/)).toBeTruthy();
     expect(screen.queryByRole("region", { name: "Dirty-tree tests asks you" })).toBeNull();

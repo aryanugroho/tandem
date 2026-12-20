@@ -1,11 +1,11 @@
-import type { AddResult, BackgroundJob } from "@tandem/agent";
+import type { AddResult, BackgroundJob, SteerResult } from "@tandem/agent";
 import type { ThreadTask } from "@tandem/core";
 import { describe, expect, it, vi } from "vitest";
 import { createBackground } from "../src/background.ts";
 
 /** A job the test ends by hand. `begin` is told when it starts. */
 function job(title: string, edits = false) {
-  const control = { finish: (_report: string) => {}, fail: (_error: unknown) => {}, signal: null as AbortSignal | null, started: 0, added: [] as ThreadTask[], answer: "added" as AddResult };
+  const control = { finish: (_report: string) => {}, fail: (_error: unknown) => {}, signal: null as AbortSignal | null, started: 0, added: [] as ThreadTask[], answer: "added" as AddResult, steered: [] as string[], steerAnswer: "queued" as SteerResult, paused: [] as boolean[], pauseAnswer: "ok" as "ok" | "closed" | "unsupported", kinds: [] as (string | undefined)[] };
   const run: BackgroundJob["run"] = (signal, thread) => {
     control.started++;
     control.signal = signal;
@@ -17,7 +17,9 @@ function job(title: string, edits = false) {
     });
   };
   const add: BackgroundJob["add"] = (task) => (control.added.push(task), control.answer);
-  return { control, job: { title, edits, run, add } satisfies BackgroundJob };
+  const steer: BackgroundJob["steer"] = (text, kind) => (control.steered.push(text), control.kinds.push(kind), control.steerAnswer);
+  const pause: BackgroundJob["pause"] = (on) => (control.paused.push(on), control.pauseAnswer);
+  return { control, job: { title, edits, run, add, steer, pause, status: () => `${title} at task 1` } satisfies BackgroundJob };
 }
 
 function setup(slots = 2) {
@@ -111,6 +113,49 @@ describe("background threads", () => {
     expect(background.addTask("nobody", "more")).toBe("none");
   });
 
+  it("passes the coordinator's words to the running thread with that title, and to none other", async () => {
+    const { background } = setup(1);
+    const [a, b] = [job("Restore safety"), job("Waiting one")];
+    background.start("s1", "plan", [a.job, b.job]);
+    expect(background.steer("s1", "restore SAFETY", "skip Windows")).toBe("queued");
+    expect(a.control.steered).toEqual(["skip Windows"]);
+    a.control.steerAnswer = "full";
+    expect(background.steer("s1", "Restore safety", "more")).toBe("full");
+    // A thread that waits for a place has nothing to take it, and another conversation's threads are not reachable.
+    expect(background.steer("s1", "Waiting one", "x")).toBe("none");
+    expect(background.steer("s2", "Restore safety", "x")).toBe("none");
+    expect(background.steer("s1", "nobody", "x")).toBe("none");
+    // A finding keeps its kind on the way to the thread.
+    a.control.steerAnswer = "queued";
+    background.steer("s1", "Restore safety", "found", "finding");
+    expect(a.control.kinds.at(-1)).toBe("finding");
+  });
+
+  it("does not guess between two running threads with one title", async () => {
+    const { background } = setup(2);
+    const [a, b] = [job("Same title"), job("same TITLE")];
+    background.start("s1", "plan", [a.job, b.job]);
+    expect(background.steer("s1", "same title", "x")).toBe("ambiguous");
+    expect([a.control.steered, b.control.steered]).toEqual([[], []]);
+  });
+
+  it("pauses and resumes the running thread by its id, and reports what the running ones are doing", async () => {
+    const { background } = setup(1);
+    const [a, b] = [job("Restore safety"), job("Waiting one")];
+    background.start("s1", "plan", [a.job, b.job]);
+    expect(background.pause("Restore safety-1", true)).toBe("ok");
+    expect(background.pause("Restore safety-1", false)).toBe("ok");
+    expect(a.control.paused).toEqual([true, false]);
+    a.control.pauseAnswer = "closed";
+    expect(background.pause("Restore safety-1", true)).toBe("none");
+    expect(background.pause("nobody", true)).toBe("none");
+    a.control.pauseAnswer = "unsupported";
+    expect(background.pause("Restore safety-1", true)).toBe("unsupported");
+    // Only a thread that runs says what it does; the one that waits has nothing to say.
+    expect(background.report("s1")).toEqual([{ title: "Restore safety", status: "Restore safety at task 1" }]);
+    expect(background.report("s2")).toEqual([]);
+  });
+
   it("hands nothing to a thread that was handed over to another", async () => {
     const { background } = setup();
     const added: ThreadTask[] = [];
@@ -118,10 +163,15 @@ describe("background threads", () => {
       title: "moved",
       edits: false,
       add: (task) => (added.push(task), "added"),
+      steer: () => "closed",
+      pause: () => "closed",
+      status: () => "moved",
       run: async (_signal, thread) => (thread("first"), thread("second"), "report"),
     };
     background.start("s1", "plan", [moved]);
     expect(background.addTask("first", "more")).toBe("none");
+    expect(background.pause("first", true)).toBe("none");
+    expect(background.pause("second", true)).toBe("none");
     expect(background.addTask("second", "more")).toBe("added");
     expect(added).toHaveLength(1);
   });

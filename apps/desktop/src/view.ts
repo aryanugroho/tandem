@@ -34,12 +34,18 @@ export type ThreadView = {
   removed?: { branch: string; branchKept: boolean };
   /** Waiting for the user to answer an approval or a question. */
   needsYou: boolean;
+  /** Set while the user's pause is pending (`requested`) or in force (`paused`). */
+  pause?: "requested" | "paused";
   /** What it asked the coordinator and the notes it left, in order. */
-  talk: (AskItem | NoteItem)[];
+  talk: (AskItem | NoteItem | SteerItem)[];
 };
 /** A thread's question to the coordinator. It may reach the user when the coordinator cannot answer. */
 export type AskItem = { kind: "ask"; seq: number; at: number; threadId: string; askId: string; question: string; escalated: boolean; answer: string | null; source: "coordinator" | "you" | "none" | null };
 export type NoteItem = { kind: "note"; seq: number; at: number; threadId: string; text: string };
+/** What the coordinator passed to a running thread. `landed` once the thread took it in. */
+export type SteerItem = { kind: "steer"; seq: number; at: number; threadId: string; steerId: string; text: string; landed: boolean };
+/** What one thread found and the coordinator passed to another. */
+export type FindingItem = { kind: "finding"; seq: number; at: number; from: string; to: string; text: string };
 /** One task of a thread: it waits, runs, or ended. `after` counts from 1. */
 export type TaskView = { title: string; brief?: string; edits: boolean; after: number[]; status: "waiting" | "running" | TaskStatus };
 export type ApprovalItem = Omit<Extract<AgentEvent, { type: "approval" }>, "type"> & {
@@ -62,6 +68,8 @@ export type Item =
   | { kind: "reports"; seq: number; at: number }
   | AskItem
   | NoteItem
+  | SteerItem
+  | FindingItem
   | ApprovalItem
   | ChangesItem
   | ({ kind: "compaction"; seq: number; at: number } & Omit<Extract<AgentEvent, { type: "compacted" }>, "type">)
@@ -87,6 +95,7 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
   const coordinatorSteps: Step[] = [];
   const approvals = new Map<string, ApprovalItem>();
   const asks = new Map<string, AskItem>();
+  const steers = new Map<string, SteerItem>();
   // Approvals and questions a thread waits on; it needs the user while any is open.
   const open = new Map<string, number>();
   const waiting = (threadId: string, by: 1 | -1) => {
@@ -151,6 +160,10 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
       if (threadId) waiting(threadId, 1);
       continue;
     }
+    if (event.type === "finding") {
+      items.push({ kind: "finding", seq, at, from: event.from, to: event.to, text: event.text });
+      continue;
+    }
     // Thread events always name their thread.
     if (event.type === "thread-ask") {
       const item: AskItem = { kind: "ask", seq, at, threadId: threadId!, askId: event.askId, question: event.question, escalated: false, answer: null, source: null };
@@ -169,6 +182,23 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
       // Only an escalated question held the thread.
       if (ask.escalated) waiting(threadId!, -1);
       Object.assign(ask, { answer: event.answer, source: event.source });
+      continue;
+    }
+    if (event.type === "thread-pause") {
+      const thread = threads.get(threadId!)!;
+      if (event.state === "resumed") delete thread.pause;
+      else thread.pause = event.state;
+      continue;
+    }
+    if (event.type === "thread-steer") {
+      const key = `${threadId}:${event.steerId}`;
+      if (steers.has(key)) steers.get(key)!.landed = event.landed;
+      else {
+        const item: SteerItem = { kind: "steer", seq, at, threadId: threadId!, steerId: event.steerId, text: event.text, landed: event.landed };
+        steers.set(key, item);
+        items.push(item);
+        threads.get(threadId!)!.talk.push(item);
+      }
       continue;
     }
     if (event.type === "thread-note") {

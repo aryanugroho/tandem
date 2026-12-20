@@ -6,7 +6,7 @@ import { type Attachment, type ImportMode, maxAttachmentBytes, maxAttachmentsPer
 import type { Roots } from "@tandem/importers";
 import { createImports } from "./imports.ts";
 import { holdsWork, storageUse } from "./storage.ts";
-import { type Contender, findInstructions, findProgram, type PreparedRuntime, type Runtime, runtimes as installable, runAcp, signInCommand, runTurn } from "@tandem/agent";
+import { type Contender, findInstructions, findProgram, type PreparedRuntime, type Runtime, runtimes as installable, type SteerKind, runAcp, signInCommand, runTurn } from "@tandem/agent";
 import { type AgentEvent, type Answer, cardOf, describeSchedule, type HatName, hatOf, isHat, lastRun, type ModelProvider, nextRun, parseSchedule, type ProjectSettings, replyLanguages, type UndoMode, type WatchEvent, type WatchKind, watchKinds } from "@tandem/core";
 import { isModelSpec, type KeyName, providerNames, voiceProviders } from "@tandem/providers";
 import { addMemory, editMemory, type Job, listMemory, removeMemory, type Store, type Watch } from "@tandem/store";
@@ -258,7 +258,7 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
         text: message,
         ...(attached.length ? { attachments: attached } : {}),
         ...(runtime ? { runtime } : {}),
-        ...(asBackground ? { background: { start: (planId: string, jobs: Parameters<typeof background.start>[2]) => background.start(sessionId, planId, jobs) } } : {}),
+        ...(asBackground ? { background: { start: (planId: string, jobs: Parameters<typeof background.start>[2]) => background.start(sessionId, planId, jobs), steer: (title: string, text: string, kind?: SteerKind) => background.steer(sessionId, title, text, kind), report: () => background.report(sessionId) } } : {}),
         ...(reports ? { reports } : {}),
         ...(servers ? { mcp: servers } : {}),
         agents: loadAgentSettings(agentsFile),
@@ -935,6 +935,15 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
         const added = background.addTask(id!, brief);
         if (added === "none" || added === "closed") throw new HttpError(409, "this thread is not running in the background");
         if (added === "full") throw new HttpError(409, "this thread already has all the tasks it can hold");
+        return sendJson(response, 200, { ok: true });
+      }
+      case "POST threads/:id/pause": {
+        if (!store.worktree(id!)) throw new HttpError(404, "unknown thread");
+        const body = await readBody(request);
+        if (typeof body["paused"] !== "boolean") throw new HttpError(400, '"paused" must be true or false');
+        const paused = background.pause(id!, body["paused"]);
+        if (paused === "none") throw new HttpError(409, "this thread is not running in the background");
+        if (paused === "unsupported") throw new HttpError(409, "this agent runs one task and has no step to pause at");
         return sendJson(response, 200, { ok: true });
       }
       case "POST threads/:id/stop": {

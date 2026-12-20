@@ -3,7 +3,7 @@ import { Check, ChevronLeft, CircleAlert, GitBranch, MessageCircle, X } from "@w
 import { useState } from "react";
 import type { Background } from "./api.ts";
 import { BrandMark, modelName, StateIcon, StepRow, stateLabel } from "./parts.tsx";
-import { clock, duration, type TaskView, type ThreadView, tilde } from "./view.ts";
+import { clock, duration, type FindingItem, type TaskView, type ThreadView, tilde } from "./view.ts";
 
 type Props = {
   threads: ThreadView[];
@@ -24,10 +24,16 @@ type Props = {
   /** The user's own words, as one more task for a thread that still runs. */
   onAdd(threadId: string, text: string): Promise<boolean>;
   onStartWaiting(planId: string, index: number): void;
+  /** What the coordinator passed from one thread to another. */
+  findings: FindingItem[];
+  onPause(threadId: string, paused: boolean): void;
+  /** A message to the coordinator about a thread: to steer it, or to ask what it is doing. */
+  onCoordinator(text: string): void;
 };
 
 const activity = (thread: ThreadView, now: number) => {
   if (thread.needsYou) return "needs you";
+  if (thread.status === "running" && thread.pause) return thread.pause === "paused" ? "paused" : "pausing after this step";
   if (thread.status !== "running") {
     return thread.status === "completed" ? `done in ${duration(thread.endedAt! - thread.startedAt)}` : stateLabel(thread.status).toLowerCase();
   }
@@ -168,12 +174,18 @@ function Tasks({ tasks }: { tasks: TaskView[] }) {
 }
 
 /** What the thread asked the coordinator and the notes it left, with who answered. */
-function Talk({ talk }: { talk: ThreadView["talk"] }) {
+function Talk({ talk, outside, over }: { talk: ThreadView["talk"]; outside: string | undefined; over: boolean }) {
   return (
     <section aria-label="With the coordinator" className="flex flex-col gap-space-2">
       <p className="text-ui-label text-ink-2">With the coordinator</p>
       {talk.map((each) =>
-        each.kind === "note" ? (
+        each.kind === "steer" ? (
+          <p key={each.seq} className="rounded-radius-ml bg-accent-bg p-space-3">
+            <span className="block text-ui-label text-ink-2">From the coordinator, for you · {clock(each.at)}</span>
+            {each.text}
+            <span className="block text-ui-label text-ink-2">{each.landed ? "Landed" : over ? "Not delivered: the thread ended first" : "Waiting for the current step to end"}</span>
+          </p>
+        ) : each.kind === "note" ? (
           <p key={each.seq} className="rounded-radius-ml bg-bg p-space-3">
             <span className="block text-ui-label text-ink-2">Note to the coordinator · {clock(each.at)}</span>
             {each.text}
@@ -193,6 +205,7 @@ function Talk({ talk }: { talk: ThreadView["talk"] }) {
           </div>
         ),
       )}
+      {outside && talk.some((each) => each.kind === "steer") && <p className="text-ui-label text-ink-2">{outside} runs through ACP: a steer lands between tasks, never in the middle of one.</p>}
     </section>
   );
 }
@@ -217,7 +230,59 @@ function AddTask({ onAdd }: { onAdd(text: string): Promise<boolean> }) {
   );
 }
 
-function Detail({ thread, model, stoppable, onSelect, onOpen, onRemove, onStop, onAdd }: { thread: ThreadView; stoppable: boolean } & Pick<Props, "model" | "onSelect" | "onOpen" | "onRemove" | "onStop" | "onAdd">) {
+/** What can be done to a thread that runs in the background. Steering and asking go through the coordinator. */
+function ThreadMenu({ thread, onStop, onPause, onCoordinator }: { thread: ThreadView } & Pick<Props, "onStop" | "onPause" | "onCoordinator">) {
+  const [open, setOpen] = useState(false);
+  const [steering, setSteering] = useState(false);
+  const [words, setWords] = useState("");
+  const item = "flex h-[32px] w-full items-center rounded-radius-md px-space-2 text-left text-ui-body hover:bg-bg";
+  // Closing always puts the steer form away, so it does not come back open.
+  const close = () => (setOpen(false), setSteering(false));
+  const done = (act: () => void) => () => (close(), act());
+  return (
+    <div className="relative">
+      <button type="button" aria-label="Thread actions" aria-haspopup="menu" aria-expanded={open} onClick={() => (open ? close() : setOpen(true))} className="flex size-[26px] items-center justify-center rounded-radius-full bg-bg">
+        <span aria-hidden="true">…</span>
+      </button>
+      {open && <div aria-hidden="true" data-testid="menu-backdrop" className="fixed inset-0 z-0" onClick={close} />}
+      {open && (
+        <div role="menu" aria-label="Thread actions" onKeyDown={(event) => event.key === "Escape" && close()} className="absolute right-0 z-10 mt-space-1 flex w-[280px] flex-col rounded-radius-ml border border-line bg-surface p-space-1 shadow-md">
+          <button type="button" role="menuitem" className={item} onClick={() => setSteering(true)}>
+            Steer through the coordinator…
+          </button>
+          {steering && (
+            <form
+              className="flex gap-space-1 p-space-1"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (words.trim() === "") return;
+                const text = `Tell the thread ${JSON.stringify(thread.title)}: ${words.trim()}`;
+                setWords("");
+                done(() => onCoordinator(text))();
+              }}
+            >
+              <input aria-label="What to tell it" autoFocus value={words} onChange={(event) => setWords(event.target.value)} className="min-w-0 flex-1 rounded-radius-md border border-line px-space-2" />
+              <button type="submit" className="rounded-radius-full bg-accent px-space-2 text-ui-meta text-white">
+                Send
+              </button>
+            </form>
+          )}
+          <button type="button" role="menuitem" className={item} onClick={done(() => onCoordinator(`What is the thread ${JSON.stringify(thread.title)} doing right now?`))}>
+            Ask what it’s doing
+          </button>
+          <button type="button" role="menuitem" className={item} onClick={done(() => onPause(thread.id, thread.pause === undefined))}>
+            {thread.pause === undefined ? "Pause after this step" : "Resume"}
+          </button>
+          <button type="button" role="menuitem" className={`${item} text-danger`} onClick={done(() => onStop(thread.id))}>
+            Stop this thread <span className="ml-auto text-ui-meta text-ink-2">others keep running</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Detail({ thread, model, stoppable, onSelect, onOpen, onRemove, onStop, onAdd, onPause, onCoordinator }: { thread: ThreadView; stoppable: boolean } & Pick<Props, "model" | "onSelect" | "onOpen" | "onRemove" | "onStop" | "onAdd" | "onPause" | "onCoordinator">) {
   return (
     <>
       <header className="flex h-[48px] shrink-0 items-center gap-space-2 px-space-3">
@@ -226,13 +291,9 @@ function Detail({ thread, model, stoppable, onSelect, onOpen, onRemove, onStop, 
         </button>
         <h2 className="truncate text-ui-strong">{thread.title}</h2>
         <span className={`ml-auto rounded-radius-full px-space-2 text-ui-meta ${thread.status === "running" ? "bg-accent-bg text-accent" : "bg-bg text-ink-2"}`}>
-          {stateLabel(thread.status)}
+          {thread.status === "running" && thread.pause ? (thread.pause === "paused" ? "Paused" : "Pausing after this step") : stateLabel(thread.status)}
         </span>
-        {stoppable && (
-          <button type="button" onClick={() => onStop(thread.id)} className="flex h-[26px] items-center rounded-radius-full bg-bg px-space-2 text-ui-meta">
-            Stop this thread
-          </button>
-        )}
+        {stoppable && <ThreadMenu thread={thread} onStop={onStop} onPause={onPause} onCoordinator={onCoordinator} />}
       </header>
       <div className="selectable flex flex-col gap-space-3 overflow-y-auto px-space-4 pb-space-4">
         {thread.runtime ? (
@@ -251,7 +312,7 @@ function Detail({ thread, model, stoppable, onSelect, onOpen, onRemove, onStop, 
           <p className="whitespace-pre-wrap">{thread.brief}</p>
         </div>
         {thread.tasks && <Tasks tasks={thread.tasks} />}
-        {thread.talk.length > 0 && <Talk talk={thread.talk} />}
+        {thread.talk.length > 0 && <Talk talk={thread.talk} outside={thread.runtime} over={thread.status !== "running"} />}
         <Checkout thread={thread} onOpen={onOpen} onRemove={onRemove} />
         <ul className="flex flex-col gap-space-1">
           {thread.steps.map((step) => (
@@ -267,14 +328,14 @@ function Detail({ thread, model, stoppable, onSelect, onOpen, onRemove, onStop, 
   );
 }
 
-export function ThreadsPanel({ threads, selected, model, now, full, tabs, background, onSelect, onClose, onOpen, onRemove, onStop, onAdd, onStartWaiting }: Props) {
+export function ThreadsPanel({ threads, selected, model, now, full, tabs, background, findings, onSelect, onClose, onOpen, onRemove, onStop, onAdd, onStartWaiting, onPause, onCoordinator }: Props) {
   const thread = threads.find((candidate) => candidate.id === selected);
   // Grouped by the message that started them, newest group first.
   const groups = [...Map.groupBy(threads, (entry) => entry.originAt)].reverse();
   return (
     <aside aria-label="Threads" className={full ? "flex min-h-0 flex-1 flex-col" : "flex w-[400px] shrink-0 flex-col border-l border-line"}>
       {thread ? (
-        <Detail thread={thread} model={model} stoppable={thread.status === "running" && Boolean(background?.running.some((each) => each.threads.includes(thread.id)))} onSelect={onSelect} onOpen={onOpen} onRemove={onRemove} onStop={onStop} onAdd={onAdd} />
+        <Detail thread={thread} model={model} stoppable={thread.status === "running" && Boolean(background?.running.some((each) => each.threads.includes(thread.id)))} onSelect={onSelect} onOpen={onOpen} onRemove={onRemove} onStop={onStop} onAdd={onAdd} onPause={onPause} onCoordinator={onCoordinator} />
       ) : (
         <>
           {/* In a small window the tab above already names the list. */}
@@ -328,6 +389,20 @@ export function ThreadsPanel({ threads, selected, model, now, full, tabs, backgr
                 ))}
               </section>
             ))}
+            {findings.length > 0 && (
+              <section aria-label="Shared between threads" className="flex flex-col gap-space-1">
+                <h3 className="text-ui-label text-ink-2">Shared between threads · {findings.length}</h3>
+                {findings.map((each) => (
+                  <p key={each.seq} className="rounded-radius-ml bg-bg p-space-3">
+                    {each.text}
+                    <span className="block text-ui-label text-ink-2">
+                      {each.from} → {each.to} · {clock(each.at)}
+                    </span>
+                  </p>
+                ))}
+                <p className="text-ui-meta text-ink-2">Threads never message each other. The coordinator reads each note and passes on what another thread needs, as information, never as an instruction.</p>
+              </section>
+            )}
           </div>
         </>
       )}

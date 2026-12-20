@@ -24,7 +24,7 @@ import { Companion } from "./Companion.tsx";
 import type { Shell } from "./connect.ts";
 import { DaemonStatus } from "./Daemon.tsx";
 import { lastChatKey, openTo, useCompanion } from "./prefs.ts";
-import { compactCount, deriveView, tilde, spent, type Source } from "./view.ts";
+import { compactCount, deriveView, type FindingItem, tilde, spent, type Source } from "./view.ts";
 import { filled, open, openWindows, resetText, usedText } from "./windows.ts";
 
 /** How often a conversation that works without this window's stream is read again. */
@@ -618,6 +618,12 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
       onRemove={(id) => void client.removeWorktree(id).then(reread, fail)}
       background={background}
       onStop={(id) => void client.stopThread(id).then(reread, fail)}
+      findings={view.items.filter((item): item is FindingItem => item.kind === "finding")}
+      onPause={(id, paused) => void client.pauseThread(id, paused).then(reread, fail)}
+      onCoordinator={(text) => {
+        setOnThreads(false);
+        void send(text);
+      }}
       onAdd={(id, text) =>
         client.addTask(id, text).then(
           () => (reread(), true),

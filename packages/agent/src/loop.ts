@@ -10,6 +10,10 @@ export type AgentOptions = {
   signal?: AbortSignal;
   maxSteps?: number;
   maxToolOutput?: number;
+  /** Asked after each round of tool results: words to hand the model before its next step. */
+  inbox?(): string[];
+  /** Awaited after each round, once the inbox is read: resolves when the run may go on. */
+  hold?(): Promise<void>;
 };
 
 const reasonOf = (error: unknown) => redact(error instanceof Error ? error.message : String(error));
@@ -57,6 +61,13 @@ export async function* runAgent(options: AgentOptions): AsyncGenerator<AgentEven
           call.name === "run_command" ? { output } : call.name.startsWith("mcp__") ? { output: redact(output.slice(0, 4_000)) } : {};
         yield { type: "tool-end", callId: call.id, name: call.name, isError, durationMs, ...shown };
       }
+      const takeInbox = () => {
+        for (const text of options.inbox?.() ?? []) messages.push({ role: "user", text });
+      };
+      takeInbox();
+      await options.hold?.();
+      // Words sent while it was paused go with the next step, not a round later.
+      takeInbox();
     }
     yield { type: "failed", reason: `stopped after ${maxSteps} steps` };
   } catch (error) {

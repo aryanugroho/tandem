@@ -1,4 +1,4 @@
-import type { AddResult, BackgroundJob } from "@tandem/agent";
+import type { AddResult, BackgroundJob, SteerKind, SteerResult } from "@tandem/agent";
 import { redact } from "@tandem/tools";
 
 type Plan = { id: string; sessionId: string; entries: Entry[]; reports: string[]; left: number; serial: boolean; dropped: boolean };
@@ -122,6 +122,25 @@ export function createBackground({ slots, ended, idle }: BackgroundOptions) {
       if (!entry || entry.threads.at(-1) !== threadId) return "none";
       const title = brief.split("\n").map((line) => line.replace(/[\p{Cc}\p{Cf}]/gu, "").trim()).find(Boolean)?.slice(0, 80) ?? "More work";
       return entry.job.add({ title, brief, ...(entry.job.edits ? { edits: true } : {}) });
+    },
+    /** The coordinator passes the user's words to the running thread with this title. */
+    steer(sessionId: string, title: string, text: string, kind?: SteerKind): SteerResult | "none" | "ambiguous" {
+      const wanted = title.toLowerCase();
+      const found = live(sessionId).filter((each) => each.started && each.job.title.toLowerCase() === wanted);
+      // Two threads with one title: guessing could put the words into a thread that edits.
+      if (found.length > 1) return "ambiguous";
+      return found[0] ? found[0].job.steer(text, kind) : "none";
+    },
+    /** Pause the running thread after its current step, or let it go on. */
+    pause(threadId: string, on: boolean): "ok" | "none" | "unsupported" {
+      const entry = owner.get(threadId);
+      if (!entry || entry.threads.at(-1) !== threadId) return "none";
+      const result = entry.job.pause(on);
+      return result === "closed" ? "none" : result;
+    },
+    /** What each running thread says it is doing. */
+    report(sessionId: string) {
+      return live(sessionId).filter((each) => each.started).map((each) => ({ title: each.job.title, status: each.job.status() }));
     },
     /** Starts a waiting thread now, even when every place is taken: the user asked. A second thread that writes still waits. */
     startNow(sessionId: string, planId: string, index: number): "started" | "none" | "busy" {

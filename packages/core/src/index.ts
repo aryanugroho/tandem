@@ -99,6 +99,12 @@ export type AgentEvent =
   | { type: "thread-escalate"; askId: string }
   /** However the wait ended. `none`: nobody answered (stopped, cancelled, daemon stopping). */
   | { type: "thread-answer"; askId: string; answer: string; source: "coordinator" | "you" | "none"; waitedMs: number }
+  /** The coordinator passes the user's words to a running thread. `landed` once the thread has taken them in (or turned them into a task). */
+  | { type: "thread-steer"; steerId: string; text: string; landed: boolean }
+  /** The user asked a running thread to pause after its current step (`requested`), it did (`paused`), or it goes on (`resumed`). */
+  | { type: "thread-pause"; state: "requested" | "paused" | "resumed" }
+  /** The coordinator passed what one thread found to another. Shown in the conversation, not in either thread. */
+  | { type: "finding"; from: string; to: string; text: string }
   /** A thread leaves a note; the coordinator reads it in the thread's report. */
   | { type: "thread-note"; text: string }
   | { type: "task-start"; n: number }
