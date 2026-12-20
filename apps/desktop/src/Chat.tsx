@@ -7,6 +7,7 @@ import { Ask } from "./Ask.tsx";
 import { SentChip } from "./Attachments.tsx";
 import { ChangesCard } from "./Changes.tsx";
 import { Comparison } from "./Comparison.tsx";
+import { VerifierAsk, VerifierCard } from "./Verifier.tsx";
 import { HeldCard } from "./HeldCard.tsx";
 import { Pictures } from "./Pictures.tsx";
 import { Clip } from "./Clip.tsx";
@@ -302,6 +303,8 @@ export function Transcript(props: Props) {
           const { seq, title, variants } = item;
           return <Comparison key={seq} title={title} variants={variants} client={props.client} onOpenThread={props.onOpenThread} onError={props.onError} />;
         }
+        if (item.kind === "verify-ask") return <VerifierAsk key={item.seq} title={item.title} family={item.family} approved={item.approved} live={live} onAnswer={(answer) => props.onDecide(item.verifyId, answer)} />;
+        if (item.kind === "verify") return <VerifierCard key={item.seq} title={item.title} agent={item.agent} same={item.same} findings={item.findings} onOpenThread={() => props.onOpenThread(item.threadId)} />;
         if (item.kind === "media") {
           const media = { set: item.set, client: props.client, projectId: props.projectId, running, onMore: props.onMore, onError: props.onError };
           return item.set.kind === "voice" ? <Recording key={item.seq} {...media} /> : item.set.kind === "video" ? <Clip key={item.seq} {...media} /> : <Pictures key={item.seq} {...media} />;

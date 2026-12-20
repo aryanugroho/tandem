@@ -1,4 +1,4 @@
-import { type GoalState, goalsOf } from "@tandem/core";
+import { type Finding, type GoalState, goalsOf } from "@tandem/core";
 import type { Attachment, TaskStatus, ThreadWorktree, AgentEvent, FileTouch, Answer, HatName, MediaSet, PlanTask, ToolCall, Variant } from "@tandem/core";
 import type { StoredEvent } from "@tandem/store";
 
@@ -78,6 +78,9 @@ export type Item =
   | { kind: "quota"; seq: number; agent: string; threadId: string }
   | { kind: "comparison"; seq: number; title: string; variants: Variant[] }
   | { kind: "media"; seq: number; set: MediaSet }
+  /** Only one model family is connected: `approved` is the user's yes or no to a check on the same one. */
+  | { kind: "verify-ask"; seq: number; verifyId: string; title: string; family: string; approved: boolean | null }
+  | { kind: "verify"; seq: number; threadId: string; title: string; agent: string; same: boolean; findings: Finding[] | null }
   /** A thread took over from one that stopped. */
   | { kind: "handoff"; seq: number; from: string; to: string };
 
@@ -246,6 +249,12 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
     if (event.type === "context" && event.files.length > 0) items.push({ kind: "context", seq, files: event.files });
     if (event.type === "comparison") items.push({ kind: "comparison", seq, title: event.title, variants: event.variants });
     if (event.type === "media") items.push({ kind: "media", seq, set: event.set });
+    if (event.type === "verify-ask") items.push({ kind: "verify-ask", seq, verifyId: event.verifyId, title: event.title, family: event.family, approved: null });
+    if (event.type === "verify-answer") {
+      const asked = items.find((item) => item.kind === "verify-ask" && item.verifyId === event.verifyId);
+      if (asked?.kind === "verify-ask") asked.approved = event.approved;
+    }
+    if (event.type === "verify") items.push({ kind: "verify", seq, threadId: event.threadId, title: event.title, agent: event.agent, same: event.same, findings: event.findings });
     if (event.type === "tool-start" && !["start_threads", "compare"].includes(event.call.name)) {
       const step = started(event.call);
       coordinatorSteps.push(step);

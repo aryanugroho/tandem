@@ -176,6 +176,8 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
   const working = (sessionId: string) => running.has(sessionId) || background.working(sessionId);
   /** The goals of a conversation, from what it has recorded. */
   const goals = (sessionId: string) => goalsOf(store.events(sessionId).map((stored) => stored.event));
+  /** What the user said they want of this conversation, while it is open. */
+  const openText = (sessionId: string) => goals(sessionId).findLast((each) => !goalSettled(each))?.text;
   /** The goal of this plan that is not settled yet, as a check to run before the reports go to the coordinator. */
   function openGoal(sessionId: string, planId: string) {
     const goal = goals(sessionId).find((each) => each.planId === planId && !goalSettled(each));
@@ -291,6 +293,8 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
         resume,
         ...(from === undefined ? {} : { from }),
         picked: chosenModel !== undefined,
+        modelName: chosenModel ?? model(),
+        ...(openText(sessionId) ? { goalText: openText(sessionId)! } : {}),
         provider: permissions.guard(chosenModel ?? model(), provider(chosenModel)),
         signal: controller.signal,
         approve,

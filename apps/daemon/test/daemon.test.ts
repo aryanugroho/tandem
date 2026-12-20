@@ -770,6 +770,14 @@ describe("threads in the background", () => {
     expect((await eventsOf(id)).find((entry) => entry.event.type === "goal-check")!.event).toMatchObject({ goalId, results: [{ passed: true }] });
   });
 
+  it("tells the next turn what the user wants, while the goal is open", async () => {
+    scripted([text("Fine.")]);
+    const id = await newSession();
+    await call(`/sessions/${id}/goal`, { body: { text: "restore keeps dirty files" } });
+    expect((await call(`/sessions/${id}/messages`, { body: { text: "go" } })).status).toBe(200);
+    expect(await types(id)).toContain("text");
+  });
+
   it("does not check a goal in the middle of a turn", async () => {
     const run = scripted([text("late")]);
     const held = run.hold(0);
@@ -1038,12 +1046,14 @@ describe("coordinator settings", () => {
     const routes = { routing: { code: { to: "Claude Code", then: "openai:x" }, research: { to: "ollama:y" } }, useFallback: false };
     const extra = { ...routes, routing: { ...routes.routing, research: { to: "ollama:y", key: "kept nowhere" } } };
     expect((await call("/agents", { body: extra })).body).toEqual({ showPlan: false, threads: 3, ...routes });
-    const refused = [{ routing: [] }, { routing: { images: { to: "a" } } }, { routing: { code: { to: "" } } }, { routing: { code: { to: "a", then: 1 } } }, { routing: { code: "a" } }, { useFallback: 1 }];
+    const refused = [{ routing: [] }, { routing: { images: { to: "a" } } }, { routing: { code: { to: "" } } }, { routing: { code: { to: "a", then: 1 } } }, { routing: { code: "a" } }, { useFallback: 1 }, { verify: "yes" }];
     for (const body of [{ threads: 0 }, { threads: 6 }, { threads: 1.5 }, { threads: "2" }, { showPlan: "yes" }, ...refused]) {
       expect((await call("/agents", { body })).status).toBe(400);
     }
     expect((await call("/agents", { body: { showPlan: true, threads: 5, routing: {} } })).body).toEqual({ showPlan: true, threads: 5, routing: {}, useFallback: false });
     expect((await call("/agents")).body).toEqual({ showPlan: true, threads: 5, routing: {}, useFallback: false });
+    expect((await call("/agents", { body: { verify: true } })).body).toMatchObject({ verify: true });
+    expect((await call("/agents", { body: { verify: false } })).body).toMatchObject({ verify: false });
   });
 });
 

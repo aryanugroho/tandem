@@ -385,6 +385,25 @@ describe("the app", () => {
     expect((await screen.findByRole("alert")).textContent).toBe("already working");
   });
 
+  it("shows what a Verifier found, and takes the user's answer when only the same family is connected", async () => {
+    const fake = fakeClient({ projects: vi.fn(async () => []) });
+    fake.state.running = true;
+    fake.sessions.push({ id: "s1", projectId: null, title: "old chat" });
+    fake.log.push(
+      user("old chat"),
+      stored({ type: "verify", verifyId: "v1", threadId: "t1", title: "Fix restore", agent: "Codex", same: false, findings: [{ title: "Files are overwritten", where: "restore.ts:42", detail: "copyFile replaces it" }] }),
+      stored({ type: "verify-ask", verifyId: "v2", title: "Fix docs", family: "anthropic" }),
+    );
+    const me = userEvent.setup();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.click(await screen.findByRole("button", { name: "old chat" }));
+    expect(await screen.findByText("Files are overwritten")).toBeTruthy();
+    // The chat card and the dock offer the same answer.
+    await me.click((await screen.findAllByRole("button", { name: "Check on anthropic anyway" }))[0]!);
+    expect(fake.client.approve).toHaveBeenCalledWith("v2", "once");
+    await me.click(screen.getByRole("button", { name: "Open the verifier thread" }));
+  });
+
   it("leaves the screen alone when a goal check ends after the user went to another chat", async () => {
     const fake = fakeClient({ projects: vi.fn(async () => []) });
     fake.sessions.push({ id: "s1", projectId: null, title: "old chat" }, { id: "s2", projectId: null, title: "other chat" });
@@ -2084,6 +2103,8 @@ describe("coordinator settings", () => {
     expect(saved.routing).toEqual({ code: { to: "anthropic:small", then: "anthropic:small" } });
     await me.click(screen.getByRole("switch", { name: "Use the fallback when quota runs low" }));
     expect(fake.client.saveAgents).toHaveBeenLastCalledWith({ useFallback: false });
+    await me.click(screen.getByRole("switch", { name: "Check changes with a Verifier" }));
+    expect(fake.client.saveAgents).toHaveBeenLastCalledWith({ verify: true });
   });
 
   it("lists who makes images, voice and video, and which of them still needs a key, without offering it as a model", async () => {

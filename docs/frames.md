@@ -81,7 +81,7 @@ Milestones here are a plan, not the PRD's contract.
 | 4hcEGf | v3 · Needs you dock | M2 | partial | Dock above the composer built (keyboard pick, Save & next sends several at once, skip, dismiss, undo, reopen; ⌘J jumps to it). Missing: Home opens the same card instead of the thread |
 | QV7Vxd | v3 · Plan card before it starts | M3 | todo | Goal, roles, provider and quota share per thread, concurrency, verifier, Approve/Edit/Reject |
 | YcZYvY | v3 · Goal and progress | M3 | partial | `/goal` (checks split on lines or `;`, `$ ` runs a command in the thread checkout), strip with "N of M checks", goal check card (Keep going, Accept as unmet). Missing: the plan strip does not yet show the goal bar inside the plan card |
-| 17ogXN | v3 · Verifier on another model family | M5 | todo | Verifier role, different-family rule, same-family card |
+| 17ogXN | v3 · Verifier on another model family | M5 | partial | Setting "Check changes with a Verifier"; read-only thread gets the diff and the goal, never the worker reasoning; another family when one is connected, else the Same family card (check anyway / wait) in chat and dock; findings card. Missing: "Send to the fix thread", "Open the diff", "Ignore" buttons; the verifier is native model or outside agent chosen automatically (first of another family) |
 | Bw8lt2 | v3 · Tandem Bot · PR autofix | M9 | todo | PR autofix job, push approval card |
 
 The notice that older messages were summarized is a plain line until it has a design.

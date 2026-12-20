@@ -12,10 +12,11 @@ const known = (routing: NonNullable<AgentSettings["routing"]>) =>
 
 /** The known settings, or null when a value is not allowed. */
 function checked(value: Record<string, unknown>): AgentSettings | null {
-  const { showPlan, threads, model, routing, useFallback } = value;
+  const { showPlan, threads, model, routing, useFallback, verify } = value;
   if (typeof showPlan !== "boolean" || !Number.isInteger(threads) || (threads as number) < 1 || (threads as number) > maxThreadsAtOnce) return null;
   if (model !== undefined && !isModelSpec(model)) return null;
   if (useFallback !== undefined && typeof useFallback !== "boolean") return null;
+  if (verify !== undefined && typeof verify !== "boolean") return null;
   if (routing !== undefined && !(isObject(routing) && Object.entries(routing).every(([kind, route]) => (kind === "code" || kind === "research") && isRoute(route)))) return null;
   return {
     showPlan,
@@ -23,6 +24,7 @@ function checked(value: Record<string, unknown>): AgentSettings | null {
     ...(model === undefined ? {} : { model }),
     ...(routing === undefined ? {} : { routing: known(routing as NonNullable<AgentSettings["routing"]>) }),
     ...(useFallback === undefined ? {} : { useFallback }),
+    ...(verify === undefined ? {} : { verify }),
   };
 }
 

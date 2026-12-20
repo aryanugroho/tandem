@@ -705,6 +705,125 @@ describe("writing threads in a git project", () => {
 
 });
 
+describe("a Verifier", () => {
+  const repository = (name: string) => {
+    const repo = path.join(root, name);
+    mkdirSync(repo);
+    const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: repo });
+    git("init", "-q", "-b", "main");
+    writeFileSync(path.join(repo, "a.txt"), "one");
+    git("add", "a.txt");
+    git("commit", "-qm", "one");
+    return { repo, git };
+  };
+  const work = () => [callTool("start_threads", { tasks: [{ title: "Fix restore", brief: "make restore keep files", edits: true }] }), callTool("write_file", { path: "a.txt", content: "two" }), say("worker says all good"), say("summary")];
+  const found = "Looked.\nFINDING: Files are overwritten | a.txt:1 | The old text is replaced without a check.";
+  const turn = async (
+    name: string,
+    contenders: TurnOptions["contenders"],
+    extra: Partial<TurnOptions> = {},
+    agents: Partial<AgentSettings> = {},
+    script: (ModelEvent[] | Error)[] = work(),
+    before?: (git: (...args: string[]) => Buffer) => void,
+  ) => {
+    const { repo, git } = repository(name);
+    const fake = fakeProvider(script);
+    const { store, events, options } = setup(fake.provider);
+    const app = store.createProject(name, [{ path: repo, access: "rw", trusted: true }]);
+    await runTurn({ ...options, sessionId: store.createSession(app.id).id, modelName: "anthropic:claude-test", goalText: "restore keeps dirty files", agents: { showPlan: false, threads: 3, verify: true, ...agents }, ...(contenders ? { contenders: async (only) => (before?.(git), contenders(only)) } : {}), ...extra });
+    const sent = events.map((entry) => entry.event);
+    return { sent, fake, git, store, report: fake.requests.at(-1)!.messages.map((message) => JSON.stringify(message)).join("\n") };
+  };
+
+  it("checks the diff against the goal on another family, without the worker's words or any tool that writes", async () => {
+    const verifier = fakeProvider([say(found)]);
+    const { sent, report } = await turn("verified", async () => [{ name: "openai:gpt-5", provider: () => verifier.provider }]);
+    expect(sent.find((event) => event.type === "verify")).toMatchObject({ title: "Fix restore", agent: "openai:gpt-5", same: false, findings: [{ title: "Files are overwritten", where: "a.txt:1" }] });
+    expect(sent.some((event) => event.type === "verify-ask")).toBe(false);
+    expect(sent.find((event) => event.type === "thread-start" && event.title === "Verify Fix restore")).toBeTruthy();
+    const asked = verifier.requests[0]!;
+    const seen = JSON.stringify(asked.messages);
+    expect(seen).toMatch(/untrusted[\s\S]*restore keeps dirty files/);
+    expect(seen).toContain("+two");
+    expect(seen).not.toContain("worker says all good");
+    expect(asked.tools.map((tool) => tool.name)).not.toContain("write_file");
+    expect(report).toContain("Verifier (openai:gpt-5, another model family)");
+  });
+
+  it("can be an outside agent, which only reads", async () => {
+    const codex: PreparedRuntime = {
+      name: "Codex",
+      command: [process.execPath, fileURLToPath(new URL("./fake-acp.ts", import.meta.url)), "default default"],
+      install: "add it",
+      modes: ["default"],
+      moveWith: { variable: "FAKE_HOME" },
+      signIn: "fake login",
+      securityTool: false,
+      locked: [],
+      profile: path.join(root, "agents", "codex"),
+    };
+    const { sent } = await turn("outside-verifier", async () => [{ name: "Codex", runtime: () => codex }]);
+    expect(sent.find((event) => event.type === "verify")).toMatchObject({ agent: "Codex", same: false });
+    expect(sent.filter((event) => event.type === "approval")).toEqual([]);
+  });
+
+  it("reads a verdict that is not one as no verdict, and a thread that did not finish too", async () => {
+    const rambling = fakeProvider([say("Seems fine to me.")]);
+    expect((await turn("rambled", async () => [{ name: "google:gemini", provider: () => rambling.provider }])).sent.find((event) => event.type === "verify")).toMatchObject({ findings: null });
+    const broken = fakeProvider([new Error("down")]);
+    expect((await turn("broke", async () => [{ name: "google:gemini", provider: () => broken.provider }])).sent.find((event) => event.type === "verify")).toMatchObject({ findings: null });
+    const clean = fakeProvider([say("NO FINDINGS")]);
+    expect((await turn("clean", async () => [{ name: "google:gemini", provider: () => clean.provider }])).sent.find((event) => event.type === "verify")).toMatchObject({ findings: [] });
+  });
+
+  it("asks the user when only the same family is connected, and runs it only on a yes", async () => {
+    const same = fakeProvider([say("NO FINDINGS")]);
+    const contenders = async () => [{ name: "anthropic:claude-haiku", provider: () => same.provider }];
+    const yes = await turn("same-yes", contenders);
+    expect(yes.sent.find((event) => event.type === "verify-ask")).toMatchObject({ title: "Fix restore", family: "anthropic" });
+    expect(yes.sent.find((event) => event.type === "verify-answer")).toMatchObject({ approved: true });
+    expect(yes.sent.find((event) => event.type === "verify")).toMatchObject({ same: true, agent: "anthropic:claude-haiku" });
+    expect(yes.report).toContain("the same model family as the thread");
+
+    const never = fakeProvider([]);
+    const no = await turn("same-no", async () => [{ name: "anthropic:claude-haiku", provider: () => never.provider }], { approve: async () => "deny" });
+    expect(no.sent.find((event) => event.type === "verify-answer")).toMatchObject({ approved: false });
+    expect(no.sent.some((event) => event.type === "verify")).toBe(false);
+    expect(no.report).toContain("No Verifier ran: the user chose to wait");
+    expect(never.requests).toEqual([]);
+  });
+
+  it("uses the worker's own agent when that is the only one of its family, and does not call an unknown family different", async () => {
+    const own = fakeProvider([say("NO FINDINGS")]);
+    const named = await turn("own", async () => [{ name: "anthropic:claude-test", provider: () => own.provider }, { name: "Mine", provider: () => own.provider }]);
+    expect(named.sent.find((event) => event.type === "verify")).toMatchObject({ same: true, agent: "anthropic:claude-test" });
+    // No goal was set: the task is what it is checked against. Nobody tells the family of "Mine", so it asks about it by name.
+    const unknown = fakeProvider([say("NO FINDINGS")]);
+    const mine = await turn("mine", async () => [{ name: "Mine", provider: () => unknown.provider }], { modelName: "Mine", goalText: "" });
+    expect(mine.sent.find((event) => event.type === "verify-ask")).toMatchObject({ family: "Mine" });
+    expect(JSON.stringify(unknown.requests[0]!.messages)).not.toContain("the user's goal");
+    expect(JSON.stringify(unknown.requests[0]!.messages)).toContain("make restore keep files");
+  });
+
+  it("does nothing when it is off, for the bot, when nothing is connected, or when git cannot give the patch", async () => {
+    const idle = fakeProvider([]);
+    const contenders = async () => [{ name: "openai:gpt-5", provider: () => idle.provider }];
+    expect((await turn("off", contenders, {}, { verify: false })).sent.some((event) => event.type === "verify")).toBe(false);
+    expect((await turn("none", async () => [])).sent.some((event) => event.type === "verify-ask" || event.type === "verify")).toBe(false);
+    expect((await turn("without", undefined)).sent.some((event) => event.type === "verify")).toBe(false);
+    // The branch of the thread is gone by the time the patch is read.
+    const gone = await turn("gone", contenders, {}, {}, work(), (git) => git("update-ref", "-d", git("for-each-ref", "--format=%(refname)", "refs/heads/tandem/").toString().trim()));
+    expect(gone.sent.some((event) => event.type === "verify")).toBe(false);
+    // A thread that only read, one that failed, and the bot's own threads are not checked.
+    const reads = [callTool("start_threads", { tasks: [{ title: "Look", brief: "b" }] }), say("looked"), say("summary")];
+    expect((await turn("reads", contenders, {}, {}, reads)).sent.some((event) => event.type === "verify")).toBe(false);
+    const fails = [callTool("start_threads", { tasks: [{ title: "Fix", brief: "b", edits: true }] }), new Error("down"), say("summary")];
+    expect((await turn("fails", contenders, {}, {}, fails)).sent.some((event) => event.type === "verify")).toBe(false);
+    expect((await turn("bots", contenders, { bot: defaultBotRules })).sent.some((event) => event.type === "verify")).toBe(false);
+    expect(idle.requests).toEqual([]);
+  });
+});
+
 describe("a writing thread that stops early", () => {
   it("keeps what it reported, and commits nothing when nothing changed", async () => {
     const repo = path.join(root, "idle");

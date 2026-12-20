@@ -30,6 +30,18 @@ export function needsOf(view: View, live: boolean, speaker: string): Need[] {
       options.push({ label: "Deny", value: { type: "approval", id: item.approvalId, answer: "deny" } });
       const who = item.threadId ? view.threads.get(item.threadId)!.title : speaker;
       needs.push({ id: item.approvalId, kind: "approval", who, title: item.tool === "run_command" ? `${who} wants to run a command` : `${who} wants to change ${item.path}`, detail: item.preview, options });
+    } else if (item.kind === "verify-ask" && item.approved === null) {
+      needs.push({
+        id: item.verifyId,
+        kind: "approval",
+        who: "Verifier",
+        title: `Check “${item.title}” on ${item.family}?`,
+        detail: `Only ${item.family} is connected, so the check runs on the same model family as the thread and may miss the same bugs.`,
+        options: [
+          { label: `Check on ${item.family} anyway`, value: { type: "approval", id: item.verifyId, answer: "once" } },
+          { label: "Wait and connect another provider", value: { type: "approval", id: item.verifyId, answer: "deny" } },
+        ],
+      });
     } else if (item.kind === "ask" && item.escalated && item.answer === null && view.threads.get(item.threadId)!.status === "running") {
       const who = view.threads.get(item.threadId)!.title;
       needs.push({ id: item.askId, kind: "ask", who, title: `${who} asks you`, detail: item.question, options: [{ label: "Let the coordinator decide", value: { type: "ask", id: item.askId, text: null } }], freeText: { id: item.askId } });

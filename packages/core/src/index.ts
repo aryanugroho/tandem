@@ -1,4 +1,5 @@
 import type { GoalCheck, GoalResult } from "./goal.ts";
+import type { Finding } from "./verify.ts";
 import type { HatName } from "./watch.ts";
 export type FileTouch = { path: string; access: "read" | "write" };
 
@@ -85,6 +86,11 @@ export type AgentEvent =
   | { type: "goal-check"; goalId: string; results: GoalResult[] }
   /** The user takes the goal as unmet and lets the run end. */
   | { type: "goal-answer"; goalId: string }
+  /** No connected agent is of another family than the one that did the work: the user decides whether the same family checks it. */
+  | { type: "verify-ask"; verifyId: string; title: string; family: string }
+  | { type: "verify-answer"; verifyId: string; approved: boolean }
+  /** What a Verifier said of a thread's change. `findings` is null when it gave no verdict. */
+  | { type: "verify"; verifyId: string; threadId: string; title: string; agent: string; same: boolean; findings: Finding[] | null }
   /** An action the policy will not take on its own; the run waits for the user. */
   | { type: "approval"; approvalId: string; tool: string; path: string; reason: string; preview: string; argv?: string[]; /** `always` can be answered: the server gets a saved rule. */ remember?: boolean }
   /** `revision` is the project's state when it was answered; a rule saved from it goes stale after that. */
@@ -186,6 +192,8 @@ export type AgentSettings = {
   model?: string;
   /** Who gets a thread when the message did not choose: by whether it edits. */
   routing?: Partial<Record<TaskKind, Route>>;
+  /** On: a thread that changed files is checked by a Verifier, on another model family when one is connected. */
+  verify?: boolean;
   /** Off: a route's second choice is left unused when the first is out of its plan window. */
   useFallback?: boolean;
 };
@@ -314,5 +322,6 @@ export type BotRules = {
 
 export const defaultBotRules: BotRules = { read: "own", ownBranches: "own", outward: "ask" };
 export * from "./goal.ts";
+export * from "./verify.ts";
 export * from "./schedule.ts";
 export * from "./watch.ts";

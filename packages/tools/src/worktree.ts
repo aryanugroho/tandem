@@ -94,6 +94,14 @@ export async function commitSummary({ repo, branch }: Pick<Worktree, "repo" | "b
   return { added, removed, files, snippet: redact(lines.slice(0, 2).join("\n")).slice(0, 200) };
 }
 
+/** What a thread's commit changed, as a patch for a reader that never saw the work. Redacted, then cut. */
+export async function commitPatch({ repo, branch }: Pick<Worktree, "repo" | "branch">, max = 30_000) {
+  const patch = await git(repo, "show", "--no-ext-diff", "--no-textconv", "--format=", `refs/heads/${branch}`).catch(() => undefined);
+  if (patch === undefined) return undefined;
+  const clean = redact(patch);
+  return clean.length > max ? `${clean.slice(0, max)}\n[the patch goes on; it was cut here]` : clean;
+}
+
 /**
  * Takes a thread's checkout away. Git refuses while it holds uncommitted work, and the branch is only
  * deleted once it is merged: nothing is forced.
