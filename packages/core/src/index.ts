@@ -314,6 +314,16 @@ export type ImportResult = {
 /** What the storage folder holds. */
 export type StorageUse = { root: string; used: number; free: number; folders: { name: string; bytes: number }[] };
 
+/** A file as the Preview panel shows it: text kinds carry `text`, the others `data` (base64) and its `mime`. */
+export type Preview = {
+  name: string;
+  kind: "markdown" | "html" | "image" | "pdf" | "json" | "csv" | "text";
+  size: number;
+  text?: string;
+  data?: string;
+  mime?: string;
+};
+
 /** Something worth coming back to: made in Tandem, or by another tool and listed here. */
 export type Artifact = {
   /** The file that can be shown: Tandem's copy, or the tool's own when only linked. */

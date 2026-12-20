@@ -10,6 +10,7 @@ import { holdsWork, storageUse } from "./storage.ts";
 import { type Contender, findInstructions, findProgram, type PreparedRuntime, type Runtime, runtimes as installable, type SteerKind, runAcp, signInCommand, runTurn, type TurnOptions } from "@tandem/agent";
 import { type AgentEvent, type Answer, cardOf, describeSchedule, type FixKind, fixRecords, goalMet, goalSettled, goalsOf, type GoalState, parseGoal, showCheck, type HatName, hatOf, isHat, lastRun, type ModelProvider, nextRun, parseSchedule, type ProjectSettings, replyLanguages, type UndoMode, type WatchEvent, type WatchKind, watchKinds } from "@tandem/core";
 import { isModelSpec, type KeyName, providerNames, voiceProviders } from "@tandem/providers";
+import { type PreviewError, readPreview } from "./preview.ts";
 import { addMemory, editMemory, type Job, listMemory, removeMemory, type Store, type Watch } from "@tandem/store";
 import {
   botGate,
@@ -818,6 +819,27 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
         if (!artifact) throw new HttpError(404, "unknown artifact");
         await show(artifact.path);
         return sendJson(response, 200, {});
+      }
+      // A file the user can see in Tandem (one in a project's folders, or a listed artifact), read for the Preview panel.
+      case "POST preview": {
+        const body = await readBody(request);
+        const given = text(body["path"], "path");
+        const projectId = body["projectId"] == null ? undefined : String(body["projectId"]);
+        const real = (() => {
+          try {
+            return canonicalPath(given);
+          } catch {
+            throw new HttpError(404, "The file is gone or moved.");
+          }
+        })();
+        const allowed = projectId === undefined ? (await imports.artifacts()).some((artifact) => artifact.path === given) : (projectNamed(projectId), store.project(projectId)!.folders.some((folder) => isInside(folder.path, real)));
+        if (!allowed) throw new HttpError(404, "no such file in this project");
+        try {
+          return sendJson(response, 200, readPreview(real));
+        } catch (error) {
+          // Everything readPreview throws is a PreviewError: it turns a file that cannot be read into one.
+          throw new HttpError((error as PreviewError).status, (error as PreviewError).message);
+        }
       }
       case "GET import":
         return sendJson(response, 200, await imports.found());

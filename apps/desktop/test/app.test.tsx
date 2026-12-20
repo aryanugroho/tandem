@@ -119,6 +119,7 @@ function fakeClient(overrides: Partial<Client> = {}) {
     changeMcp: vi.fn(async (): Promise<McpList> => ({ servers: [], errors: [], coordinator: true, askAll: false, askReads: false })),
     search: vi.fn(async (_query: string, _projectId: string | null, _signal?: AbortSignal): Promise<SearchResults> => ({ chats: [], threads: [], files: [], memory: [] })),
     revealFile: vi.fn(async (_projectId: string, _path: string) => ({})),
+    preview: vi.fn(async (path: string, _projectId: string | null) => ({ name: path.split("/").at(-1)!, kind: "text" as const, size: 12, text: "one\ntwo\n" })),
     storage: vi.fn(async (): Promise<StorageUse> => ({ root: "/Users/me/Tandem", used: 3 * 1024 ** 3, free: 142 * 1024 ** 3, folders: [{ name: "projects", bytes: 2048 }] })),
     revealStorage: vi.fn(async () => ({})),
     chooseStorage: vi.fn(async () => ({ root: "/Volumes/work" })),
@@ -1651,25 +1652,40 @@ describe("what an answer drew on", () => {
     await me.click(await screen.findByRole("button", { name: "Open https://git-scm.com/docs/git-checkout" }));
     expect(fake.client.openLink).toHaveBeenLastCalledWith("https://git-scm.com/docs/git-checkout");
 
+    fake.client.preview.mockResolvedValueOnce({ name: "restore.ts", kind: "markdown", size: 40, text: "[docs](https://git-scm.com/docs)" } as never);
     await me.click(screen.getByRole("button", { name: "restore.ts:44" }));
+    expect(fake.client.preview).toHaveBeenLastCalledWith(`${project.folders[0]!.path}/src/restore.ts`, project.id);
+    const preview = await screen.findByRole("complementary", { name: "Preview" });
+    // A link in the file asks, then opens in the browser.
+    await me.click(await within(preview).findByRole("button", { name: "docs" }));
+    await me.click(within(preview).getByRole("button", { name: "Open" }));
+    expect(fake.client.openLink).toHaveBeenLastCalledWith("https://git-scm.com/docs");
+    // The panel can still show the file in Finder.
+    await me.click(within(preview).getByRole("button", { name: "Show in Finder" }));
     expect(fake.client.revealFile).toHaveBeenLastCalledWith(project.id, `${project.folders[0]!.path}/src/restore.ts`);
     expect(screen.queryByRole("button", { name: "gone.ts:2" })).toBeNull();
 
     const cards = await screen.findAllByRole("region", { name: "restore-plan.md" });
     expect(cards.map((card) => within(card).getByText(/Version/).textContent)).toEqual(["Version 1", "Version 2"]);
     await me.click(within(cards[1]!).getByRole("button", { name: "Open" }));
+    expect(fake.client.preview).toHaveBeenLastCalledWith(artifact.path, null);
+    await me.click(within(await screen.findByRole("complementary", { name: "Preview" })).getByRole("button", { name: "Show in Finder" }));
     expect(fake.client.revealArtifact).toHaveBeenLastCalledWith(artifact.path);
+    await me.click(screen.getByRole("button", { name: "Close preview" }));
 
     await me.click(screen.getByRole("button", { name: /4 sources/ }));
     const panel = screen.getByRole("complementary", { name: "Sources" });
     await me.click(within(panel).getByRole("button", { name: /git-scm\.com/ }));
     expect(fake.client.openLink).toHaveBeenLastCalledWith("https://git-scm.com/docs/git-checkout");
     await me.click(within(panel).getByRole("button", { name: /restore\.ts/ }));
-    expect(fake.client.revealFile).toHaveBeenLastCalledWith(project.id, `${project.folders[0]!.path}/src/restore.ts`);
+    expect(fake.client.preview).toHaveBeenLastCalledWith(`${project.folders[0]!.path}/src/restore.ts`, project.id);
+    await me.click(await screen.findByRole("button", { name: "Close preview" }));
+    // The list is still there behind it.
+    const list = within(screen.getByRole("complementary", { name: "Sources" }));
     // Outside the project, so it is listed only.
-    expect(within(panel).getByText("notes.md")).toBeTruthy();
-    expect(within(panel).queryByRole("button", { name: /notes\.md/ })).toBeNull();
-    await me.click(within(panel).getByRole("button", { name: "Close sources" }));
+    expect(list.getByText("notes.md")).toBeTruthy();
+    expect(list.queryByRole("button", { name: /notes\.md/ })).toBeNull();
+    await me.click(list.getByRole("button", { name: "Close sources" }));
     expect(screen.queryByRole("complementary", { name: "Sources" })).toBeNull();
     await fake.finish();
   });
@@ -1699,7 +1715,7 @@ describe("what an answer drew on", () => {
     expect(within(panel).queryByRole("button", { name: /a\.ts|b\.ts/ })).toBeNull();
     // Named in full and inside the project, so it opens.
     await me.click(within(panel).getByRole("button", { name: /c\.ts/ }));
-    expect(fake.client.revealFile).toHaveBeenLastCalledWith(project.id, `${project.folders[0]!.path}/c.ts`);
+    expect(fake.client.preview).toHaveBeenLastCalledWith(`${project.folders[0]!.path}/c.ts`, project.id);
     expect(screen.getAllByRole("button", { name: /^Open https/ }).map((button) => button.getAttribute("aria-label"))).toEqual(["Open https://ok.example/x"]);
     await fake.finish();
   });
