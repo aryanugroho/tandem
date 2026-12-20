@@ -54,8 +54,8 @@ export function needsOf(view: View, live: boolean, speaker: string): Need[] {
         title: `Start ${many}?`,
         detail: item.tasks.map((task) => `${task.edits ? "edits" : "reads"} · ${task.title}`).join("\n"),
         options: [
-          { label: `Start ${many}`, value: { type: "plan", id: item.planId, approved: true } },
-          { label: "Not now", value: { type: "plan", id: item.planId, approved: false } },
+          { label: "Approve plan", value: { type: "plan", id: item.planId, approved: true } },
+          { label: "Reject", value: { type: "plan", id: item.planId, approved: false } },
         ],
       });
     }

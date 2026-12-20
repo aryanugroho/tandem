@@ -215,9 +215,9 @@ describe("the desktop UI, end to end", () => {
     await page.getByRole("textbox", { name: "Message" }).fill("Is restore safe with uncommitted changes?");
     await page.keyboard.press("Enter");
     await page.getByRole("log", { name: "Conversation" }).locator("img").waitFor();
-    await page.getByRole("button", { name: "Start 2 threads" }).waitFor();
+    await page.getByRole("button", { name: "Approve plan" }).waitFor();
     await shot("plan");
-    await page.getByRole("button", { name: "Start 2 threads" }).click();
+    await page.getByRole("button", { name: "Approve plan" }).click();
     await page.getByText("Both threads are back").waitFor();
     await page.getByText("2 of 2 done").waitFor();
     await shot("threads");
@@ -322,7 +322,7 @@ describe("the desktop UI, end to end", () => {
     // Only when asked: one brief on two, side by side, each on its own branch.
     await page.getByRole("textbox", { name: "Message" }).fill("Compare two");
     await page.keyboard.press("Enter");
-    await page.getByRole("button", { name: "Start 2 threads" }).click();
+    await page.getByRole("button", { name: "Approve plan" }).click();
     const compared = page.getByRole("region", { name: "Comparison: Add a stop" });
     await compared.getByRole("button", { name: "Use this" }).first().click();
     await compared.getByText("git merge tandem/").waitFor();

@@ -46,7 +46,7 @@ describe("the dock above the composer", () => {
   const some: Need[] = [
     { id: "a1", kind: "approval", who: "A", title: "A wants to run a command", detail: "pnpm test", options: [{ label: "Allow once", value: { type: "approval", id: "a1", answer: "once" } }, { label: "Deny", value: { type: "approval", id: "a1", answer: "deny" } }] },
     { id: "q1", kind: "ask", who: "B", title: "B asks you", detail: "Mark them?", options: [{ label: "Let the coordinator decide", value: { type: "ask", id: "q1", text: null } }], freeText: { id: "q1" } },
-    { id: "p1", kind: "plan", who: "C", title: "Start 2 threads?", detail: "reads · x", options: [{ label: "Start 2 threads", value: { type: "plan", id: "p1", approved: true } }] },
+    { id: "p1", kind: "plan", who: "C", title: "Start 2 threads?", detail: "reads · x", options: [{ label: "Approve plan", value: { type: "plan", id: "p1", approved: true } }] },
   ];
   const dock = () => screen.getByRole("region", { name: "Needs you" });
   const show = (list: Need[] = some) => {
@@ -77,7 +77,7 @@ describe("the dock above the composer", () => {
     expect(screen.getByText("3 need you · 2 saved")).toBeTruthy();
     expect(onSend).not.toHaveBeenCalled();
     await me.keyboard("{Meta>}{Enter}{/Meta}");
-    await me.click(screen.getByRole("button", { name: "1 Start 2 threads" }));
+    await me.click(screen.getByRole("button", { name: "1 Approve plan" }));
     await me.click(screen.getByRole("button", { name: /Send 3/ }));
     expect(onSend).toHaveBeenCalledWith([
       { type: "approval", id: "a1", answer: "deny" },

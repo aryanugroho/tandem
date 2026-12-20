@@ -277,6 +277,16 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
     }
   };
 
+  // What the user asked to change in a plan goes out once the turn that was waiting for the plan has ended.
+  const [afterPlan, setAfterPlan] = useState("");
+  const idle = !running && !working;
+  useEffect(() => {
+    if (afterPlan && idle) {
+      setAfterPlan("");
+      void send(afterPlan);
+    }
+  }, [afterPlan, idle]);
+
   const addProject = async () => {
     const folder = await pickFolder();
     if (!folder) return;
@@ -898,6 +908,10 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
                     opener={opener}
                     onSources={setSources}
                     onAnswer={(planId, approved) => void client.approve(planId, approved).catch(fail)}
+                    onEdit={(planId, change) => {
+                      void client.approve(planId, false).catch(fail);
+                      setAfterPlan(`Change the plan: ${change}`);
+                    }}
                     onDecide={(approvalId, answer) => void client.approve(approvalId, answer).catch(fail)}
                     onAsk={(askId, text) => void client.answerAsk(askId, text).catch(fail)}
                     project={project?.name}

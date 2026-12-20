@@ -1,8 +1,9 @@
-import { type Answer, type Artifact, goalSettled, heldBack } from "@tandem/core";
+import { type Answer, type Artifact, goalSettled, heldBack, type PlanCard } from "@tandem/core";
 import { Copy, FileText, ListTodo, Lock, Plug, ScrollText, SquarePen } from "@wonderblok/icons/react";
 import { Fragment, useState } from "react";
 import type { Client, RuntimeChoice } from "./api.ts";
 import { Approval } from "./Approval.tsx";
+import { windowKinds } from "./windows.ts";
 import { Ask } from "./Ask.tsx";
 import { SentChip } from "./Attachments.tsx";
 import { ChangesCard } from "./Changes.tsx";
@@ -32,6 +33,8 @@ type Props = {
   /** Threads of this conversation still work after its turn, and may still ask. */
   working: boolean;
   onAnswer(planId: string, approved: boolean): void;
+  /** Turns the plan down and asks for it to be made again with this change. */
+  onEdit(planId: string, change: string): void;
   onDecide(approvalId: string, answer: Answer): void;
   /** The user answers a thread's question, or null leaves it to the coordinator. */
   onAsk(askId: string, text: string | null): void;
@@ -56,14 +59,51 @@ type Props = {
   onMore(text: string): void;
 };
 
-type PlanProps = Pick<Props, "view" | "running" | "onAnswer" | "onOpenThread"> & { item: Extract<Item, { kind: "plan" }> };
+/** What the user decides on besides the threads. Nothing here is a promise: a share Tandem has no basis for says unknown. */
+function PlanDetails({ card }: { card: PlanCard }) {
+  return (
+    <div className="flex flex-col gap-space-2 text-ui-meta">
+      {card.goal && (
+        <p className="rounded-radius-md border border-line bg-surface p-space-2">
+          <span className="block text-ink-2">Goal</span>
+          {card.goal}
+        </p>
+      )}
+      <p className="text-ink-2">
+        {card.concurrency} at a time · {card.verifier ? "A Verifier checks changes on another model family when one is connected." : "No Verifier."}
+      </p>
+      {card.quota.length > 0 && (
+        <div className="rounded-radius-md border border-line bg-surface p-space-2">
+          <p className="text-ink-2">What it may use of your quota</p>
+          <ul>
+            {card.quota.map((window) => (
+              <li key={`${window.agent}${window.kind}`} className="flex items-center gap-space-2">
+                <span>
+                  {window.agent} · {windowKinds[window.kind]}
+                  {window.used !== null && ` · ${Math.round(window.used * 100)}% used`}
+                </span>
+                <span className="ml-auto">{window.share === "estimated" && window.percent !== undefined ? `about ${window.percent}% of what is left` : "share of this plan unknown"}</span>
+                <span className="rounded-radius-full border border-line px-space-2 text-ui-small">{window.share}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <p className="text-ink-2">Dollars are shown only for keys that are billed per use, and Tandem makes no estimate of them yet.</p>
+    </div>
+  );
+}
 
-function Plan({ item, view, running, onAnswer, onOpenThread }: PlanProps) {
+type PlanProps = Pick<Props, "view" | "running" | "onAnswer" | "onEdit" | "onOpenThread"> & { item: Extract<Item, { kind: "plan" }> };
+
+function Plan({ item, view, running, onAnswer, onEdit, onOpenThread }: PlanProps) {
+  const [editing, setEditing] = useState(false);
+  const [change, setChange] = useState("");
   const goal = view.goals.find((each) => each.planId === item.planId);
   const threads = item.threads.map((id) => view.threads.get(id)!);
   const done = threads.filter((thread) => thread.status === "completed").length;
   const waiting = item.approved === null && running;
-  const editing = item.tasks.filter((task) => task.edits).length;
+  const writes = item.tasks.filter((task) => task.edits).length;
   return (
     <section aria-label="Plan" className={`flex flex-col gap-space-2 rounded-radius-ml p-space-3 ${waiting ? "bg-warn-bg" : "bg-bg"}`}>
       <div className="flex items-center gap-space-2">
@@ -72,7 +112,7 @@ function Plan({ item, view, running, onAnswer, onOpenThread }: PlanProps) {
         <p className="text-ui-meta text-ink-2">
           {item.approved === false ? "Not started" : `${done} of ${item.tasks.length} done`}
           {goal && !goalSettled(goal) && done === item.tasks.length && " · not complete until its goal is met"}
-          {editing > 0 && ` · ${editing} ${editing === 1 ? "step edits" : "steps edit"} files`}
+          {writes > 0 && ` · ${writes} ${writes === 1 ? "step edits" : "steps edit"} files`}
         </p>
       </div>
       <ul>
@@ -107,19 +147,40 @@ function Plan({ item, view, running, onAnswer, onOpenThread }: PlanProps) {
           );
         })}
       </ul>
-      {editing > 0 && (
+      {writes > 0 && (
         <p className="flex items-center gap-space-1 text-ui-meta text-ink-2">
           <Lock size={12} aria-hidden="true" />
           Steps that edit files run one at a time, each in its own git worktree where there is a repository. File edits can be undone, commands cannot.
         </p>
       )}
-      {waiting && (
+      {item.card && <PlanDetails card={item.card} />}
+      {waiting && editing && (
+        <form
+          className="flex items-center gap-space-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            onEdit(item.planId, change.trim());
+          }}
+        >
+          <input aria-label="What to change in the plan" value={change} onChange={(event) => setChange(event.target.value)} autoFocus className="h-[28px] min-w-0 flex-1 rounded-radius-md border border-line bg-surface px-space-2" />
+          <button type="submit" disabled={!change.trim()} className="h-[26px] rounded-radius-md bg-primary px-space-3 text-ui-strong text-on-primary disabled:opacity-50">
+            Send change
+          </button>
+          <button type="button" onClick={() => setEditing(false)} className="h-[26px] rounded-radius-md px-space-2">
+            Cancel
+          </button>
+        </form>
+      )}
+      {waiting && !editing && (
         <div className="flex items-center gap-space-2">
           <button type="button" onClick={() => onAnswer(item.planId, true)} className="h-[26px] rounded-radius-md bg-primary px-space-3 text-ui-strong text-on-primary">
-            Start {item.tasks.length === 1 ? "thread" : `${item.tasks.length} threads`}
+            Approve plan
           </button>
-          <button type="button" onClick={() => onAnswer(item.planId, false)} className="h-[26px] rounded-radius-md px-space-2">
-            Not now
+          <button type="button" onClick={() => setEditing(true)} className="h-[26px] rounded-radius-md border border-line bg-surface px-space-3">
+            Edit plan
+          </button>
+          <button type="button" onClick={() => onAnswer(item.planId, false)} className="h-[26px] rounded-radius-md px-space-2 text-danger">
+            Reject
           </button>
           {!item.tasks.some((task) => task.edits) && <p className="ml-auto text-ui-meta text-ink-2">Threads can only read.</p>}
         </div>

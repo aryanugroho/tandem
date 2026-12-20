@@ -93,6 +93,36 @@ describe("runTurn", () => {
     expect(toolOutputs(store, session.id)[0]).toContain("## t4 (completed)");
   });
 
+  it("puts what the plan will use on its card: the goal, how many at once, the Verifier and the open windows of the agents it uses", async () => {
+    const planOf = async (tasks: object[], extra: Partial<TurnOptions> = {}, agents: Partial<AgentSettings> = {}) => {
+      const fake = fakeProvider([callTool("start_threads", { tasks }), say("ok")]);
+      const { events, options } = setup(fake.provider);
+      await runTurn({ ...options, agents: { showPlan: true, threads: 2, ...agents }, ...extra });
+      return events.map((entry) => entry.event).find((event) => event.type === "plan") as Extract<AgentEvent, { type: "plan" }>;
+    };
+    const reads = [{ title: "A", brief: "b" }, { title: "B", brief: "b" }, { title: "C", brief: "b" }];
+    expect((await planOf(reads)).card).toEqual({ concurrency: 2, verifier: false, quota: [] });
+    // Threads that edit run one at a time; a goal and the Verifier setting are shown.
+    expect((await planOf([...reads.slice(0, 2), { title: "D", brief: "b", edits: true }], { goalText: "tests pass" }, { verify: true })).card).toEqual({ goal: "tests pass", concurrency: 1, verifier: true, quota: [] });
+    // Only the windows of an agent the plan runs on, and only while they are open; the share is not guessed.
+    const later = Date.now() + 3_600_000;
+    const windows = [
+      { agent: "Fake", kind: "five_hour", used: 0.4, resetsAt: later, blocked: false, at: 1, passed: false },
+      { agent: "Fake", kind: "seven_day", used: null, resetsAt: null, blocked: false, at: 1, passed: false },
+      { agent: "Fake", kind: "plan", used: 1, resetsAt: Date.now() - 1000, blocked: false, at: 1, passed: false },
+      { agent: "Other", kind: "five_hour", used: 0.9, resetsAt: later, blocked: false, at: 1, passed: false },
+    ];
+    const outsideRuntime = { name: "Fake", command: [process.execPath, "-e", ""], install: "", modes: ["default"], moveWith: { variable: "FAKE_HOME" }, signIn: "", securityTool: false, locked: [], profile: path.join(root, "agents", "fake") };
+    const used = await planOf(reads.slice(0, 2), { quota: () => windows, runtime: outsideRuntime });
+    expect(used.card!.quota).toEqual([
+      { agent: "Fake", kind: "five_hour", used: 0.4, resetsAt: later, share: "unknown" },
+      { agent: "Fake", kind: "seven_day", used: null, resetsAt: null, share: "unknown" },
+    ]);
+    // Without a runtime of its own, a plan routed to an agent names it in the task.
+    const routed = await planOf([{ title: "A", brief: "b" }], { quota: () => windows, contenders: async () => [{ name: "Other", provider: () => fakeProvider([say("x")]).provider }] }, { routing: { research: { to: "Other" } } });
+    expect(routed.card!.quota).toEqual([{ agent: "Other", kind: "five_hour", used: 0.9, resetsAt: later, share: "unknown" }]);
+  });
+
   it("starts threads without asking when the plan is turned off, as many at once as set", async () => {
     let active = 0;
     let peak = 0;

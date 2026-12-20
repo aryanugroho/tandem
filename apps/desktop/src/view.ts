@@ -1,4 +1,4 @@
-import { type Finding, type GoalState, goalsOf } from "@tandem/core";
+import { type Finding, type GoalState, goalsOf, type PlanCard } from "@tandem/core";
 import type { Attachment, TaskStatus, ThreadWorktree, AgentEvent, FileTouch, Answer, HatName, MediaSet, PlanTask, ToolCall, Variant } from "@tandem/core";
 import type { StoredEvent } from "@tandem/store";
 
@@ -64,7 +64,7 @@ export type Item =
   | { kind: "coordinator"; seq: number; at: number; text: string; hat?: HatName }
   | { kind: "context"; seq: number; files: string[] }
   | { kind: "step"; seq: number; at: number; step: Step }
-  | { kind: "plan"; seq: number; planId: string; tasks: PlanTask[]; approved: boolean | null; threads: string[] }
+  | { kind: "plan"; seq: number; planId: string; tasks: PlanTask[]; approved: boolean | null; threads: string[]; card?: PlanCard }
   | { kind: "finished"; seq: number; at: number; threadId: string }
   | { kind: "reports"; seq: number; at: number }
   | AskItem
@@ -267,7 +267,7 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
       else items.push({ kind: "coordinator", seq, at, text: event.text, ...(hat ? { hat } : {}) });
     }
     if (event.type === "plan") {
-      plan = { kind: "plan", seq, planId: event.planId, tasks: event.tasks, approved: null, threads: [] };
+      plan = { kind: "plan", seq, planId: event.planId, tasks: event.tasks, approved: null, threads: [], ...(event.card ? { card: event.card } : {}) };
       items.push(plan);
     }
     if (event.type === "plan-answer") plan!.approved = event.approved;

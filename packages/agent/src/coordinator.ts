@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
-import { type AgentEvent, type AgentSettings, type GoalCheck, type Answer, type Attachment, defaultAgentSettings, defaultPermissions, heldBack, maxTasksPerThread, modelFamily, parseFindings, type Permissions, type ModelProvider, type PlanTask, type ThreadTask, type ThreadWorktree, type Tool, type Variant } from "@tandem/core";
+import { type AgentEvent, type AgentSettings, type GoalCheck, type Answer, type PlanCard, type QuotaReading, type Attachment, defaultAgentSettings, defaultPermissions, heldBack, maxTasksPerThread, modelFamily, parseFindings, type Permissions, type ModelProvider, type PlanTask, type ThreadTask, type ThreadWorktree, type Tool, type Variant } from "@tandem/core";
 import { addMemory, listMemory, maxMemoryText, memoryFolder, memoryKinds, type Project, type Store } from "@tandem/store";
 import {
   addWorktree,
@@ -98,6 +98,8 @@ export type TurnOptions = {
    * judged by a model without tools. `evidence` is what the threads reported. `only` checks and ends, without the model.
    */
   goal?: { goalId: string; checks: GoalCheck[]; evidence: string; worktree?: Worktree | null | undefined; only?: boolean };
+  /** The plan windows of the outside agents as last read, for the plan card. */
+  quota?: () => QuotaReading[];
   /** The model of this turn, as "provider:id", so a Verifier can tell which family did the work. */
   modelName?: string;
   /** What the user wants done, as they set it with /goal: the Verifier checks a change against it. */
@@ -871,11 +873,23 @@ function threadTool(
   }
 
   /** Shows the plan and waits for the user's yes where one is wanted. */
+  /** What the user decides on: the goal, who runs, how many at once, the plan windows touched, the Verifier. */
+  function planCard(tasks: PlanTask[], workers: number): PlanCard {
+    const now = Date.now();
+    const agents = new Set(tasks.flatMap((task) => task.on ?? runtime?.name ?? []));
+    // shortcut: Tandem keeps no record of what a thread costs a window yet, so the share is always unknown; add history to estimate it.
+    const quota = (options.quota?.() ?? [])
+      .filter((window) => agents.has(window.agent) && (window.resetsAt === null || window.resetsAt > now))
+      .map(({ agent, kind, used, resetsAt }) => ({ agent, kind, used, resetsAt, share: "unknown" as const }));
+    return { ...(options.goalText ? { goal: options.goalText } : {}), concurrency: Math.min(tasks.length, workers), verifier: options.agents?.verify === true, quota };
+  }
+
   async function planned(tasks: PlanTask[], workers: number, always = false): Promise<string | undefined> {
     const planId = randomUUID();
-    options.emit(null, { type: "plan", planId, tasks });
+    options.emit(null, { type: "plan", planId, tasks, card: planCard(tasks, workers) });
     const { showPlan } = options.agents ?? defaultAgentSettings;
     const many = (options.permissions ?? defaultPermissions).manyThreads === "ask" && Math.min(tasks.length, workers) > 3;
+    // shortcut: one read-only thread still asks, as before; "Show a plan before starting threads" is the way to stop that, for every plan.
     const approved = (!showPlan && !many && !always) || (await options.approve(planId)) !== "deny";
     options.emit(null, { type: "plan-answer", planId, approved });
     return approved ? planId : undefined;

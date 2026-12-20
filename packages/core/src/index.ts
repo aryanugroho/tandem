@@ -33,6 +33,20 @@ export type Tool = ToolSpec & { run(input: unknown, signal: AbortSignal): Promis
 /** `on` names who it is routed to, when that is not the coordinator's model. */
 export type PlanTask = { title: string; brief: string; edits?: boolean; servers?: string[]; on?: string; tasks?: ThreadTask[] };
 /**
+ * What the plan card says beyond the threads. A share of a plan window is `estimated` only when Tandem has a basis for it and
+ * `unknown` otherwise; nothing is made up, and dollars are shown only for keys that are billed per use.
+ */
+export type PlanCard = {
+  /** What the user said they want, while a goal is open. */
+  goal?: string;
+  /** How many threads run at once. */
+  concurrency: number;
+  /** A Verifier checks changes after the threads end. */
+  verifier: boolean;
+  /** The windows of the outside agents the plan uses, as last read, and what this plan adds to them. */
+  quota: { agent: string; kind: string; used: number | null; resetsAt: number | null; share: "estimated" | "unknown"; percent?: number }[];
+};
+/**
  * One piece of a thread's own work. Its role follows `edits`: false is a researcher that only reads, true an executor.
  * `after` names earlier tasks of the same thread, counted from 1. Tasks run in the order given; one that fails stops the thread.
  */
@@ -78,7 +92,7 @@ export type AgentEvent =
   | { type: "context"; files: string[] }
   /** Older messages were replaced by a summary in what the model sees. */
   | { type: "compacted"; count: number; tokensBefore: number; tokensAfter: number; summary: string }
-  | { type: "plan"; planId: string; tasks: PlanTask[] }
+  | { type: "plan"; planId: string; tasks: PlanTask[]; card?: PlanCard }
   | { type: "plan-answer"; planId: string; approved: boolean }
   /** What the work is for, checked when it ends. `planId`: the plan whose threads it waits for; without one it is the conversation's. */
   | { type: "goal"; goalId: string; text: string; checks: GoalCheck[]; planId?: string }
