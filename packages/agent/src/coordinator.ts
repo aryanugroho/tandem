@@ -100,6 +100,11 @@ export type TurnOptions = {
   goal?: { goalId: string; checks: GoalCheck[]; evidence: string; worktree?: Worktree | null | undefined; only?: boolean };
   /** The plan windows of the outside agents as last read, for the plan card. */
   quota?: () => QuotaReading[];
+  /**
+   * Set (with `bot`) for the fix of a pull request: one thread that writes, started at this commit of the repository, with no
+   * servers, no way to push, and no plan to approve. Pushing is Tandem's, after the user says yes.
+   */
+  autofix?: { base: string };
   /** The model of this turn, as "provider:id", so a Verifier can tell which family did the work. */
   modelName?: string;
   /** What the user wants done, as they set it with /goal: the Verifier checks a change against it. */
@@ -358,11 +363,11 @@ const slugOf = (title: string, id: string) =>
 const documentsOf = (storageRoot: string, project: Project | undefined) => path.join(storageRoot, "artifacts", ...(project ? [project.name] : []));
 const broughtInto = (store: Store, projectId: string) => store.imports().filter((entry) => entry.projectId === projectId);
 
-async function isolate(policy: Policy, project: Project, storageRoot: string, title: string, threadId: string, from?: string) {
+async function isolate(policy: Policy, project: Project, storageRoot: string, title: string, threadId: string, from?: string, at?: string) {
   const [main, ...others] = project.folders;
   if (main?.access !== "rw") return { reason: "the project folder is read-only" };
   const parent = path.join(storageRoot, ".worktrees", `${project.name}-${project.id.slice(0, 6)}`);
-  const worktree = await addWorktree(main.path, parent, slugOf(title, threadId), from, policy.bot ? botBranch : undefined);
+  const worktree = await addWorktree(main.path, parent, slugOf(title, threadId), from, policy.bot ? botBranch : undefined, at);
   if ("reason" in worktree) return worktree;
   return { worktree, policy: worktreePolicy(policy, project, storageRoot, worktree) };
 }
@@ -615,7 +620,7 @@ function threadTool(
         !task.edits || !project || waiting
           ? null
           : store.projectSettings(project.id).worktrees
-            ? await isolate(policy, project, options.storageRoot, task.title, thread.id, earlier?.branch)
+            ? await isolate(policy, project, options.storageRoot, task.title, thread.id, earlier?.branch, options.autofix?.base)
             : { reason: "worktrees are off for this project" };
       const isolated = place && "policy" in place ? place : null;
       if (isolated) {
@@ -788,7 +793,7 @@ function threadTool(
    * went, on another model family when one is connected. With only the same family, the user chooses. Returns what to add to the report.
    */
   async function verify(ran: { id: string; status: string; branch: string | undefined }, task: PlanTask, worker: string, signal: AbortSignal): Promise<string> {
-    const saved = options.agents?.verify && !options.bot && ran.status === "completed" && ran.branch ? store.worktree(ran.id)?.worktree : undefined;
+    const saved = options.agents?.verify && (!options.bot || options.autofix) && ran.status === "completed" && ran.branch ? store.worktree(ran.id)?.worktree : undefined;
     if (!saved || !options.contenders || signal.aborted) return "";
     const all = await options.contenders();
     const patch = await commitPatch(saved);
@@ -890,7 +895,8 @@ function threadTool(
     const { showPlan } = options.agents ?? defaultAgentSettings;
     const many = (options.permissions ?? defaultPermissions).manyThreads === "ask" && Math.min(tasks.length, workers) > 3;
     // shortcut: one read-only thread still asks, as before; "Show a plan before starting threads" is the way to stop that, for every plan.
-    const approved = (!showPlan && !many && !always) || (await options.approve(planId)) !== "deny";
+    // The user turned PR autofix on for this project; what it may do is limited by the broker, not by this card.
+    const approved = options.autofix !== undefined || (!showPlan && !many && !always) || (await options.approve(planId)) !== "deny";
     options.emit(null, { type: "plan-answer", planId, approved });
     return approved ? planId : undefined;
   }
@@ -990,7 +996,8 @@ function threadTool(
       required: ["tasks"],
     },
     async run(input, signal) {
-      const tasks = planTasks(input);
+      // A fix is one thread that writes, whatever was asked for.
+      const tasks = options.autofix ? planTasks(input).slice(0, 1).map(({ title, brief }) => ({ title, brief, edits: true })) : planTasks(input);
       const { threads } = options.agents ?? defaultAgentSettings;
       const workers = tasks.some((task) => task.edits) ? 1 : threads;
       const routed = await route(tasks);
@@ -1096,7 +1103,8 @@ function threadTool(
 export async function runTurn(asked: TurnOptions): Promise<void> {
   // An outside agent brings its own tools and saved permissions, which the broker never sees: the bot uses none.
   const { runtime, contenders, switchTo, ...native } = asked;
-  const options: TurnOptions = asked.bot ? native : asked;
+  // Except a fix, which may use a Verifier on another model.
+  const options: TurnOptions = asked.bot ? { ...native, ...(asked.autofix && contenders ? { contenders } : {}) } : asked;
   const { store, sessionId, emit } = options;
   const session = store.session(sessionId);
   if (!session) throw new Error("unknown session");
@@ -1130,6 +1138,7 @@ export async function runTurn(asked: TurnOptions): Promise<void> {
     asks: options.permissions ?? defaultPermissions,
     guarded,
     ...(options.bot ? { bot: options.bot } : {}),
+    ...(options.autofix ? { noPush: true } : {}),
   };
   const cwd = policy.folders[0]!.path;
 

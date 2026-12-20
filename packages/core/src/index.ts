@@ -1,3 +1,4 @@
+import type { FixKind, FixState } from "./autofix.ts";
 import type { GoalCheck, GoalResult } from "./goal.ts";
 import type { Finding } from "./verify.ts";
 import type { HatName } from "./watch.ts";
@@ -105,6 +106,8 @@ export type AgentEvent =
   | { type: "verify-answer"; verifyId: string; approved: boolean }
   /** What a Verifier said of a thread's change. `findings` is null when it gave no verdict. */
   | { type: "verify"; verifyId: string; threadId: string; title: string; agent: string; same: boolean; findings: Finding[] | null }
+  /** What PR autofix did with one thing to fix on a pull request. */
+  | { type: "autofix"; key: string; pr: number; kind: FixKind; title: string; state: FixState; note: string; commits: string[] }
   /** An action the policy will not take on its own; the run waits for the user. */
   | { type: "approval"; approvalId: string; tool: string; path: string; reason: string; preview: string; argv?: string[]; /** `always` can be answered: the server gets a saved rule. */ remember?: boolean }
   /** `revision` is the project's state when it was answered; a rule saved from it goes stale after that. */
@@ -335,6 +338,7 @@ export type BotRules = {
 };
 
 export const defaultBotRules: BotRules = { read: "own", ownBranches: "own", outward: "ask" };
+export * from "./autofix.ts";
 export * from "./goal.ts";
 export * from "./verify.ts";
 export * from "./schedule.ts";

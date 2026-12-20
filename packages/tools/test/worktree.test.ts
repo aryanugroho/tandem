@@ -38,6 +38,20 @@ describe("worktrees", () => {
     expect(await reason(repo)).toContain("not on a branch");
   });
 
+  it("starts at a commit that is in the repository, and says so when it is not", async () => {
+    const repo = repository("pinned");
+    const first = git(repo, "rev-parse", "HEAD").trim();
+    writeFileSync(path.join(repo, "a.txt"), "two");
+    git(repo, "commit", "-aqm", "two");
+    const pinned = (await addWorktree(repo, parent, "pinned", undefined, "tandem-bot/", first)) as Worktree;
+    expect(pinned.branch).toBe("tandem-bot/pinned");
+    expect(git(pinned.path, "rev-parse", "HEAD").trim()).toBe(first);
+    const reason = async (sha: string) => ((await addWorktree(repo, parent, "nowhere", undefined, undefined, sha)) as { reason: string }).reason;
+    expect(await reason("b".repeat(40))).toContain("not in the repository");
+    expect(await reason("HEAD")).toContain("not in the repository");
+    expect(await reason("--help")).toContain("not in the repository");
+  });
+
   it("sums up a commit, binary files counted without lines", async () => {
     const repo = repository("summed");
     const worktree = await made("summed", repo);

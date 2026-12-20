@@ -27,6 +27,8 @@ export type Policy = {
   worktree?: { path: string; common: string; admin: string; branch: string };
   /** Set when Tandem Bot is acting: no saved rule counts, and what it never does is refused. */
   bot?: BotRules;
+  /** Set for a fix of a pull request: the thread never pushes, merges or talks to GitHub. Tandem asks the user and pushes itself. */
+  noPush?: boolean;
 };
 
 export function isDenied(policy: Policy, target: string): boolean {
@@ -114,6 +116,21 @@ function whyNotForBot(argv: string[]): string | null {
   return botGit.has(verb) && !loses ? null : "Tandem Bot runs only git commands that keep history and local work";
 }
 
+// What a thread that fixes a pull request may not do, whoever asks and whatever it read: the push is Tandem's, after the user's yes.
+function whyNotForFix(argv: string[]): string | null {
+  const [program = "", ...args] = argv;
+  const name = path.basename(program);
+  if (name === "gh" || name === "hub") return "a fix does not talk to GitHub: Tandem pushes, after you say yes";
+  if (name !== "git") return null;
+  // Options before the verb are git's own: `-c alias.x=!cmd` and `--exec-path` would run another program under git's name.
+  const at = args.findIndex((arg, index) => !arg.startsWith("-") && args[index - 1] !== "-C");
+  const verb = args[at] ?? "";
+  if (args.slice(0, Math.max(at, 0)).some((arg) => /^(-c|--exec-path|--config-env)/.test(arg)) || /^(push|remote|config|send-pack|credential|submodule|clone|fetch|pull)$/.test(verb)) {
+    return "a fix does not push or change where git sends things: Tandem pushes, after you say yes";
+  }
+  return null;
+}
+
 function decideCommand(argv: string[], cwd: string, policy: Policy): Decision {
   const [program] = argv;
   if (!program) return { kind: "deny", reason: "empty command" };
@@ -125,11 +142,13 @@ function decideCommand(argv: string[], cwd: string, policy: Policy): Decision {
   }
   const ask = (reason: string): Decision => ({ kind: "ask", reason, path: directory });
   if (policy.asks?.commands === "never") return { kind: "deny", reason: "running commands is turned off in Settings" };
+  const never = policy.noPush && whyNotForFix(argv);
+  if (never) return { kind: "deny", reason: never };
   const forbidden = policy.bot && whyNotForBot(argv);
   if (forbidden) return { kind: "deny", reason: forbidden };
   if (policy.bot && folder.access === "ro" && !looksOnly(argv)) return { kind: "deny", reason: "Tandem Bot only looks in this folder" };
-  const never = whyNoRule(argv);
-  if (never) return ask(never);
+  const askFirst = whyNoRule(argv);
+  if (askFirst) return ask(askFirst);
   const saved = !policy.bot && policy.rules.some(
     (rule) => rule.argv.length === argv.length && rule.argv.every((part, index) => part === argv[index]),
   );
