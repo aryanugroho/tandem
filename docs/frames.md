@@ -76,8 +76,8 @@ Milestones here are a plan, not the PRD's contract.
 | IuaQ2K | Settings, saved rules | M2 | partial | Add rule, rules for one MCP tool, saved network hosts, the rest of Settings |
 | QCov5d | Thread holds tasks | G4 | partial | A thread has its own tasks in order (role, "after", current one, skipped after a failure), shown in the thread panel and as "N tasks" on the plan. "Message this thread" adds a task to a running thread (0004). Not built: "waits for a slot" on an added task. See docs/decisions/0003-threads-hold-tasks.md |
 | wSOHEy | Thread asks the coordinator | G4 | partial | A background thread can ask the coordinator (answers from this conversation's memory and ended threads, with no tools) or leave a note; what it cannot answer is a "asks you" card with Answer and "Let the coordinator decide"; chat rows, "With the coordinator" in the thread panel. Not built: the answer's source line (memory, plan, other thread) and wait time on the card, answers from threads still running. See docs/decisions/0005-threads-talk-to-the-coordinator.md |
-| p0nuhc | Steer or stop one thread | G4 | partial | Stop one thread built (slice 2); steer is slice 4 |
-| pa0j2X | Threads in parallel, sharing findings | G4 | partial | Running N of M, Waiting, Start now built (slice 2); shared findings is slice 4 |
+| p0nuhc | Steer or stop one thread | G4 | partial | Stop, steer through the coordinator (card, chat row, ACP note), pause after this step and ask what it is doing built (slice 4); the steer card has no timestamp of landing |
+| pa0j2X | Threads in parallel, sharing findings | G4 | partial | Running N of M, Waiting, Start now (slice 2); thread menu, "Shared between threads" (finding, from → to) and "Passed a finding" chat rows (slice 4); the menu is a simple popover, not the canvas icons |
 
 The notice that older messages were summarized is a plain line until it has a design.
 

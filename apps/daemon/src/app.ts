@@ -258,7 +258,7 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
         text: message,
         ...(attached.length ? { attachments: attached } : {}),
         ...(runtime ? { runtime } : {}),
-        ...(asBackground ? { background: { start: (planId: string, jobs: Parameters<typeof background.start>[2]) => background.start(sessionId, planId, jobs), steer: (title: string, text: string) => background.steer(sessionId, title, text) } } : {}),
+        ...(asBackground ? { background: { start: (planId: string, jobs: Parameters<typeof background.start>[2]) => background.start(sessionId, planId, jobs), steer: (title: string, text: string) => background.steer(sessionId, title, text), report: () => background.report(sessionId) } } : {}),
         ...(reports ? { reports } : {}),
         ...(servers ? { mcp: servers } : {}),
         agents: loadAgentSettings(agentsFile),
@@ -935,6 +935,13 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
         const added = background.addTask(id!, brief);
         if (added === "none" || added === "closed") throw new HttpError(409, "this thread is not running in the background");
         if (added === "full") throw new HttpError(409, "this thread already has all the tasks it can hold");
+        return sendJson(response, 200, { ok: true });
+      }
+      case "POST threads/:id/pause": {
+        if (!store.worktree(id!)) throw new HttpError(404, "unknown thread");
+        const body = await readBody(request);
+        if (typeof body["paused"] !== "boolean") throw new HttpError(400, '"paused" must be true or false');
+        if (background.pause(id!, body["paused"]) === "none") throw new HttpError(409, "this thread is not running in the background");
         return sendJson(response, 200, { ok: true });
       }
       case "POST threads/:id/stop": {

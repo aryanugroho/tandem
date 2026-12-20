@@ -707,14 +707,36 @@ describe("threads in the background", () => {
     await until(async () => !(await call(`/sessions/${id}`)).body.working);
   });
 
+  it("pauses and resumes a running thread, and refuses what is not one", async () => {
+    const run = scripted([plan("Trace"), text("Started."), text("Reports are in.")]);
+    const id = await newSession();
+    await begin(id);
+    await until(async () => run.gate.threads === 1);
+    const [thread] = (await call(`/sessions/${id}`)).body.background.running[0].threads as string[];
+    const pause = (body: unknown, target = thread) => call(`/threads/${target}/pause`, { body });
+    expect((await pause({ paused: true }, "nobody")).status).toBe(404);
+    expect((await pause({})).status).toBe(400);
+    expect((await pause({ paused: true })).status).toBe(200);
+    expect((await pause({ paused: false })).status).toBe(200);
+    expect((await eventsOf(id)).filter((entry) => entry.event.type === "thread-pause")).toHaveLength(2);
+    run.release();
+    await until(async () => (await types(id)).includes("reports"));
+    // It has ended, so there is nothing to pause.
+    expect((await pause({ paused: true })).status).toBe(409);
+    await until(async () => !(await call(`/sessions/${id}`)).body.working);
+  });
+
   it("passes the user's words to a running thread through the coordinator, which runs it by its title", async () => {
-    const steer: ModelEvent[] = [{ type: "tool-call", call: { id: "s", name: "steer_thread", input: { thread: "Trace", text: "Skip Windows paths." } } }];
+    const steer: ModelEvent[] = [{ type: "tool-call", call: { id: "s", name: "steer_thread", input: { thread: "Trace", text: "Skip Windows paths." } } }, { type: "tool-call", call: { id: "t", name: "thread_status", input: {} } }];
     const run = scripted([plan("Trace"), text("Started."), steer, text("Passed it on."), text("Reports are in.")]);
     const id = await newSession();
     await begin(id);
     await until(async () => run.gate.threads === 1);
     expect((await call(`/sessions/${id}/messages`, { body: { text: "tell Trace to skip Windows paths", background: true } })).status).toBe(200);
     expect((await eventsOf(id)).filter((entry) => entry.event.type === "thread-steer").map((entry) => entry.event.landed)).toEqual([false]);
+    // What the thread reports is read by the coordinator as data.
+    const said = (await call(`/sessions/${id}`)).body.messages.find((message: { name?: string }) => message.name === "thread_status");
+    expect(said.output).toContain("- Trace: reads only, task 1 of 1, 1 steer waiting to land");
     run.release();
     await until(async () => (await types(id)).includes("reports"));
     // Nothing took it in the middle of a step, so it ran as a task of its own.

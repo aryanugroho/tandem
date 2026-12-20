@@ -244,6 +244,13 @@ export function Transcript(props: Props) {
           return <Approval key={item.seq} item={item} who={who} running={live} onAnswer={props.onDecide} project={props.project} onSaveRule={props.onSaveRule} />;
         }
         if (item.kind === "ask") return <Ask key={item.seq} item={item} who={view.threads.get(item.threadId)!.title} running={live && view.threads.get(item.threadId)!.status === "running"} onAnswer={props.onAsk} />;
+        if (item.kind === "finding") {
+          return (
+            <p key={item.seq} className="rounded-radius-md border border-line px-space-3 py-space-2 text-ui-meta text-ink-2">
+              Passed a finding from {item.from} to {item.to} · {clock(item.at)}
+            </p>
+          );
+        }
         if (item.kind === "steer") {
           return (
             <p key={item.seq} className="rounded-radius-md border border-line px-space-3 py-space-2 text-ui-meta text-ink-2">

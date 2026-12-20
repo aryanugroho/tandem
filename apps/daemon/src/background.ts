@@ -129,6 +129,16 @@ export function createBackground({ slots, ended, idle }: BackgroundOptions) {
       const entry = live(sessionId).find((each) => each.started && each.job.title.toLowerCase() === wanted);
       return entry ? entry.job.steer(text) : "none";
     },
+    /** Pause the running thread after its current step, or let it go on. */
+    pause(threadId: string, on: boolean): "ok" | "none" {
+      const entry = owner.get(threadId);
+      if (!entry || entry.threads.at(-1) !== threadId) return "none";
+      return entry.job.pause(on) === "ok" ? "ok" : "none";
+    },
+    /** What each running thread says it is doing. */
+    report(sessionId: string) {
+      return live(sessionId).filter((each) => each.started).map((each) => ({ title: each.job.title, status: each.job.status() }));
+    },
     /** Starts a waiting thread now, even when every place is taken: the user asked. A second thread that writes still waits. */
     startNow(sessionId: string, planId: string, index: number): "started" | "none" | "busy" {
       const entry = plans.get(planId)?.entries[index];
