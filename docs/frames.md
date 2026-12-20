@@ -78,6 +78,11 @@ Milestones here are a plan, not the PRD's contract.
 | wSOHEy | Thread asks the coordinator | G4 | partial | A background thread can ask the coordinator (answers from this conversation's memory and ended threads, with no tools) or leave a note; what it cannot answer is a "asks you" card with Answer and "Let the coordinator decide"; chat rows, "With the coordinator" in the thread panel. Not built: the answer's source line (memory, plan, other thread) and wait time on the card, answers from threads still running. See docs/decisions/0005-threads-talk-to-the-coordinator.md |
 | p0nuhc | Steer or stop one thread | G4 | partial | Stop, steer through the coordinator (card, chat row, ACP note), pause after this step and ask what it is doing built (slice 4); the steer card has no timestamp of landing |
 | pa0j2X | Threads in parallel, sharing findings | G4 | partial | Running N of M, Waiting, Start now (slice 2); thread menu, "Shared between threads" (finding, from → to) and "Passed a finding" chat rows (slice 4); the menu is a simple popover, not the canvas icons |
+| 4hcEGf | v3 · Needs you dock | M2 | partial | Dock above the composer built (keyboard pick, Save & next sends several at once, skip, dismiss, undo, reopen; ⌘J jumps to it). Missing: Home opens the same card instead of the thread |
+| QV7Vxd | v3 · Plan card before it starts | M3 | todo | Goal, roles, provider and quota share per thread, concurrency, verifier, Approve/Edit/Reject |
+| YcZYvY | v3 · Goal and progress | M3 | todo | `/goal`, progress strip, goal check card |
+| 17ogXN | v3 · Verifier on another model family | M5 | todo | Verifier role, different-family rule, same-family card |
+| Bw8lt2 | v3 · Tandem Bot · PR autofix | M9 | todo | PR autofix job, push approval card |
 
 The notice that older messages were summarized is a plain line until it has a design.
 

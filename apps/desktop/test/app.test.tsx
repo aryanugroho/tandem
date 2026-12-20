@@ -310,6 +310,35 @@ describe("the app", () => {
     expect(screen.getByText("A plain chat, without a project.")).toBeTruthy();
   });
 
+  it("answers an approval, a question and a plan from the dock above the composer, all at once", async () => {
+    const fake = fakeClient({ projects: vi.fn(async () => []) });
+    fake.sessions.push({ id: "s1", projectId: null, title: "old chat" });
+    fake.log.push(
+      user("old chat"),
+      stored({ type: "thread-start", title: "Trace", brief: "b" }, "t1"),
+      stored({ type: "approval", approvalId: "a1", tool: "run_command", path: "/code", reason: "r", preview: "pnpm test", argv: ["pnpm", "test"] }, "t1"),
+      stored({ type: "thread-ask", askId: "q1", question: "Mark them?" }, "t1"),
+      stored({ type: "thread-escalate", askId: "q1" }, "t1"),
+      stored({ type: "plan", planId: "p", tasks: [{ title: "Tests", brief: "b" }] }),
+    );
+    fake.state.running = true;
+    const me = userEvent.setup();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.click(await screen.findByRole("button", { name: "old chat" }));
+    const dock = await screen.findByRole("region", { name: "Needs you" });
+    expect(within(dock).getByText("3 need you")).toBeTruthy();
+    await me.click(within(dock).getByRole("button", { name: "1 Allow once" }));
+    await me.click(within(dock).getByRole("button", { name: /Save & next/ }));
+    await me.type(within(dock).getByRole("textbox", { name: "Your answer" }), "Yes, both");
+    await me.click(within(dock).getByRole("button", { name: /Save & next/ }));
+    await me.click(within(dock).getByRole("button", { name: "1 Start thread" }));
+    expect(fake.client.approve).not.toHaveBeenCalled();
+    await me.click(within(dock).getByRole("button", { name: /Send 3/ }));
+    expect(fake.client.approve).toHaveBeenCalledWith("a1", "once");
+    expect(fake.client.answerAsk).toHaveBeenCalledWith("q1", "Yes, both");
+    expect(fake.client.approve).toHaveBeenCalledWith("p", true);
+  });
+
   it("follows threads that run on after the turn ended, stops one and starts a waiting one", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const fake = fakeClient({ projects: vi.fn(async () => []) });

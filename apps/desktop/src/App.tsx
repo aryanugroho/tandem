@@ -9,6 +9,8 @@ import { BrowserPanel } from "./Browser.tsx";
 import { type BrowserState, emptyBrowser } from "./browser.ts";
 import { ChangesPanel } from "./Changes.tsx";
 import { Transcript } from "./Chat.tsx";
+import { needsOf, type Value } from "./dock.ts";
+import { NeedsDock } from "./NeedsDock.tsx";
 import { Composer } from "./Composer.tsx";
 import { HomeScreen } from "./Home.tsx";
 import { Jobs } from "./Jobs.tsx";
@@ -896,6 +898,19 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
                       <LoaderCircle size={12} className="animate-[spin_3.2s_linear_infinite] text-accent" aria-hidden="true" />
                       Working
                     </p>
+                  )}
+                  {!atBot && (
+                    <NeedsDock
+                      key={sessionId}
+                      needs={needsOf(view, running || working, "Coordinator")}
+                      onSend={(values: Value[]) => {
+                        for (const value of values) {
+                          if (value.type === "approval") void client.approve(value.id, value.answer).catch(fail);
+                          else if (value.type === "ask") void client.answerAsk(value.id, value.text).catch(fail);
+                          else void client.approve(value.id, value.approved).catch(fail);
+                        }
+                      }}
+                    />
                   )}
                   {foundCard}
                   {composer}
