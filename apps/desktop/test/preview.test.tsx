@@ -114,6 +114,37 @@ describe("Preview panel", () => {
     screen.getByText("[1]", { exact: false });
   });
 
+  it("makes a JSON object's children only when it is opened", async () => {
+    const me = userEvent.setup();
+    show(text("json", JSON.stringify({ outer: { inner: { leaf: 1 } } }), "c.json"));
+    await screen.findByText("outer");
+    expect(screen.queryByText("inner")).toBeNull();
+    await me.click(screen.getByText("outer"));
+    await me.click(screen.getByText("inner"));
+    screen.getByText("leaf:");
+    await me.click(screen.getByText("outer"));
+    expect(screen.queryByText("inner")).toBeNull();
+  });
+
+  it("shows no more than fifty columns of a table", async () => {
+    show(text("csv", `${Array.from({ length: 60 }, (_, column) => `c${column}`).join(",")}\n${Array.from({ length: 60 }, (_, column) => `v${column}`).join(",")}`, "wide.csv"));
+    await screen.findByText("c49");
+    expect(screen.queryByText("c50")).toBeNull();
+    expect(screen.queryByText("v50")).toBeNull();
+  });
+
+  it("forgets a link's question when it is asked about another file", async () => {
+    const me = userEvent.setup();
+    const preview = vi.fn(async (path: string) => text("markdown", path.endsWith("a.md") ? "[docs](https://git-scm.com/docs)" : "plain", path.split("/").at(-1)));
+    const props = { client: { preview } as unknown as Client, full: false, onShow: () => {}, onLink: () => {}, onClose: () => {} };
+    const view = render(<PreviewPanel {...props} target={{ path: "/w/a.md", projectId: "p1" }} />);
+    await me.click(await screen.findByRole("button", { name: "docs" }));
+    screen.getByText(/in your browser\?/);
+    view.rerender(<PreviewPanel {...props} target={{ path: "/w/b.md", projectId: "p1" }} />);
+    await screen.findByText("plain");
+    expect(screen.queryByText(/in your browser\?/)).toBeNull();
+  });
+
   it("shows JSON that does not parse as text, and says so", async () => {
     show(text("json", "{ nope", "c.json"));
     await screen.findByText("Not valid JSON, shown as text.");
@@ -159,10 +190,13 @@ describe("Preview panel", () => {
   });
 
   it("puts an HTML page in a frame with nothing allowed, and drops the page's own refresh", async () => {
-    show(text("html", '<meta http-equiv="refresh" content="0;url=https://evil.example"><META HTTP-EQUIV=Refresh CONTENT="1"><meta charset="utf-8"><h1 onclick="x()">Hi</h1><script>alert(1)</script>', "r.html"));
+    show(text("html", '<meta http-equiv="&#114;efresh" content="0;url=https://evil.example"><META HTTP-EQUIV=Refresh CONTENT="1"><meta http-equiv="Content-Security-Policy" content="default-src *"><meta charset="utf-8"><h1 onclick="x()">Hi</h1><script>alert(1)</script>', "r.html"));
     const frame = await screen.findByTitle("r.html");
     expect(frame.getAttribute("sandbox")).toBe("");
-    expect(frame.getAttribute("srcdoc")).toBe('<meta charset="utf-8"><h1 onclick="x()">Hi</h1><script>alert(1)</script>');
+    // The page's own policy comes first and allows nothing; the page's own http-equiv tags are gone; its links open no window.
+    expect(frame.getAttribute("srcdoc")).toBe(
+      '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; style-src \'unsafe-inline\'"><base target="_blank"><meta charset="utf-8"><h1 onclick="x()">Hi</h1><script>alert(1)</script>',
+    );
     screen.getByText("Shown in a sandbox: scripts and network are off.");
   });
 });
@@ -214,6 +248,16 @@ describe("Markdown", () => {
     expect(view("- one\n- two").container.querySelectorAll("li")).toHaveLength(2);
     cleanup();
     expect(view("| alone |").container.querySelector("table")).toBeNull();
+  });
+
+  it("shows only the first 5000 lines, cut at 2000 characters, so a hostile file cannot freeze it", () => {
+    const { container } = view(`${"x".repeat(3000)}\n\n${Array.from({ length: 6000 }, (_, line) => `line ${line}`).join("\n\n")}`);
+    expect(container.querySelectorAll("p")[0]!.textContent).toHaveLength(2000);
+    expect(container.textContent).toContain("line 2498");
+    expect(container.textContent).not.toContain("line 2600");
+    // Brackets that never close stay cheap and stay text.
+    cleanup();
+    expect(view(`${"[".repeat(20000)}`).container.textContent).toHaveLength(2000);
   });
 
   it("treats a pipe line without a rule under it as a paragraph", () => {

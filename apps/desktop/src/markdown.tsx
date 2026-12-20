@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 type Link = (url: string) => void;
 
 // shortcut: one level of lists, no nested lists, no images, no HTML (it is shown as text); upgrade when a real document needs them.
-const spans = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*]+\*)|(\[[^\]]+\]\([^)\s]+\))/g;
+const spans = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*]+\*)|(\[[^\]\n]{1,200}\]\([^)\s]{1,2000}\))/g;
 
 function inline(text: string, onLink: Link): ReactNode[] {
   const out: ReactNode[] = [];
@@ -31,7 +31,8 @@ const startsBlock = (line: string) => /^(#{1,6}\s|```|>\s?|[-*]\s|\d+\.\s|---+\s
 
 /** A Markdown file as elements: every piece of it is text or a React element, never HTML. */
 export function Markdown({ text, onLink }: { text: string; onLink: Link }) {
-  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  // shortcut: only the first 5000 lines, each cut at 2000 characters, so a hostile file cannot freeze the panel; page it when a real document is longer.
+  const lines = text.replace(/\r\n?/g, "\n").split("\n", 5000).map((line) => line.slice(0, 2000));
   const blocks: ReactNode[] = [];
   for (let at = 0; at < lines.length; ) {
     const line = lines[at]!;
@@ -39,8 +40,8 @@ export function Markdown({ text, onLink }: { text: string; onLink: Link }) {
     if (!line.trim()) {
       at += 1;
     } else if (line.startsWith("```")) {
-      const end = lines.findIndex((each, index) => index > at && each.startsWith("```"));
-      const stop = end === -1 ? lines.length : end;
+      let stop = at + 1;
+      while (stop < lines.length && !lines[stop]!.startsWith("```")) stop += 1;
       blocks.push(<pre key={key} className="overflow-x-auto rounded-radius-md bg-bg p-space-3 font-mono text-ui-small">{lines.slice(at + 1, stop).join("\n")}</pre>);
       at = stop + 1;
     } else if (/^#{1,6}\s/.test(line)) {

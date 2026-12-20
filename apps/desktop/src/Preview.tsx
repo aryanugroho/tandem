@@ -13,8 +13,10 @@ const maxLines = 2000;
 const maxRows = 100;
 const maxChildren = 100;
 
-/** A page shown in a frame that cannot run scripts, follow links or load anything: `sandbox` has no flags, and the page's own refresh is dropped. */
-const safeHtml = (html: string) => html.replace(/<meta\b[^>]*http-equiv\s*=\s*["']?refresh[^>]*>/gi, "");
+// The page's own policy comes first and allows nothing, not even a frame to a local address; any `http-equiv` tag of its own (a refresh, a policy) is dropped; a link goes nowhere, because the frame cannot open a window.
+const rules = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; style-src \'unsafe-inline\'"><base target="_blank">';
+const safeHtml = (html: string) => rules + html.replace(/<meta\b[^>]*\bhttp-equiv\b[^>]*>/gi, "");
+const maxColumns = 50;
 
 function Code({ text }: { text: string }) {
   const lines = text.split("\n");
@@ -65,6 +67,7 @@ function csv(text: string): string[][] {
 
 function Table({ text }: { text: string }) {
   const [head = [], ...rows] = csv(text);
+  const cut = (row: string[]) => row.slice(0, maxColumns);
   return (
     <div>
       <p className="pb-space-2 text-ui-meta text-ink-2">
@@ -73,11 +76,11 @@ function Table({ text }: { text: string }) {
       </p>
       <table className="w-full border-collapse text-ui-small">
         <thead>
-          <tr>{head.map((cell, column) => <th key={column} className="border border-line bg-bg px-space-2 py-space-1 text-left font-semibold">{cell}</th>)}</tr>
+          <tr>{cut(head).map((cell, column) => <th key={column} className="border border-line bg-bg px-space-2 py-space-1 text-left font-semibold">{cell}</th>)}</tr>
         </thead>
         <tbody>
           {rows.slice(0, maxRows).map((row, index) => (
-            <tr key={index}>{row.map((cell, column) => <td key={column} className="border border-line px-space-2 py-space-1">{cell}</td>)}</tr>
+            <tr key={index}>{cut(row).map((cell, column) => <td key={column} className="border border-line px-space-2 py-space-1">{cell}</td>)}</tr>
           ))}
         </tbody>
       </table>
@@ -86,6 +89,8 @@ function Table({ text }: { text: string }) {
 }
 
 function Node({ name, value, open }: { name: string; value: unknown; open: boolean }) {
+  // Children are made only once opened, so a deep or wide file costs nothing until it is looked into.
+  const [shown, setShown] = useState(open);
   if (value === null || typeof value !== "object") {
     return (
       <div className="font-mono text-ui-small">
@@ -96,17 +101,19 @@ function Node({ name, value, open }: { name: string; value: unknown; open: boole
   }
   const entries = Object.entries(value);
   return (
-    <details open={open} className="font-mono text-ui-small">
-      <summary className="cursor-pointer">
+    <div className="font-mono text-ui-small">
+      <button type="button" aria-expanded={shown} onClick={() => setShown(!shown)} className="text-left">
         <span className="text-ink-2">{name}</span> {Array.isArray(value) ? `[${entries.length}]` : `{${entries.length}}`}
-      </summary>
-      <div className="flex flex-col pl-space-4">
-        {entries.slice(0, maxChildren).map(([key, child]) => (
-          <Node key={key} name={key} value={child} open={false} />
-        ))}
-        {entries.length > maxChildren && <span className="text-ink-2">and {entries.length - maxChildren} more</span>}
-      </div>
-    </details>
+      </button>
+      {shown && (
+        <div className="flex flex-col pl-space-4">
+          {entries.slice(0, maxChildren).map(([key, child]) => (
+            <Node key={key} name={key} value={child} open={false} />
+          ))}
+          {entries.length > maxChildren && <span className="text-ink-2">and {entries.length - maxChildren} more</span>}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -183,6 +190,7 @@ export function PreviewPanel({ client, target, full, onShow, onLink, onClose }: 
   useEffect(() => {
     let current = true;
     setState(undefined);
+    setAsked(undefined);
     client.preview(target.path, target.projectId).then(
       (file) => current && setState({ file }),
       (error: Error) => current && setState({ error: error.message }),

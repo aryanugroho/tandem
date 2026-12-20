@@ -60,6 +60,7 @@ describe("Preview", () => {
     put("notes", "plain\n");
     put("pic.png", Buffer.from([137, 80, 78, 71]));
     put("old.PDF", Buffer.from("%PDF-1.4"));
+    put("fake.pdf", "<html><script>alert(1)</script>");
     for (const [name, kind] of [["page.html", "html"], ["data.csv", "csv"], ["config.json", "json"], ["main.ts", "text"], ["notes", "text"]] as const) {
       expect((await preview(name)).body).toMatchObject({ name, kind });
     }
@@ -78,6 +79,7 @@ describe("Preview", () => {
     expect(await preview("locked.txt")).toMatchObject({ status: 403, body: { error: "Tandem cannot read this file." } });
     put("blob.bin", Buffer.from([1, 0, 2]));
     put("latin.txt", Buffer.from([0xff, 0xfe, 0x41]));
+    expect(await preview("fake.pdf")).toMatchObject({ status: 415, body: { error: "This is not a PDF file." } });
     expect((await preview("blob.bin")).status).toBe(415);
     expect((await preview("latin.txt")).status).toBe(415);
     // Outside the folders, by a path, by `..`, or by a link inside them; and a path with no project that is not an artifact.
