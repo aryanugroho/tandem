@@ -1,4 +1,4 @@
-import type { AddResult, BackgroundJob, SteerResult } from "@tandem/agent";
+import type { AddResult, BackgroundJob, SteerKind, SteerResult } from "@tandem/agent";
 import { redact } from "@tandem/tools";
 
 type Plan = { id: string; sessionId: string; entries: Entry[]; reports: string[]; left: number; serial: boolean; dropped: boolean };
@@ -124,16 +124,19 @@ export function createBackground({ slots, ended, idle }: BackgroundOptions) {
       return entry.job.add({ title, brief, ...(entry.job.edits ? { edits: true } : {}) });
     },
     /** The coordinator passes the user's words to the running thread with this title. */
-    steer(sessionId: string, title: string, text: string): SteerResult | "none" {
+    steer(sessionId: string, title: string, text: string, kind?: SteerKind): SteerResult | "none" | "ambiguous" {
       const wanted = title.toLowerCase();
-      const entry = live(sessionId).find((each) => each.started && each.job.title.toLowerCase() === wanted);
-      return entry ? entry.job.steer(text) : "none";
+      const found = live(sessionId).filter((each) => each.started && each.job.title.toLowerCase() === wanted);
+      // Two threads with one title: guessing could put the words into a thread that edits.
+      if (found.length > 1) return "ambiguous";
+      return found[0] ? found[0].job.steer(text, kind) : "none";
     },
     /** Pause the running thread after its current step, or let it go on. */
-    pause(threadId: string, on: boolean): "ok" | "none" {
+    pause(threadId: string, on: boolean): "ok" | "none" | "unsupported" {
       const entry = owner.get(threadId);
       if (!entry || entry.threads.at(-1) !== threadId) return "none";
-      return entry.job.pause(on) === "ok" ? "ok" : "none";
+      const result = entry.job.pause(on);
+      return result === "closed" ? "none" : result;
     },
     /** What each running thread says it is doing. */
     report(sessionId: string) {

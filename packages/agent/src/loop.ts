@@ -61,8 +61,13 @@ export async function* runAgent(options: AgentOptions): AsyncGenerator<AgentEven
           call.name === "run_command" ? { output } : call.name.startsWith("mcp__") ? { output: redact(output.slice(0, 4_000)) } : {};
         yield { type: "tool-end", callId: call.id, name: call.name, isError, durationMs, ...shown };
       }
-      for (const text of options.inbox?.() ?? []) messages.push({ role: "user", text });
+      const takeInbox = () => {
+        for (const text of options.inbox?.() ?? []) messages.push({ role: "user", text });
+      };
+      takeInbox();
       await options.hold?.();
+      // Words sent while it was paused go with the next step, not a round later.
+      takeInbox();
     }
     yield { type: "failed", reason: `stopped after ${maxSteps} steps` };
   } catch (error) {

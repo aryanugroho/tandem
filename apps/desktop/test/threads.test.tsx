@@ -87,6 +87,11 @@ describe("what the coordinator passes to a running thread", () => {
     expect(landed.threads.get("t1")!.talk).toHaveLength(1);
   });
 
+  it("says when the thread ended before it was taken in", () => {
+    panel(deriveView(log(start, steer(false), [{ type: "thread-end", status: "failed" }, "t1"]), true));
+    within(screen.getByRole("region", { name: "With the coordinator" })).getByText("Not delivered: the thread ended first");
+  });
+
   it("says that an outside agent takes it between tasks", () => {
     const view = deriveView(log([{ type: "thread-start", title: "Dirty-tree tests", brief: "b", runtime: "Codex CLI" }, "t1"], steer(true)), true);
     panel(view);
@@ -119,6 +124,27 @@ describe("what can be done to a running thread", () => {
     expect(on.onPause).toHaveBeenCalledWith("t1", true);
     await menu("Stop this thread others keep running");
     expect(on.onStop).toHaveBeenCalledWith("t1");
+  });
+
+  it("puts the steer form away when the menu closes, by the button, Escape or a click outside, and focuses it when it opens", async () => {
+    show([start]);
+    const me = userEvent.setup();
+    const open = async () => {
+      await me.click(screen.getByRole("button", { name: "Thread actions" }));
+      await me.click(screen.getByRole("menuitem", { name: "Steer through the coordinator…" }));
+    };
+    await open();
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "What to tell it" }));
+    await me.click(screen.getByRole("button", { name: "Thread actions" }));
+    expect(screen.queryByRole("menu")).toBeNull();
+    await me.click(screen.getByRole("button", { name: "Thread actions" }));
+    expect(screen.queryByRole("textbox", { name: "What to tell it" })).toBeNull();
+    await me.click(screen.getByRole("menuitem", { name: "Steer through the coordinator…" }));
+    await me.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).toBeNull();
+    await open();
+    await me.click(screen.getByTestId("menu-backdrop"));
+    expect(screen.queryByRole("menu")).toBeNull();
   });
 
   it("steers through the coordinator, in the user's own words, and keeps an empty one from going", async () => {

@@ -254,7 +254,7 @@ export function Transcript(props: Props) {
         if (item.kind === "steer") {
           return (
             <p key={item.seq} className="rounded-radius-md border border-line px-space-3 py-space-2 text-ui-meta text-ink-2">
-              Sent to {view.threads.get(item.threadId)!.title}: {item.text} · {item.landed ? "landed" : "lands after its current step"}
+              Sent to {view.threads.get(item.threadId)!.title}: {item.text} · {item.landed ? "landed" : view.threads.get(item.threadId)!.status !== "running" ? "not delivered, the thread ended first" : "lands after its current step"}
             </p>
           );
         }

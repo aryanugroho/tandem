@@ -174,7 +174,7 @@ function Tasks({ tasks }: { tasks: TaskView[] }) {
 }
 
 /** What the thread asked the coordinator and the notes it left, with who answered. */
-function Talk({ talk, outside }: { talk: ThreadView["talk"]; outside: string | undefined }) {
+function Talk({ talk, outside, over }: { talk: ThreadView["talk"]; outside: string | undefined; over: boolean }) {
   return (
     <section aria-label="With the coordinator" className="flex flex-col gap-space-2">
       <p className="text-ui-label text-ink-2">With the coordinator</p>
@@ -183,7 +183,7 @@ function Talk({ talk, outside }: { talk: ThreadView["talk"]; outside: string | u
           <p key={each.seq} className="rounded-radius-ml bg-accent-bg p-space-3">
             <span className="block text-ui-label text-ink-2">From the coordinator, for you · {clock(each.at)}</span>
             {each.text}
-            <span className="block text-ui-label text-ink-2">{each.landed ? "Landed" : "Waiting for the current step to end"}</span>
+            <span className="block text-ui-label text-ink-2">{each.landed ? "Landed" : over ? "Not delivered: the thread ended first" : "Waiting for the current step to end"}</span>
           </p>
         ) : each.kind === "note" ? (
           <p key={each.seq} className="rounded-radius-ml bg-bg p-space-3">
@@ -236,14 +236,17 @@ function ThreadMenu({ thread, onStop, onPause, onCoordinator }: { thread: Thread
   const [steering, setSteering] = useState(false);
   const [words, setWords] = useState("");
   const item = "flex h-[32px] w-full items-center rounded-radius-md px-space-2 text-left text-ui-body hover:bg-bg";
-  const done = (act: () => void) => () => (setOpen(false), act());
+  // Closing always puts the steer form away, so it does not come back open.
+  const close = () => (setOpen(false), setSteering(false));
+  const done = (act: () => void) => () => (close(), act());
   return (
     <div className="relative">
-      <button type="button" aria-label="Thread actions" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} className="flex size-[26px] items-center justify-center rounded-radius-full bg-bg">
+      <button type="button" aria-label="Thread actions" aria-haspopup="menu" aria-expanded={open} onClick={() => (open ? close() : setOpen(true))} className="flex size-[26px] items-center justify-center rounded-radius-full bg-bg">
         <span aria-hidden="true">…</span>
       </button>
+      {open && <div aria-hidden="true" data-testid="menu-backdrop" className="fixed inset-0 z-0" onClick={close} />}
       {open && (
-        <div role="menu" aria-label="Thread actions" className="absolute right-0 z-10 mt-space-1 flex w-[280px] flex-col rounded-radius-ml border border-line bg-surface p-space-1 shadow-md">
+        <div role="menu" aria-label="Thread actions" onKeyDown={(event) => event.key === "Escape" && close()} className="absolute right-0 z-10 mt-space-1 flex w-[280px] flex-col rounded-radius-ml border border-line bg-surface p-space-1 shadow-md">
           <button type="button" role="menuitem" className={item} onClick={() => setSteering(true)}>
             Steer through the coordinator…
           </button>
@@ -255,11 +258,10 @@ function ThreadMenu({ thread, onStop, onPause, onCoordinator }: { thread: Thread
                 if (words.trim() === "") return;
                 const text = `Tell the thread ${JSON.stringify(thread.title)}: ${words.trim()}`;
                 setWords("");
-                setSteering(false);
                 done(() => onCoordinator(text))();
               }}
             >
-              <input aria-label="What to tell it" value={words} onChange={(event) => setWords(event.target.value)} className="min-w-0 flex-1 rounded-radius-md border border-line px-space-2" />
+              <input aria-label="What to tell it" autoFocus value={words} onChange={(event) => setWords(event.target.value)} className="min-w-0 flex-1 rounded-radius-md border border-line px-space-2" />
               <button type="submit" className="rounded-radius-full bg-accent px-space-2 text-ui-meta text-white">
                 Send
               </button>
@@ -310,7 +312,7 @@ function Detail({ thread, model, stoppable, onSelect, onOpen, onRemove, onStop, 
           <p className="whitespace-pre-wrap">{thread.brief}</p>
         </div>
         {thread.tasks && <Tasks tasks={thread.tasks} />}
-        {thread.talk.length > 0 && <Talk talk={thread.talk} outside={thread.runtime} />}
+        {thread.talk.length > 0 && <Talk talk={thread.talk} outside={thread.runtime} over={thread.status !== "running"} />}
         <Checkout thread={thread} onOpen={onOpen} onRemove={onRemove} />
         <ul className="flex flex-col gap-space-1">
           {thread.steps.map((step) => (

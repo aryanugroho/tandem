@@ -1112,6 +1112,27 @@ describe("outside agents", () => {
       daemon = before;
     }
   });
+
+  it("refuses to pause an outside agent that runs one task, which has no step to stop at", async () => {
+    const fake = fileURLToPath(new URL("../../../packages/agent/test/fake-acp.ts", import.meta.url));
+    const runtime = { name: "Fake", command: [process.execPath, fake, "default default"], install: "add it", modes: ["default"], moveWith: { variable: "FAKE_HOME" }, signIn: "fake login", securityTool: false, locked: [] };
+    const before = daemon;
+    daemon = await start({ dataDirectory: path.join(root, "data2b"), storageRoot: path.join(root, "Tandem2b"), userHome: root, provider, runtimes: { fake: runtime } });
+    try {
+      const id = await newSession();
+      // It waits for an answer to its question, so it is still running when the pause comes.
+      const steps = [{ ask: { toolCallId: "1", title: "Run tests", kind: "execute" } }];
+      reply([{ type: "tool-call", call: { id: "1", name: "start_threads", input: { tasks: [{ title: "Outside", brief: `Do it.\n@@${JSON.stringify(steps)}` }] } } }], text("Started."));
+      await begin(id, { runtime: "fake" });
+      await until(async () => (await call(`/sessions/${id}`)).body.background?.running?.[0]?.threads?.length === 1);
+      const [thread] = (await call(`/sessions/${id}`)).body.background.running[0].threads as string[];
+      expect((await call(`/threads/${thread}/pause`, { body: { paused: true } })).status).toBe(409);
+      expect((await call(`/threads/${thread}/stop`, { body: {} })).status).toBe(200);
+    } finally {
+      await daemon.stop();
+      daemon = before;
+    }
+  });
 });
 
 describe("added agents", () => {

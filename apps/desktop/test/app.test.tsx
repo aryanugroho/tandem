@@ -444,6 +444,11 @@ describe("the app", () => {
       stored({ type: "thread-steer", steerId: "s1", text: "Skip Windows paths", landed: false }, "t1"),
     );
     expect(screen.getByText(/Sent to Dirty-tree tests: Skip Windows paths · lands after its current step/)).toBeTruthy();
+    // A thread that ended before it took the words in did not get them.
+    fake.emit(stored({ type: "thread-start", title: "Gone thread", brief: "b" }, "t2"));
+    fake.emit(stored({ type: "thread-steer", steerId: "s1", text: "Too late", landed: false }, "t2"));
+    fake.emit(stored({ type: "thread-end", status: "failed" }, "t2"));
+    expect(screen.getByText(/Sent to Gone thread: Too late · not delivered, the thread ended first/)).toBeTruthy();
     fake.emit(stored({ type: "thread-steer", steerId: "s1", text: "Skip Windows paths", landed: true }, "t1"));
     expect(screen.getByText(/Sent to Dirty-tree tests: Skip Windows paths · landed/)).toBeTruthy();
     fake.emit(stored({ type: "finding", from: "Restore safety", to: "Dirty-tree tests", text: "restore() reads no status first." }));
