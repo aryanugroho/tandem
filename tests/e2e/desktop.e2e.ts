@@ -215,9 +215,10 @@ describe("the desktop UI, end to end", () => {
     await page.getByRole("textbox", { name: "Message" }).fill("Is restore safe with uncommitted changes?");
     await page.keyboard.press("Enter");
     await page.getByRole("log", { name: "Conversation" }).locator("img").waitFor();
-    await page.getByRole("button", { name: "Approve plan" }).waitFor();
+    // The card in the conversation and the dock above the composer both offer it.
+    await page.getByRole("button", { name: "Approve plan", exact: true }).waitFor();
     await shot("plan");
-    await page.getByRole("button", { name: "Approve plan" }).click();
+    await page.getByRole("button", { name: "Approve plan", exact: true }).click();
     await page.getByText("Both threads are back").waitFor();
     await page.getByText("2 of 2 done").waitFor();
     await shot("threads");
@@ -290,7 +291,7 @@ describe("the desktop UI, end to end", () => {
     // A writing thread works in its own worktree, and the project folder stays as it was.
     await page.getByRole("textbox", { name: "Message" }).fill("Guard it in a thread");
     await page.keyboard.press("Enter");
-    await page.getByRole("button", { name: "Start thread" }).click();
+    await page.getByRole("button", { name: "Approve plan", exact: true }).click();
     await page.getByText("The thread is done.").waitFor();
     await page.getByRole("button", { name: "Open thread" }).last().click();
     await panel.getByRole("region", { name: "Worktree" }).getByText(/tandem\/guard-restore-/).waitFor();
@@ -307,10 +308,10 @@ describe("the desktop UI, end to end", () => {
     // The same request on an outside agent: its own tools, confined, asking first.
     await page.getByRole("textbox", { name: "Message" }).fill("Ask the outside agent");
     await page.keyboard.press("Enter");
-    await page.getByRole("button", { name: "Start thread" }).click();
+    await page.getByRole("button", { name: "Approve plan", exact: true }).click();
     await page.getByText("I want to use my own tools on").waitFor();
     await shot("agent-asks");
-    await page.getByRole("button", { name: "Allow once" }).click();
+    await page.getByRole("button", { name: "Allow once", exact: true }).click();
     await page.getByText("The outside agent is done.").waitFor();
     await panel.getByRole("button", { name: "All threads" }).click();
     await panel.getByRole("button", { name: /Run the check/ }).click();
@@ -322,7 +323,7 @@ describe("the desktop UI, end to end", () => {
     // Only when asked: one brief on two, side by side, each on its own branch.
     await page.getByRole("textbox", { name: "Message" }).fill("Compare two");
     await page.keyboard.press("Enter");
-    await page.getByRole("button", { name: "Approve plan" }).click();
+    await page.getByRole("button", { name: "Approve plan", exact: true }).click();
     const compared = page.getByRole("region", { name: "Comparison: Add a stop" });
     await compared.getByRole("button", { name: "Use this" }).first().click();
     await compared.getByText("git merge tandem/").waitFor();
@@ -340,7 +341,7 @@ describe("the desktop UI, end to end", () => {
     // The plan runs out: the thread waits, and another agent takes it over.
     await page.getByRole("textbox", { name: "Message" }).fill("Run it out");
     await page.keyboard.press("Enter");
-    await page.getByRole("button", { name: "Start thread" }).click();
+    await page.getByRole("button", { name: "Approve plan", exact: true }).click();
     const guard = page.getByRole("region", { name: "Quota guard" });
     await guard.getByRole("button", { name: "Continue on Tandem's own agent" }).waitFor();
     await shot("quota-held");
@@ -465,7 +466,7 @@ describe("the desktop UI, end to end", () => {
     await page.keyboard.press("Enter");
     await page.getByText("I want to call linear · write file. Allow it?").waitFor();
     await shot("mcp-approval");
-    await page.getByRole("button", { name: "Always for linear" }).click();
+    await page.getByRole("button", { name: "Always for linear", exact: true }).click();
     await page.getByText("Tagged it.").waitFor();
     // The server is saved for the project, so the same write does not ask again.
     await page.getByRole("textbox", { name: "Message" }).fill("Tag the bug");
