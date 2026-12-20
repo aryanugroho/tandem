@@ -1,4 +1,4 @@
-import type { Attachment, BotPrefs, HatName, Schedule, TriageLabel, WatchKind, Answer, CheckpointFile, ProjectSettings, UndoMode, AgentSettings, ProviderCheck, ProviderInfo, PermissionSettings, BotRules, Spend, Quota, SearchResults, Home, Message, ImportFound, ImportMode, ImportResult, StorageUse, Artifact, FixRecord } from "@tandem/core";
+import type { Attachment, BotPrefs, HatName, Schedule, TriageLabel, WatchKind, Answer, CheckpointFile, ProjectSettings, UndoMode, AgentSettings, ProviderCheck, ProviderInfo, PermissionSettings, BotRules, Spend, Quota, SearchResults, Home, Message, ImportFound, ImportMode, ImportResult, StorageUse, Artifact, FixRecord, Preview } from "@tandem/core";
 import type { Job, JobRun, Watch, Memory, Project, Rule, Session, SessionSummary, StoredEvent } from "@tandem/store";
 
 export type ProjectDetails = Project & { settings: ProjectSettings; instructions: string[]; memories: number; git: boolean };
@@ -91,6 +91,7 @@ export function createClient(daemon: Connection, fetcher: typeof fetch = fetch) 
     revealArtifact: (path: string) => json("/reveal-artifact", { path }),
     openLink: (url: string) => json("/open-link", { url }),
     search: (query: string, projectId: string | null, signal?: AbortSignal) => json<SearchResults>("/search", { query, projectId }, signal),
+    preview: (path: string, projectId: string | null) => json<Preview>("/preview", { path, projectId }),
     revealFile: (projectId: string, path: string) => json(`/projects/${projectId}/reveal`, { path }),
     projects: () => json<Project[]>("/projects"),
     sessions: () => json<SessionSummary[]>("/sessions"),

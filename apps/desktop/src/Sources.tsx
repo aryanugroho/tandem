@@ -55,7 +55,7 @@ export function AnswerChips({ text, sources, listed, onSources, opener }: ChipsP
         </button>
       )}
       {places.map(({ ref, open }) => (
-        <button key={ref} type="button" title="Show in Finder" onClick={open} className={chip}>
+        <button key={ref} type="button" title="Preview" onClick={open} className={chip}>
           <FileText size={12} className="text-ink-2" aria-hidden="true" />
           {name(ref)}
         </button>

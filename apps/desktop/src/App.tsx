@@ -22,6 +22,7 @@ import { QuotaMonitor } from "./QuotaMonitor.tsx";
 import { Sidebar } from "./Sidebar.tsx";
 import { ThreadsPanel } from "./Threads.tsx";
 import { ArtifactsPanel, FoundCard, type PanelTab, PanelTabs } from "./Artifacts.tsx";
+import { type PreviewTarget, PreviewPanel } from "./Preview.tsx";
 import { type FileOpener, SourcesPanel } from "./Sources.tsx";
 import { Companion } from "./Companion.tsx";
 import type { Shell } from "./connect.ts";
@@ -101,6 +102,8 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
   const [bringing, setBringing] = useState(false);
   // The list behind an answer's "N sources", shown in the right panel.
   const [sources, setSources] = useState<Source[]>();
+  // The file open in the right panel, read by the daemon.
+  const [previewing, setPreviewing] = useState<PreviewTarget>();
   const [brought, setBrought] = useState(0);
   const drawerBox = useRef<HTMLDivElement>(null);
   const drawerOpener = useRef<HTMLButtonElement>(null);
@@ -315,7 +318,10 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
     setReadUpTo(null);
   };
 
-  useEffect(() => setSources(undefined), [sessionId]);
+  useEffect(() => {
+    setSources(undefined);
+    setPreviewing(undefined);
+  }, [sessionId]);
   const inChat = Boolean(sessionId);
   // Settings has its own import page, so leaving it is a reason to look again.
   const inSettings = Boolean(settings);
@@ -564,13 +570,23 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
       );
 
   // What waits in this chat would otherwise hide behind the threads or a diff.
-  const covered = compact && (onThreads || Boolean(review) || Boolean(sources));
+  const covered = compact && (onThreads || Boolean(review) || Boolean(sources) || Boolean(previewing));
   // Only a file in the project's folders can be shown. A relative path is one in the first, where its agents work.
   const opener: FileOpener = (file) => {
     if (!project || (file.startsWith("/") && !project.folders.some((folder) => file.startsWith(`${folder.path}/`)))) return undefined;
-    return () => void client.revealFile(project.id, file.startsWith("/") ? file : `${project.folders[0]!.path}/${file}`).catch(fail);
+    return () => setPreviewing({ path: file.startsWith("/") ? file : `${project.folders[0]!.path}/${file}`, projectId: project.id });
   };
-  const sourcesPanel = sources && (
+  const previewPanel = previewing && (
+    <PreviewPanel
+      client={client}
+      target={previewing}
+      full={compact}
+      onShow={() => void (previewing.projectId ? client.revealFile(previewing.projectId, previewing.path) : client.revealArtifact(previewing.path)).catch(fail)}
+      onLink={(url) => void client.openLink(url).catch(fail)}
+      onClose={() => setPreviewing(undefined)}
+    />
+  );
+  const listPanel = sources && (
     <SourcesPanel
       sources={sources}
       full={compact}
@@ -579,6 +595,7 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
       onClose={() => setSources(undefined)}
     />
   );
+  const sourcesPanel = previewPanel ?? listPanel;
   const changes = review && (
     <ChangesPanel
       key={review.checkpoint}
@@ -903,7 +920,7 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
                     }}
                     onLimit={() => setSettings({ projectId: null })}
                     documents={artifacts.filter((each) => each.tool === "tandem")}
-                    onDocument={(document) => void client.revealArtifact(document.path).catch(fail)}
+                    onDocument={(document) => setPreviewing({ path: document.path, projectId: null })}
                     onLink={(url) => void client.openLink(url).catch(fail)}
                     opener={opener}
                     onSources={setSources}

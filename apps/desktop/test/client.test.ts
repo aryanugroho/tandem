@@ -90,6 +90,7 @@ describe("the desktop client against a real daemon", () => {
     expect((await client.search("", null)).threads).toEqual([]);
     await expect(client.search("x", null, AbortSignal.abort())).rejects.toThrow();
     await expect(client.revealFile("nope", "/x")).rejects.toThrow("unknown project");
+    await expect(client.preview("/etc/hosts", null)).rejects.toThrow("no such file in this project");
   });
   it("reads and changes the coordinator settings", async () => {
     expect((await client.agents()).showPlan).toBe(true);

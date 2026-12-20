@@ -520,6 +520,16 @@ describe("the desktop UI, end to end", () => {
     await page.getByRole("region", { name: "restore-plan.md" }).getByText("Version 1").waitFor();
     await page.getByRole("button", { name: "restore.ts:1" }).waitFor();
     await shot("answer-cards");
+    // The document opens in the Preview panel as a rendered page, and a file chip as code with line numbers.
+    await page.getByRole("region", { name: "restore-plan.md" }).getByRole("button", { name: "Open" }).click();
+    const preview = page.getByRole("complementary", { name: "Preview" });
+    await preview.getByRole("heading", { name: "Restore safety plan" }).waitFor();
+    await shot("preview-document");
+    await page.getByRole("button", { name: "restore.ts:1" }).click();
+    await preview.getByText("export const restore = () => checkout();").waitFor();
+    await preview.getByText("Text · 40 B · read only").waitFor();
+    await shot("preview-code");
+    await preview.getByRole("button", { name: "Close preview" }).click();
     await page.getByRole("button", { name: /2 sources/ }).click();
     await page.getByRole("complementary", { name: "Sources" }).waitFor();
     await shot("sources");
