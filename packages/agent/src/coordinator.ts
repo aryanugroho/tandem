@@ -411,7 +411,8 @@ function threadTool(
       if (event.type === "failed" || event.type === "cancelled") return null;
     }
     const answer = /^\s*ANSWER\b:?\s*([\s\S]+)/i.exec(text)?.[1]?.trim();
-    return answer ? redact(answer).slice(0, 1500) : null;
+    // Hidden characters in what the data made it write mean the user is asked instead.
+    return answer && !unseen.test(answer.replace(/\s+/g, " ")) ? redact(answer).slice(0, 1500) : null;
   }
 
   /** What a thread may say to the coordinator: ask, or leave a note. Neither can approve, start or change anything. */

@@ -32,6 +32,18 @@ describe("what a thread says to the coordinator", () => {
     expect(answered.items.find((item) => item.kind === "ask")).toMatchObject({ answer: "Mark them.", source: "you" });
   });
 
+  it("keeps the thread waiting while an approval is open after a question was answered", () => {
+    const approval: Entry = [{ type: "approval", approvalId: "a1", tool: "edit_file", path: "/x", reason: "r", preview: "p" }, "t1"];
+    const view = deriveView(
+      log(start, approval, asked, [{ type: "thread-escalate", askId: "q1" }, "t1"], [{ type: "thread-answer", askId: "q1", answer: "ok", source: "you", waitedMs: 1 }, "t1"]),
+      true,
+    );
+    expect(view.threads.get("t1")!.needsYou).toBe(true);
+    // An answer the coordinator gave itself never held the thread.
+    const quick = deriveView(log(start, approval, asked, [{ type: "thread-answer", askId: "q1", answer: "ok", source: "coordinator", waitedMs: 1 }, "t1"]), true);
+    expect(quick.threads.get("t1")!.needsYou).toBe(true);
+  });
+
   it("lists what it asked, what answered and its notes in the thread panel", () => {
     const view = deriveView(
       log(

@@ -87,6 +87,13 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
   const coordinatorSteps: Step[] = [];
   const approvals = new Map<string, ApprovalItem>();
   const asks = new Map<string, AskItem>();
+  // Approvals and questions a thread waits on; it needs the user while any is open.
+  const open = new Map<string, number>();
+  const waiting = (threadId: string, by: 1 | -1) => {
+    const count = (open.get(threadId) ?? 0) + by;
+    open.set(threadId, count);
+    threads.get(threadId)!.needsYou = count > 0;
+  };
   const changes = new Map<number, ChangesItem>();
   // The card comes after everything its message led to, so it is placed when the next message starts.
   const unplaced: ChangesItem[] = [];
@@ -141,7 +148,7 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
       const item: ApprovalItem = { ...request, kind: "approval", seq, at, threadId, answer: null };
       approvals.set(item.approvalId, item);
       items.push(item);
-      if (threadId) threads.get(threadId)!.needsYou = true;
+      if (threadId) waiting(threadId, 1);
       continue;
     }
     // Thread events always name their thread.
@@ -154,12 +161,14 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
     }
     if (event.type === "thread-escalate") {
       asks.get(event.askId)!.escalated = true;
-      threads.get(threadId!)!.needsYou = true;
+      waiting(threadId!, 1);
       continue;
     }
     if (event.type === "thread-answer") {
-      Object.assign(asks.get(event.askId)!, { answer: event.answer, source: event.source });
-      threads.get(threadId!)!.needsYou = false;
+      const ask = asks.get(event.askId)!;
+      // Only an escalated question held the thread.
+      if (ask.escalated) waiting(threadId!, -1);
+      Object.assign(ask, { answer: event.answer, source: event.source });
       continue;
     }
     if (event.type === "thread-note") {
@@ -170,7 +179,7 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
     }
     if (event.type === "approval-answer") {
       approvals.get(event.approvalId)!.answer = event.answer;
-      if (threadId) threads.get(threadId)!.needsYou = false;
+      if (threadId) waiting(threadId, -1);
       continue;
     }
     if (threadId) {

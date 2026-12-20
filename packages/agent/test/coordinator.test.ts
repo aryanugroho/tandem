@@ -1333,6 +1333,13 @@ describe("threads that run after the turn", () => {
       expect(thread(bad.events).filter((event) => event.type === "tool-end" && event.isError)).toHaveLength(4);
     });
 
+    it("asks the user instead when its own answer holds hidden characters", async () => {
+      const ask = vi.fn(async () => ({ text: "fine" }));
+      const { job } = await running([asking("Which one?"), say("ANSWER take it\u202E"), say("done")], brief, { ask });
+      await job.run(new AbortController().signal, () => {});
+      expect(ask).toHaveBeenCalledOnce();
+    });
+
     it("does not ask the user when it was stopped while the coordinator thought", async () => {
       const stop = new AbortController();
       const ask = vi.fn();
