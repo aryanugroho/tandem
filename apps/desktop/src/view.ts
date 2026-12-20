@@ -32,9 +32,14 @@ export type ThreadView = {
   uncommitted?: string;
   /** Set once the checkout is gone. */
   removed?: { branch: string; branchKept: boolean };
-  /** Waiting for the user to answer an approval. */
+  /** Waiting for the user to answer an approval or a question. */
   needsYou: boolean;
+  /** What it asked the coordinator and the notes it left, in order. */
+  talk: (AskItem | NoteItem)[];
 };
+/** A thread's question to the coordinator. It may reach the user when the coordinator cannot answer. */
+export type AskItem = { kind: "ask"; seq: number; at: number; threadId: string; askId: string; question: string; escalated: boolean; answer: string | null; source: "coordinator" | "you" | "none" | null };
+export type NoteItem = { kind: "note"; seq: number; at: number; threadId: string; text: string };
 /** One task of a thread: it waits, runs, or ended. `after` counts from 1. */
 export type TaskView = { title: string; brief?: string; edits: boolean; after: number[]; status: "waiting" | "running" | TaskStatus };
 export type ApprovalItem = Omit<Extract<AgentEvent, { type: "approval" }>, "type"> & {
@@ -55,6 +60,8 @@ export type Item =
   | { kind: "plan"; seq: number; planId: string; tasks: PlanTask[]; approved: boolean | null; threads: string[] }
   | { kind: "finished"; seq: number; at: number; threadId: string }
   | { kind: "reports"; seq: number; at: number }
+  | AskItem
+  | NoteItem
   | ApprovalItem
   | ChangesItem
   | ({ kind: "compaction"; seq: number; at: number } & Omit<Extract<AgentEvent, { type: "compacted" }>, "type">)
@@ -79,6 +86,14 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
   let plan: Extract<Item, { kind: "plan" }> | undefined;
   const coordinatorSteps: Step[] = [];
   const approvals = new Map<string, ApprovalItem>();
+  const asks = new Map<string, AskItem>();
+  // Approvals and questions a thread waits on; it needs the user while any is open.
+  const open = new Map<string, number>();
+  const waiting = (threadId: string, by: 1 | -1) => {
+    const count = (open.get(threadId) ?? 0) + by;
+    open.set(threadId, count);
+    threads.get(threadId)!.needsYou = count > 0;
+  };
   const changes = new Map<number, ChangesItem>();
   // The card comes after everything its message led to, so it is placed when the next message starts.
   const unplaced: ChangesItem[] = [];
@@ -105,7 +120,7 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
         if (card >= 0) items.splice(card, 1);
       }
       if (from) items.push({ kind: "handoff", seq, from, to: runtime ?? "Tandem's own agent" });
-      const fresh = { status: "running" as const, startedAt: at, endedAt: null, report: "", steps: [], needsYou: false };
+      const fresh = { status: "running" as const, startedAt: at, endedAt: null, report: "", steps: [], needsYou: false, talk: [] };
       const own = tasks?.map((task): TaskView => ({ title: task.title, ...(task.brief ? { brief: task.brief } : {}), edits: task.edits === true, after: task.after ?? [], status: "waiting" }));
       threads.set(id, { id, title, brief, edits, originAt, ...place, ...(own ? { tasks: own } : {}), ...fresh });
       plan?.threads.push(id);
@@ -133,12 +148,38 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
       const item: ApprovalItem = { ...request, kind: "approval", seq, at, threadId, answer: null };
       approvals.set(item.approvalId, item);
       items.push(item);
-      if (threadId) threads.get(threadId)!.needsYou = true;
+      if (threadId) waiting(threadId, 1);
+      continue;
+    }
+    // Thread events always name their thread.
+    if (event.type === "thread-ask") {
+      const item: AskItem = { kind: "ask", seq, at, threadId: threadId!, askId: event.askId, question: event.question, escalated: false, answer: null, source: null };
+      asks.set(item.askId, item);
+      items.push(item);
+      threads.get(threadId!)!.talk.push(item);
+      continue;
+    }
+    if (event.type === "thread-escalate") {
+      asks.get(event.askId)!.escalated = true;
+      waiting(threadId!, 1);
+      continue;
+    }
+    if (event.type === "thread-answer") {
+      const ask = asks.get(event.askId)!;
+      // Only an escalated question held the thread.
+      if (ask.escalated) waiting(threadId!, -1);
+      Object.assign(ask, { answer: event.answer, source: event.source });
+      continue;
+    }
+    if (event.type === "thread-note") {
+      const item: NoteItem = { kind: "note", seq, at, threadId: threadId!, text: event.text };
+      items.push(item);
+      threads.get(threadId!)!.talk.push(item);
       continue;
     }
     if (event.type === "approval-answer") {
       approvals.get(event.approvalId)!.answer = event.answer;
-      if (threadId) threads.get(threadId)!.needsYou = false;
+      if (threadId) waiting(threadId, -1);
       continue;
     }
     if (threadId) {

@@ -853,6 +853,7 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
                     onSources={setSources}
                     onAnswer={(planId, approved) => void client.approve(planId, approved).catch(fail)}
                     onDecide={(approvalId, answer) => void client.approve(approvalId, answer).catch(fail)}
+                    onAsk={(askId, text) => void client.answerAsk(askId, text).catch(fail)}
                     project={project?.name}
                     projectId={project?.id}
                     onMore={(text) => void send(text)}

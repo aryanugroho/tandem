@@ -180,6 +180,8 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
       if (waiting.sessionId === sessionId && (threadId === undefined || by?.threadId === threadId)) waiting.answer("deny");
     }
   };
+  /** What threads asked the user that the coordinator could not answer. Apart from approvals: an id answers one kind only. A stopped thread or a cancelled conversation aborts the signal each wait holds. */
+  const asks = new Map<string, { sessionId: string; answer: (answer: { text: string } | "decide" | null) => void }>();
   // Keyed by plan or approval id. A client that reconnects finds what is still waiting on its session.
   const approvals = new Map<string, { sessionId: string; answer: (answer: Answer) => void }>();
   const imports = createImports(store, storageRoot, importRoots);
@@ -234,6 +236,16 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
         const gone = signal ? AbortSignal.any([controller.signal, signal]) : controller.signal;
         gone.addEventListener("abort", () => answer("deny"), { once: true });
       });
+    const ask = (id: string, signal: AbortSignal) =>
+      new Promise<{ text: string } | "decide" | null>((resolve) => {
+        const answer = (given: { text: string } | "decide" | null) => {
+          asks.delete(id);
+          resolve(given);
+        };
+        asks.set(id, { sessionId, answer });
+        // The asker checks its signal before it waits, so this one is not over yet.
+        AbortSignal.any([controller.signal, signal]).addEventListener("abort", () => answer(null), { once: true });
+      });
     let servers: Awaited<ReturnType<McpService["open"]>>;
     try {
       servers = await mcp.open(store.session(sessionId)!.projectId, controller.signal);
@@ -261,6 +273,7 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
         provider: permissions.guard(chosenModel ?? model(), provider(chosenModel)),
         signal: controller.signal,
         approve,
+        ask,
         // The hat goes on what the user's card said, so that the answer is signed by the job it was for.
         emit: (threadId, event) => emit(threadId, hat && event.type === "user" ? { ...event, hat } : event),
       });
@@ -870,7 +883,7 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
           running: running.has(id!),
           working: working(id!),
           background: background.state(id!),
-          pending: [...approvals].filter(([, waiting]) => waiting.sessionId === id).map(([waitingId]) => waitingId),
+          pending: [...approvals, ...asks].filter(([, waiting]) => waiting.sessionId === id).map(([waitingId]) => waitingId),
           messages: store.messages(id!),
           threads: store.threads(id!),
         });
@@ -1035,6 +1048,18 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
         const waiting = approvals.get(id!);
         if (!waiting) throw new HttpError(404, "nothing is waiting for that approval");
         waiting.answer(approved === "turn" || approved === "always" ? approved : approved === true ? "once" : "deny");
+        return sendJson(response, 200, { ok: true });
+      }
+      case "POST asks/:id": {
+        const { text: said, decide } = await readBody(request);
+        const waiting = asks.get(id!);
+        if (!waiting) throw new HttpError(404, "nothing is waiting for that question");
+        if (decide === true) waiting.answer("decide");
+        else {
+          const given = typeof said === "string" ? said.trim() : "";
+          if (given === "" || given.length > 2000) throw new HttpError(400, "give an answer of up to 2000 characters, or let the coordinator decide");
+          waiting.answer({ text: given });
+        }
         return sendJson(response, 200, { ok: true });
       }
       default:

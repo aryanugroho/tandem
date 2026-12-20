@@ -4,7 +4,7 @@ import type { Store } from "@tandem/store";
 import { redact } from "@tandem/tools";
 
 type Run = { title: string; step: string; at: number };
-type Asked = { sessionId: string; threadId: string | null; event: Extract<AgentEvent, { type: "approval" | "plan" }>; at: number };
+type Asked = { sessionId: string; threadId: string | null; event: Extract<AgentEvent, { type: "approval" | "plan" | "thread-escalate" }>; at: number };
 
 /** The first name of this Mac's account, for the greeting. */
 export function firstName(command = "/usr/bin/id"): string {
@@ -36,6 +36,7 @@ function shortPath(file: string, folders: string[]): string {
 }
 
 function titleOf(event: Asked["event"], folders: string[]): string {
+  if (event.type === "thread-escalate") return "asks you a question";
   if (event.type === "plan") return `wants to start ${event.tasks.length} ${event.tasks.length === 1 ? "thread" : "threads"}`;
   if (event.argv) return "wants to run a command";
   if (event.tool === "remember") return "wants to remember something";
@@ -78,6 +79,8 @@ export function createActivity() {
       } else if (event.type === "tool-start" && run) run.step = stepOf(event.call);
       else if (event.type === "approval") asked.set(event.approvalId, { sessionId, threadId, event, at: Date.now() });
       else if (event.type === "plan") asked.set(event.planId, { sessionId, threadId, event, at: Date.now() });
+      else if (event.type === "thread-escalate") asked.set(event.askId, { sessionId, threadId, event, at: Date.now() });
+      else if (event.type === "thread-answer") asked.delete(event.askId);
       else if (event.type === "approval-answer") asked.delete(event.approvalId);
       else if (event.type === "plan-answer") asked.delete(event.planId);
       // Nothing is kept for a conversation with nothing running.
@@ -97,7 +100,7 @@ export function createActivity() {
           // A model wrote the thread's title, and it stands in front of what is being asked.
           const who = redact((threadId && sessions.get(sessionId)?.get(threadId)?.title) || "Coordinator").slice(0, 60);
           const project = projects.find((each) => each.id === projectId);
-          const why = event.type === "approval" ? redact(event.reason) : "The plan is waiting for you";
+          const why = event.type === "approval" ? redact(event.reason) : event.type === "thread-escalate" ? "A thread asks you, the coordinator could not answer" : "The plan is waiting for you";
           return {
             id,
             sessionId,
