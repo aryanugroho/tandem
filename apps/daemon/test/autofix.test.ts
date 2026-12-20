@@ -16,9 +16,13 @@ const minutes = (count: number) => (now += count * 60_000);
 let turns: (ModelEvent[] | Error)[] = [];
 let asked = 0;
 const seen: ModelRequest[] = [];
+// A test can make the next model calls wait: each call takes the first of these and waits for it.
+const holds: Promise<void>[] = [];
 const provider = (): ModelProvider => ({
   async *stream(request) {
     asked += 1;
+    const hold = holds.shift();
+    if (hold) await hold;
     seen.push(request);
     yield* fakeProvider(turns).provider.stream(request);
   },
@@ -168,7 +172,7 @@ describe("PR autofix", { timeout: 30_000 }, () => {
     await until(async () => (await pushAsked(projectId)) !== undefined, async () => [(await call(`/projects/${projectId}/autofix`)).body, await botEvents(projectId)]);
     const approval = await pushAsked(projectId);
     expect(approval).toMatchObject({ tool: "git push", path: "claude/restore", reason: "Push 1 commit to claude/restore? PR #41 is yours." });
-    expect(approval.preview).toMatch(/^[0-9a-f]{7,} Fix restore$/);
+    expect(approval.preview).toMatch(/^[0-9a-f]{7,} Fix restore\n\na\.txt \| /);
     // Nothing is pushed yet, and the chat counts as working so that the dock is live.
     expect(gitIn(repo.bare, "rev-parse", "claude/restore")).toBe(repo.head);
     const chat = (await call("/bot-session", { projectId })).body.id;
@@ -182,13 +186,14 @@ describe("PR autofix", { timeout: 30_000 }, () => {
     expect(gitIn(repo.bare, "rev-parse", `${pushed}~1`)).toBe(repo.head);
     expect(gitIn(repo.bare, "show", `${pushed}:a.txt`)).toBe("fixed");
     expect(gitIn(repo.bare, "rev-parse", "main")).toBe(gitIn(repo.repo, "rev-parse", "main"));
-    expect((await records(projectId))[0]).toMatchObject({ state: "pushed", key: "41:checks:unit tests", commits: [approval.preview] });
+    expect((await records(projectId))[0]).toMatchObject({ state: "pushed", key: "41:checks:unit tests", commits: [expect.stringMatching(/^[0-9a-f]{7,} Fix restore$/)] });
     expect((await botEvents(projectId)).find((event) => event.type === "approval-answer")).toMatchObject({ approvalId: approval.approvalId });
     // Only fixed argument lists were ever sent to gh, and only reads.
     for (const args of calls) expect(["api", "pr"]).toContain(args[0]);
     expect(calls.some((args) => args.some((arg) => /^(merge|push|comment|--force.*|-X)$/.test(arg)))).toBe(false);
 
-    // The same failure is the same event: it is not fixed again, and the model is not asked.
+    // Checks run again from the push itself; when they pass there is nothing to fix and the model is not asked.
+    github([pull(repo, { headRefOid: pushed, statusCheckRollup: [] })]);
     const spoken = asked;
     minutes(11);
     await new Promise((resolve) => setTimeout(resolve, 80));
@@ -329,11 +334,12 @@ describe("PR autofix", { timeout: 30_000 }, () => {
     github([pull(repo)]);
     script(...fixScript());
     const spoken = asked;
+    const before = calls.length;
     const projectId = await enable(repo);
-    await until(async () => asked > spoken);
+    await until(async () => calls.slice(before).some((args) => args[0] === "pr" && args.includes(`me/${repo.name}`)));
     await new Promise((resolve) => setTimeout(resolve, 100));
-    // It was sorted, then dropped: no thread, no question to the user.
-    expect(asked).toBe(spoken + 1);
+    // Dropped before the model was asked: no sorting, no thread, no question to the user.
+    expect(asked).toBe(spoken);
     expect(await records(projectId)).toEqual([]);
     expect(await pushAsked(projectId)).toBeUndefined();
   });
@@ -466,14 +472,41 @@ describe("PR autofix", { timeout: 30_000 }, () => {
     expect(await pushAsked(projectId)).toBeUndefined();
   });
 
-  it("leaves a conflict that is already gone", async () => {
+  it("leaves a conflict that is already gone, without noting it, so a later look can find one", async () => {
     const repo = repository();
     moveMain(repo, "b.txt");
     github([pull(repo, { mergeable: "CONFLICTING", statusCheckRollup: [] })]);
-    script(say(JSON.stringify([{ id: "41:conflict", label: "act" }])));
+    const spoken = asked;
+    const before = calls.length;
     const projectId = await enable(repo);
-    await waitFor(projectId, "skipped");
-    expect((await records(projectId))[0]!.note).toContain("merges cleanly");
+    await until(async () => calls.slice(before).some((args) => args[0] === "pr" && args.includes(`me/${repo.name}`)));
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    expect(asked).toBe(spoken);
+    expect(await records(projectId)).toEqual([]);
+    expect(gitIn(repo.repo, "worktree", "list").trim().split("\n")).toHaveLength(1);
+  });
+
+  it("does not start a fix over a turn the user has going, and counts it as an attempt", async () => {
+    const repo = repository();
+    github([pull(repo)]);
+    // The first model call (the sorter) waits; so does the user's own turn in the bot's chat.
+    let release!: () => void;
+    let releaseUser!: () => void;
+    holds.push(new Promise<void>((resolve) => (release = resolve)));
+    // The sorter's answer, then what the user's own turn says.
+    script(fixScript()[0]!, say("hello to you"));
+    const projectId = await enable(repo);
+    await until(async () => holds.length === 0);
+    holds.push(new Promise<void>((resolve) => (releaseUser = resolve)));
+    const chat = (await call("/bot-session", { projectId })).body.id;
+    const sent = fetch(`http://127.0.0.1:${daemon.port}/sessions/${chat}/messages`, { method: "POST", headers: { authorization: `Bearer ${daemon.token}`, "content-type": "application/json" }, body: JSON.stringify({ text: "hello" }) }).then((answer) => answer.text());
+    await until(async () => holds.length === 0);
+    release();
+    await waitFor(projectId, "failed");
+    expect((await records(projectId))[0]!.note).toBe("The fix could not run: the chat is busy");
+    expect(await pushAsked(projectId)).toBeUndefined();
+    releaseUser();
+    await sent;
   });
 
   it("says why it cannot look, and looks again when it can", async () => {

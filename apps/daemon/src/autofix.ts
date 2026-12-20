@@ -63,20 +63,28 @@ export function createAutofix({ store, clock, gh, git, repoOf, triage, fix, ask,
       tell(project, event.key, `PR #${pr.number}: two attempts did not fix this, it is yours now`, pr.url, `#${pr.number}`);
       return;
     }
+    // The commit the fix starts from, fetched by Tandem: the branch is what the pull request says it is, or nothing happens.
+    const head = await fetched(folder, pr);
+    if (head !== pr.headSha) return;
+    // A merge conflict is made into a commit the thread can resolve: the base merged in, markers and all. GitHub's word that
+    // there is a conflict can be stale: when there is none, nothing is noted, so a later look is free to find one.
+    const base = event.kind === "conflict" ? await conflicted(folder, pr) : pr.headSha;
+    if (base === null) return;
     // A sorter with no tools reads the untrusted text; only its label counts, and only `act` goes on.
     const asked: WatchEvent = { id: event.key, title: plain(`${event.title}: ${event.detail}`, 300), url: null, ref: `#${pr.number}` };
     const label = parseTriage(await triage([asked], controller.signal), [asked]).get(event.key)!;
     if (label !== "act") return void note(sessionId, event, "skipped", `Sorted as ${label}, so it was left alone`);
-
-    // The commit the fix starts from, fetched by Tandem: the branch is what the pull request says it is, or nothing happens.
-    const head = await fetched(folder, pr);
-    if (head !== pr.headSha) return;
-    // A merge conflict is made into a commit the thread can resolve: the base merged in, markers and all.
-    const base = event.kind === "conflict" ? await conflicted(folder, pr) : pr.headSha;
-    if (base === null) return void note(sessionId, event, "skipped", "The branch merges cleanly now, so there was nothing to resolve");
     const before = store.threads(sessionId).length;
-    const { met, note: said } = await fix({ sessionId, event, pr, base });
-    const thread = store.threads(sessionId).slice(before).at(-1);
+    let met: boolean;
+    let said: string;
+    try {
+      ({ met, note: said } = await fix({ sessionId, event, pr, base }));
+    } catch (error) {
+      // A chat that is busy, a model that is down: the attempt counts, and the look goes on to the next thing.
+      return void note(sessionId, event, "failed", `The fix could not run: ${(error as Error).message}`);
+    }
+    // The thread that edited: a Verifier started in the same turn has no checkout of its own.
+    const thread = store.threads(sessionId).slice(before).findLast((each) => store.worktree(each.id) !== undefined);
     const worktree = thread && thread.status === "completed" ? store.worktree(thread.id)?.worktree : undefined;
     if (!worktree) return void note(sessionId, event, "failed", thread ? `The fix thread ended as ${thread.status}` : "The fix thread did not start");
     const commits = await ahead(worktree, pr.headSha);
@@ -116,7 +124,9 @@ export function createAutofix({ store, clock, gh, git, repoOf, triage, fix, ask,
 
   async function push(sessionId: string, folder: string, pr: PrFacts, event: FixEvent, worktree: Worktree, commits: string[]): Promise<void> {
     const many = commits.length === 1 ? "1 commit" : `${commits.length} commits`;
-    const answer = await ask(sessionId, { tool: "git push", path: pr.headRef, reason: `Push ${many} to ${pr.headRef}? PR #${pr.number} is yours.`, preview: commits.join("\n") });
+    // What the branch will hold that it does not now, as git counts it: the user sees the files, not only what the model called its commits.
+    const stat = await git(worktree.repo, "diff", "--stat", pr.headSha, `refs/heads/${worktree.branch}`);
+    const answer = await ask(sessionId, { tool: "git push", path: pr.headRef, reason: `Push ${many} to ${pr.headRef}? PR #${pr.number} is yours.`, preview: `${commits.join("\n")}\n\n${stat}` });
     if (answer !== "once") return void note(sessionId, event, "declined", "You did not want it pushed", commits);
     // Someone may have pushed while it waited: a push is only ever on top of what is there.
     // The fix starts at the pull request's head, so while the head is still that commit the push is on top of it.

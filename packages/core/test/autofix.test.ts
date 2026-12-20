@@ -121,7 +121,7 @@ describe("how an event stands", () => {
     expect(records).toHaveLength(3);
     expect(records[0]).toEqual({ key: "k", pr: 41, kind: "checks", title: "t", state: "unmet", note: "n", commits: ["a1 fix"], at: 5 });
     expect(fixStanding(records, "k")).toEqual({ attempts: 2, over: false });
-    expect(fixStanding(records, "other")).toEqual({ attempts: 0, over: true });
+    expect(fixStanding(records, "other")).toEqual({ attempts: 1, over: false });
     expect(fixStanding(records, "none")).toEqual({ attempts: 0, over: false });
     for (const state of ["declined", "skipped", "stuck"]) expect(fixStanding(fixRecords([note("k", state)]), "k").over, state).toBe(true);
   });

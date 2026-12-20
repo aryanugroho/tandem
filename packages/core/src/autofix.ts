@@ -131,11 +131,11 @@ export type FixRecord = { key: string; pr: number; kind: FixKind; title: string;
 export const fixRecords = (stored: { at: number; event: AgentEvent }[]): FixRecord[] =>
   stored.flatMap(({ at, event }) => (event.type === "autofix" ? [{ key: event.key, pr: event.pr, kind: event.kind, title: event.title, state: event.state, note: event.note, commits: event.commits, at }] : []));
 
-/** `pushed`, `declined`, `skipped` and `stuck` end an event; `unmet` and `failed` are attempts. */
+/** `declined`, `skipped` and `stuck` end an event; `unmet`, `failed` and `pushed` are attempts: a push that did not cure it is tried again, once. */
 export function fixStanding(records: FixRecord[], key: string): { attempts: number; over: boolean } {
   const mine = records.filter((record) => record.key === key);
   return {
-    attempts: mine.filter((record) => record.state === "unmet" || record.state === "failed").length,
-    over: mine.some((record) => record.state === "pushed" || record.state === "declined" || record.state === "skipped" || record.state === "stuck"),
+    attempts: mine.filter((record) => record.state === "unmet" || record.state === "failed" || record.state === "pushed").length,
+    over: mine.some((record) => record.state === "declined" || record.state === "skipped" || record.state === "stuck"),
   };
 }

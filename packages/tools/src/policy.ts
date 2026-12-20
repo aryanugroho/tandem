@@ -121,14 +121,18 @@ function whyNotForFix(argv: string[]): string | null {
   const [program = "", ...args] = argv;
   const name = path.basename(program);
   if (name === "gh" || name === "hub") return "a fix does not talk to GitHub: Tandem pushes, after you say yes";
+  const refused = "a fix does not push or change where git sends things: Tandem pushes, after you say yes";
+  // `git-push` and the like are programs of their own.
+  if (name.startsWith("git-")) return refused;
   if (name !== "git") return null;
   // Options before the verb are git's own: `-c alias.x=!cmd` and `--exec-path` would run another program under git's name.
-  const at = args.findIndex((arg, index) => !arg.startsWith("-") && args[index - 1] !== "-C");
-  const verb = args[at] ?? "";
-  if (args.slice(0, Math.max(at, 0)).some((arg) => /^(-c|--exec-path|--config-env)/.test(arg)) || /^(push|remote|config|send-pack|credential|submodule|clone|fetch|pull)$/.test(verb)) {
-    return "a fix does not push or change where git sends things: Tandem pushes, after you say yes";
+  // `-C` takes the next word whatever it looks like, so `-C -C push` has the verb `push`.
+  let at = 0;
+  while (args[at]?.startsWith("-")) {
+    if (/^(-c|--exec-path|--config-env)/.test(args[at]!)) return refused;
+    at += args[at] === "-C" ? 2 : 1;
   }
-  return null;
+  return /^(push|remote|config|send-pack|credential|submodule|clone|fetch|pull)$/.test(args[at] ?? "") ? refused : null;
 }
 
 function decideCommand(argv: string[], cwd: string, policy: Policy): Decision {

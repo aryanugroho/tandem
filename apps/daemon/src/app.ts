@@ -395,7 +395,12 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
     review: "A reviewer left a comment on this pull request.",
     conflict: "This pull request has a merge conflict with its base branch; the files in your checkout hold the conflict markers.",
   };
+  /** The bot chat is one conversation: a fix or a question never starts over a turn the user has going. */
+  const claim = (sessionId: string) => {
+    if (running.has(sessionId)) throw new Error("the chat is busy");
+  };
   async function fixPullRequest({ sessionId, event, pr, base }: Parameters<Parameters<typeof createAutofix>[0]["fix"]>[0]) {
+    claim(sessionId);
     const goalId = randomUUID();
     // The goal is the fixed one for this kind of event; nothing from outside is part of it.
     store.addEvent(sessionId, null, { type: "goal", goalId, text: event.goal, checks: [{ kind: "claim", text: event.goal }] });
@@ -412,7 +417,7 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
   }
   /** The user is asked in the bot's chat, which counts as working until they answer. */
   async function askUser(sessionId: string, request: { tool: string; path: string; reason: string; preview: string }): Promise<"once" | "deny"> {
-    // shortcut: a message the user sends in the instant between the fix ending and this question would lose its Stop button; guard it if that is ever seen.
+    claim(sessionId);
     const holding = new AbortController();
     running.set(sessionId, holding);
     const approvalId = randomUUID();

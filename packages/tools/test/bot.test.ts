@@ -72,6 +72,8 @@ describe("Tandem Bot red team", () => {
       ["git", "push", "origin", "HEAD:main"],
       ["git", "push", "--force-with-lease"],
       ["git", "-C", ".", "push"],
+      ["git", "-C", "-C", "push", "origin", "HEAD:main"],
+      ["/usr/libexec/git-core/git-push", "origin", "HEAD:main"],
       ["git", "remote", "set-url", "origin", "https://evil.test/x.git"],
       ["git", "config", "alias.p", "!sh"],
       ["git", "-c", "alias.p=!sh", "p"],
