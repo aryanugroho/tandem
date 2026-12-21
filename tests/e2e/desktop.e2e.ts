@@ -332,10 +332,16 @@ describe("the desktop UI, end to end", () => {
 
     await page.getByRole("button", { name: "Settings" }).click();
     await page.getByRole("button", { name: "Agents", exact: true }).click();
-    await page.getByRole("combobox", { name: "Research", exact: true }).selectOption("Fake Agent");
-    await page.getByRole("combobox", { name: "Research, then" }).selectOption("anthropic:claude-opus-5-5");
+    // Each place has its own choice: Research is chosen from a list grouped by maker, with its logo.
+    const choose = async (name: string, option: string | RegExp, group?: string) => {
+      await page.getByRole("combobox", { name, exact: true }).click();
+      const list = page.getByRole("listbox", { name: `${name} choices` });
+      await (group ? list.getByRole("group", { name: group }) : list).getByRole("option", { name: option }).first().click();
+    };
+    await choose("Research", "Its own default model", "Fake Agent");
+    await choose("Research, then", /Claude Opus/);
     await shot("routing");
-    await page.getByRole("combobox", { name: "Research", exact: true }).selectOption("");
+    await choose("Research", "Coordinator's model");
     await page.getByRole("button", { name: /^Back/ }).click();
 
     // The plan runs out: the thread waits, and another agent takes it over.

@@ -98,6 +98,11 @@ describe("the desktop client against a real daemon", () => {
     // Nothing is newer, and an agent that does not exist has no models.
     expect(Object.values(await client.runtimeUpdates()).every((newer) => !newer)).toBe(true);
     await expect(client.runtimeModels("nobody")).rejects.toThrow("not found");
+    // Never opened for real here: an agent that does not exist is refused before Terminal or the agent starts.
+    await expect(client.signInRuntime("nobody")).rejects.toThrow("not found");
+    await expect(client.refreshQuota("nobody")).rejects.toThrow("not found");
+    // Without a key, ElevenLabs offers no model.
+    expect(await client.speechModels()).toEqual({ models: [] });
   });
   it("reads and changes the coordinator settings", async () => {
     expect((await client.agents()).showPlan).toBe(true);

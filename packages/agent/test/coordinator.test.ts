@@ -806,6 +806,8 @@ describe("writing threads in a git project", () => {
       { name: "a", provider },
       { name: "b", provider },
       { name: "Fake", runtime: () => outside },
+      // An agent on one model is named by its key, and waits for the plan window of its agent.
+      { name: "Fake · big", key: "Fake|big", agent: "Fake", runtime: () => ({ ...outside, model: "big" }) },
     ];
     const tasks = callTool("start_threads", { tasks: [{ title: "Read", brief: "b", on: "lie" }] });
     const run = async (routing: AgentSettings["routing"], extra: Partial<TurnOptions> = {}, useFallback?: boolean) => {
@@ -825,6 +827,8 @@ describe("writing threads in a git project", () => {
     expect(await run({ research: { to: "Fake", then: "b" } }, held)).toEqual(["b", "b", undefined, "completed"]);
     expect(await run({ research: { to: "Fake", then: "gone" } }, held)).toEqual(["Fake", undefined, "Fake", "held"]);
     expect(await run({ research: { to: "Fake", then: "b" } }, held, false)).toEqual(["Fake", undefined, "Fake", "held"]);
+    expect(await run({ research: { to: "Fake|big" } })).toEqual(["Fake", undefined, "Fake", "completed"]);
+    expect(await run({ research: { to: "Fake|big", then: "b" } }, held)).toEqual(["b", "b", undefined, "completed"]);
     expect((await run({ research: { to: "b" } }, { runtime: outside })).slice(0, 3)).toEqual([undefined, undefined, "Fake"]);
     expect((await run({ research: { to: "b" } }, { picked: true })).slice(0, 3)).toEqual([undefined, undefined, undefined]);
     // A kind without a rule keeps the coordinator's model next to one that has one.

@@ -217,8 +217,8 @@ export type AgentSettings = {
   verify?: boolean;
   /** Off: a route's second choice is left unused when the first is out of its plan window. */
   useFallback?: boolean;
-  /** The model each outside agent runs on, by agent id, from what the agent itself offers. Absent: its own default. */
-  models?: Record<string, string>;
+  /** The model the coordinator runs on when it is an outside agent, from what the agent itself offers. Absent: the agent's own default. */
+  coordinatorModel?: string;
   /** What makes pictures, speech and clips. Absent: the recommended one. */
   media?: MediaChoices;
 };
@@ -227,6 +227,7 @@ export type MediaChoices = { image?: string; voice?: string; video?: "720p" | "1
 export const recommendedMedia = { image: "gpt-image-2.6-flare", voice: "eleven_multilingual_v2", video: "1080p" } as const;
 export type TaskKind = "code" | "research";
 /** An outside agent's name or a "provider:model", and who to use instead. */
+/** Who a kind of task goes to: a model "provider:id", an outside agent by name, or an agent and one of its models as "Agent|model". */
 export type Route = { to: string; then?: string };
 export const defaultAgentSettings: AgentSettings = { showPlan: true, threads: 3 };
 export const maxThreadsAtOnce = 5;

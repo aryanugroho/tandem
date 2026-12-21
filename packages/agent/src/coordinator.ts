@@ -39,7 +39,8 @@ import { runAgent } from "./loop.ts";
 
 export const maxTasksPerPlan = 5;
 
-export type Contender = { name: string; runtime?: () => PreparedRuntime; provider?: () => ModelProvider };
+/** Who can take a brief. `key` is how the routing names it when that is not `name`, and `agent` is the agent whose plan window it uses. */
+export type Contender = { name: string; key?: string; agent?: string; runtime?: () => PreparedRuntime; provider?: () => ModelProvider };
 
 const sizeText = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
 
@@ -885,14 +886,14 @@ function threadTool(
     const rules = tasks.map((task) => routing[task.edits ? "code" : "research"]);
     if (runtime || options.picked || !options.contenders || !rules.some(Boolean)) return [];
     const all = await options.contenders(rules.flatMap((rule) => (rule ? [rule.to, rule.then ?? ""] : [])));
-    const find = (name: string | undefined) => all.find((each) => each.name === name);
+    const find = (name: string | undefined) => all.find((each) => (each.key ?? each.name) === name);
     return rules.map((rule) => {
       if (!rule) return {};
       const first = find(rule.to);
       // Not there, or out of its plan window.
-      const low = !first || (first.runtime !== undefined && Boolean(options.held?.(first.name)));
+      const low = !first || (first.runtime !== undefined && Boolean(options.held?.(first.agent ?? first.name)));
       const target = low && useFallback ? (find(rule.then) ?? first) : first;
-      return target ? { target, on: target.name } : { on: `the coordinator's model, as ${rule.to} is not available` };
+      return target ? { target, on: target.agent ?? target.name } : { on: `the coordinator's model, as ${rule.to} is not available` };
     });
   }
 

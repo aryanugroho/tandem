@@ -27,6 +27,8 @@ export type Runtime = {
   moveWith: { variable: string } | { flag: string };
   /** The command that signs it in there, once. */
   signIn: string;
+  /** A command that answers its plan windows over JSON-RPC, so they are known without a prompt. */
+  appServer?: string[];
   /** Whether it reads its sign-in from the Keychain. */
   securityTool: boolean;
   /** What in its profile configures or instructs it, so no thread may write it. */
@@ -87,6 +89,7 @@ export const runtimes = {
     cli: { variable: "CODEX_PATH", command: "codex" },
     moveWith: { variable: "CODEX_HOME" },
     signIn: "codex login",
+    appServer: ["codex", "-c", "approval_policy=on-request", "-c", "features.plugins=false", "app-server"],
     securityTool: false,
     locked: [".env", "config.toml", "AGENTS.md", "AGENTS.override.md", "hooks.json", "rules", "skills", "prompts"],
   },

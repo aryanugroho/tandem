@@ -75,6 +75,9 @@ agent({ name: "fake" })
     const send = (update: SessionUpdate) => client.notify("session/update", { sessionId: params.sessionId, update });
     const say = (text: string) => send({ sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
     if (!line) {
+      // Without a line to follow: reports a plan window, or says it is signed out, when started to.
+      if (process.argv.includes("quota")) await send({ sessionUpdate: "usage_update", used: 1, size: 2, _meta: { "_claude/rateLimit": { status: "allowed", rateLimitType: "five_hour", utilization: 0.5, resetsAt: 2051222400 } } });
+      if (process.argv.includes("signed-out")) throw new RequestError(-32000, "Authentication required: sign in first");
       await say(`prompt: ${prompt}`);
       return { stopReason: "end_turn" };
     }

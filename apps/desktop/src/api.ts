@@ -14,7 +14,7 @@ export type WatchView = Watch & { hat: HatName | null; checking: boolean; error:
 export type InboxCard = { id: number; at: number; label: TriageLabel; kind: WatchKind; hat: HatName | null; projectId: string; title: string; detail: string; url: string | null };
 
 export type AgentForm = { name: string; command: string; env: string[] };
-export type RuntimeChoice = { id: string; name: string; installed: boolean; install: string; installable: boolean; signIn: string; added?: { line: string; missing: string[] } };
+export type RuntimeChoice = { id: string; name: string; installed: boolean; install: string; installable: boolean; signIn: string; freeQuota?: boolean; added?: { line: string; missing: string[] } };
 
 export type McpRule = { projectId: string; project: string; key: string; name: string; line: string; origin: string; at: number };
 
@@ -148,6 +148,12 @@ export function createClient(daemon: Connection, fetcher: typeof fetch = fetch) 
     runtimes: () => json<RuntimeChoice[]>("/runtimes"),
     /** The models an installed agent offers, from the agent itself. */
     runtimeModels: (id: string) => json<{ models: { id: string; name: string }[]; error?: string }>(`/runtimes/${id}/models`),
+    /** The models ElevenLabs can speak with. */
+    speechModels: () => json<{ models: { id: string; name: string }[] }>("/providers/elevenlabs/speech"),
+    /** Opens Terminal on the command that signs a built-in agent in to Tandem's own profile of it. */
+    signInRuntime: (id: string) => json<{ ok: boolean }>(`/runtimes/${id}/sign-in`, {}),
+    /** Reads the agent's plan windows now: Codex asks its app server, the others get one tiny prompt. */
+    refreshQuota: (id: string) => json<{ error?: string }>(`/runtimes/${id}/quota`, {}),
     /** Which installed agents have a newer release. */
     runtimeUpdates: () => json<Record<string, boolean>>("/runtimes/updates"),
     installRuntime: (id: string, update: boolean) => json<{ ok: boolean; message: string }>(`/runtimes/${id}/install`, { update }),

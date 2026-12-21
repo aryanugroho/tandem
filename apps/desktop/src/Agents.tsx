@@ -1,7 +1,8 @@
 import { type AgentSettings, type MediaChoices, maxThreadsAtOnce, recommendedMedia } from "@tandem/core";
 import { useEffect, useState } from "react";
 import type { Client, RuntimeChoice } from "./api.ts";
-import { BrandMark, Toggle } from "./parts.tsx";
+import { Combo, type ComboGroup } from "./Combo.tsx";
+import { Toggle } from "./parts.tsx";
 import { useProviders } from "./useProviders.ts";
 
 const row = "flex min-h-[52px] items-center gap-space-3 px-space-3 py-space-2 [&+&]:border-t [&+&]:border-line";
@@ -11,13 +12,8 @@ const kinds = [["code", "Code"], ["research", "Research"]] as const;
 /** What makes pictures, speech and clips, and the key each needs. What is recommended is a suggestion; the user can name another. */
 const media = [["Images", "OpenAI images", "openai", "image"], ["Voice", "ElevenLabs", "elevenlabs", "voice"]] as const;
 
-/** A model chosen for one agent, or none to go back to its own. */
-function withModel(models: Record<string, string> | undefined, id: string, model: string): Record<string, string> {
-  const next = { ...models };
-  if (model) next[id] = model;
-  else delete next[id];
-  return next;
-}
+/** Whose mark an outside agent shows: the maker of its models. */
+const makers: Record<string, string> = { claude: "anthropic", codex: "openai", gemini: "google", agy: "google" };
 
 /** How the coordinator plans and hands work to threads. */
 export function Agents({ client, onError }: { client: Client; onError(cause: unknown): void }) {
@@ -45,15 +41,35 @@ export function Agents({ client, onError }: { client: Client; onError(cause: unk
       }, onError);
     }
   }, [client, installedIds, onError]);
-  const names = [
-    ...installed.flatMap((each) => [each.name, ...(offers[each.id] ?? []).map((offered) => `${each.name}|${offered.id}`)]),
-    ...providers.flatMap((provider) => provider.check?.models.map((each) => `${provider.id}:${each.id}`) ?? []),
+  // The models ElevenLabs can speak with, once its key is saved.
+  const [speech, setSpeech] = useState<{ id: string; name: string }[]>([]);
+  const voiceKey = everyone.find((each) => each.id === "elevenlabs")?.key != null;
+  useEffect(() => {
+    if (voiceKey) void client.speechModels().then(({ models }) => setSpeech(models), onError);
+  }, [client, voiceKey, onError]);
+  /** The choices under each maker: every installed agent with the models it offers, then each provider's models. Each place names its own. */
+  const groups = (agentValue: (id: string, name: string, model?: string) => string, own: string): ComboGroup[] => [
+    ...installed.map((each) => ({
+      key: each.id,
+      label: each.name,
+      ...(makers[each.id] ? { mark: makers[each.id]! } : {}),
+      options: [{ value: agentValue(each.id, each.name), label: own }, ...(offers[each.id] ?? []).map((offered) => ({ value: agentValue(each.id, each.name, offered.id), label: offered.name }))],
+    })),
+    ...providers.map((provider) => ({
+      key: provider.id,
+      label: provider.name,
+      mark: provider.id,
+      options: (provider.check?.models ?? []).map((each) => ({ value: `${provider.id}:${each.id}`, label: each.name })),
+    })),
   ];
   const save = (change: Partial<AgentSettings>) =>
     client.saveAgents(change).then((saved) => {
       setSettings(saved);
       if (saved.model) setModel(saved.model);
     }, onError);
+  // What OpenAI says can make pictures, and what ElevenLabs says can speak: only what the maker lists is offered, besides the recommended one.
+  const imageGroups: ComboGroup[] = [{ key: "openai", label: "OpenAI", mark: "openai", options: (providers.find((each) => each.id === "openai")?.check?.models ?? []).filter((each) => /image/i.test(each.id)).map((each) => ({ value: each.id, label: each.name })) }];
+  const voiceGroups: ComboGroup[] = [{ key: "elevenlabs", label: "ElevenLabs", mark: "elevenlabs", options: speech.map((each) => ({ value: each.id, label: each.name })) }];
   if (!settings) return null;
   return (
     <div className="flex flex-col gap-space-2">
@@ -64,50 +80,18 @@ export function Agents({ client, onError }: { client: Client; onError(cause: unk
             <span>Model</span>
             <span className="text-ui-meta text-ink-2">Plans, briefs threads and checks their work. A model with your key, or an installed agent with its own sign-in. With no key, the first agent found is used.</span>
           </div>
-          <span className="ml-auto flex shrink-0 items-center gap-space-1">
-            {!settings.coordinator && <BrandMark model={model} />}
-            <select
-              aria-label="Model"
-              className="max-w-[260px] rounded-radius-md border border-line bg-surface px-space-2"
-              value={settings.coordinator ? `agent:${settings.coordinator}${settings.models?.[settings.coordinator] ? `:${settings.models[settings.coordinator]}` : ""}` : model}
-              onChange={(event) => {
-                const [kind, id, ...rest] = event.target.value.split(":");
-                void save(kind === "agent" ? { coordinator: id!, models: withModel(settings.models, id!, rest.join(":")) } : { model: event.target.value, coordinator: "" });
-              }}
-            >
-              {/* One that was set stays listed after it is taken out, so the select does not show another. */}
-              {settings.coordinator && !installed.some((each) => each.id === settings.coordinator) && (
-                <option value={`agent:${settings.coordinator}${settings.models?.[settings.coordinator] ? `:${settings.models[settings.coordinator]}` : ""}`}>{settings.coordinator} (not installed)</option>
-              )}
-              {installed.map((each) => (
-                <optgroup key={each.id} label={each.name}>
-                  <option value={`agent:${each.id}`}>Its own default model</option>
-                  {/* A model chosen for an agent stays listed while the agent cannot be asked. */}
-                  {settings.models?.[each.id] && !(offers[each.id] ?? []).some((offered) => offered.id === settings.models?.[each.id]) && (
-                    <option value={`agent:${each.id}:${settings.models[each.id]}`}>{settings.models[each.id]}</option>
-                  )}
-                  {(offers[each.id] ?? []).map((offered) => (
-                    <option key={offered.id} value={`agent:${each.id}:${offered.id}`}>
-                      {offered.name}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-              {/* The one in use stays listed while its provider is asked, or if it cannot answer. */}
-              {!providers.some((provider) => provider.check?.models.some((each) => `${provider.id}:${each.id}` === model)) && (
-                <option value={model}>{model}</option>
-              )}
-              {providers.map((provider) => (
-                <optgroup key={provider.id} label={provider.name}>
-                  {provider.check?.models.map((each) => (
-                    <option key={each.id} value={`${provider.id}:${each.id}`}>
-                      {each.name}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
-          </span>
+          <Combo
+            label="Model"
+            className="ml-auto w-[260px] shrink-0"
+            value={settings.coordinator ? `agent:${settings.coordinator}${settings.coordinatorModel ? `:${settings.coordinatorModel}` : ""}` : model}
+            // One that was set stays listed after it is taken out, so the choice does not show another.
+            first={settings.coordinator && !installed.some((each) => each.id === settings.coordinator) ? [{ value: `agent:${settings.coordinator}${settings.coordinatorModel ? `:${settings.coordinatorModel}` : ""}`, label: `${settings.coordinator} (not installed)` }] : []}
+            groups={groups((id, _name, offered) => `agent:${id}${offered ? `:${offered}` : ""}`, "Its own default model")}
+            onChange={(next) => {
+              const [kind, id, ...rest] = next.split(":");
+              void save(kind === "agent" ? { coordinator: id!, coordinatorModel: rest.join(":") } : { model: next, coordinator: "", coordinatorModel: "" });
+            }}
+          />
         </div>
         {installed.filter((each) => cannot[each.id]).map((each) => (
           <div key={each.id} role="note" className={`${row} text-ui-meta text-ink-2`}>
@@ -142,58 +126,31 @@ export function Agents({ client, onError }: { client: Client; onError(cause: unk
       <div className="flex flex-col rounded-radius-ml border border-line">
         {kinds.map(([kind, label]) => {
           const rule = settings.routing?.[kind];
-          // An agent and a model of its own are one choice, "Agent|model"; the model is kept for the agent, wherever it is used.
-          const split = (choice: string) => {
-            const bar = choice.indexOf("|");
-            return bar < 0 ? { name: choice, model: "" } : { name: choice.slice(0, bar), model: choice.slice(bar + 1) };
-          };
+          // Each row keeps its own choice, and an agent's model is part of it: "Agent|model".
           const set = (which: "to" | "then", choice: string) => {
             const routing = { ...settings.routing };
-            const { name, model: chosen } = split(choice);
-            const next = { to: rule?.to ?? "", then: rule?.then ?? "", [which]: name };
+            const next = { to: rule?.to ?? "", then: rule?.then ?? "", [which]: choice };
             if (next.to) routing[kind] = { to: next.to, ...(next.then ? { then: next.then } : {}) };
             else delete routing[kind];
-            // Only the agent just chosen has its model changed.
-            const agent = installed.find((each) => each.name === name);
-            void save(agent ? { routing, models: withModel(settings.models, agent.id, chosen) } : { routing });
+            void save({ routing });
           };
-          const shown = (value: string) => {
-            const agent = installed.find((each) => each.name === value);
-            const chosen = agent && settings.models?.[agent.id];
-            return chosen ? `${value}|${chosen}` : value;
-          };
-          const choice = (name: string, value: string, none: string, onChoose: (value: string) => void, disabled = false) => (
-            <select aria-label={name} value={shown(value)} disabled={disabled} onChange={(event) => onChoose(event.target.value)} className="max-w-[200px] min-w-0 rounded-radius-md border border-line bg-surface px-space-2 disabled:text-ink-2">
-              <option value="">{none}</option>
-              {/* A saved choice stays listed while its provider cannot be asked. */}
-              {value && !names.includes(shown(value)) && <option value={shown(value)}>{shown(value)}</option>}
-              {installed.map((each) => (
-                <optgroup key={each.id} label={each.name}>
-                  <option value={each.name}>{each.name}</option>
-                  {(offers[each.id] ?? []).map((offered) => (
-                    <option key={offered.id} value={`${each.name}|${offered.id}`}>
-                      {offered.name}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-              {providers.map((provider) => (
-                <optgroup key={provider.id} label={provider.name}>
-                  {provider.check?.models.map((each) => (
-                    <option key={each.id} value={`${provider.id}:${each.id}`}>
-                      {each.name}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
+          const choice = (name: string, which: "to" | "then", value: string, none: string, disabled = false) => (
+            <Combo
+              label={name}
+              className="w-[200px] min-w-0"
+              value={value}
+              disabled={disabled}
+              first={[{ value: "", label: none }]}
+              groups={groups((_id, agent, offered) => (offered ? `${agent}|${offered}` : agent), "Its own default model")}
+              onChange={(next) => set(which, next)}
+            />
           );
           return (
             <div key={kind} className={row}>
               <span className="mr-auto">{label}</span>
-              {choice(label, rule?.to ?? "", "Coordinator's model", (to) => set("to", to))}
+              {choice(label, "to", rule?.to ?? "", "Coordinator's model")}
               <span className="text-ui-meta text-ink-2">then</span>
-              {choice(`${label}, then`, rule?.then ?? "", "None", (then) => set("then", then), !rule)}
+              {choice(`${label}, then`, "then", rule?.then ?? "", "None", !rule)}
             </div>
           );
         })}
@@ -208,16 +165,15 @@ export function Agents({ client, onError }: { client: Client; onError(cause: unk
                   {uses} · {ready ? "Ready" : "Add a key under Providers"}
                 </span>
               </span>
-              {/* Any model name the maker accepts; the recommended one is what is used until another is typed. */}
-              <input
-                aria-label={`${label} model`}
-                className="w-[220px] rounded-radius-md border border-line bg-surface px-space-2"
-                placeholder={`${recommendedMedia[kind]} (recommended)`}
-                defaultValue={chosen ?? ""}
-                onBlur={(event) => {
-                  const value = event.target.value.trim();
-                  if (value !== (chosen ?? "")) void save({ media: { ...settings.media, [kind]: value || undefined } as MediaChoices });
-                }}
+              {/* The recommended one is used until another is chosen; any other name the maker accepts can be typed. */}
+              <Combo
+                label={`${label} model`}
+                className="w-[240px] shrink-0"
+                value={chosen ?? ""}
+                first={[{ value: "", label: recommendedMedia[kind], note: "Recommended" }]}
+                groups={kind === "image" ? imageGroups : voiceGroups}
+                custom="Other model name"
+                onChange={(next) => void save({ media: { ...settings.media, [kind]: next || undefined } as MediaChoices })}
               />
             </div>
           );
