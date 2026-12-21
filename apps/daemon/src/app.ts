@@ -285,6 +285,9 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
         AbortSignal.any([controller.signal, signal]).addEventListener("abort", () => answer(null), { once: true });
       });
     let servers: Awaited<ReturnType<McpService["open"]>>;
+    const coordinator = store.isBot(sessionId) ? undefined : coordinatorFor(chosenModel, runtime);
+    // With no model to run threads on, they go to the same agent.
+    const threadsOn = runtime ?? (coordinator && !keyed() ? coordinator : undefined);
     try {
       // A fix of a pull request reaches no server: whatever a log or a comment says, it has no tool to act with.
       servers = autofix ? undefined : await mcp.open(store.session(sessionId)!.projectId, controller.signal);
@@ -297,7 +300,8 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
         sessionId,
         text: message,
         ...(attached.length ? { attachments: attached } : {}),
-        ...(runtime ? { runtime } : {}),
+        ...(threadsOn ? { runtime: threadsOn } : {}),
+        ...(coordinator ? { coordinator } : {}),
         ...(asBackground ? { background: { start: (planId: string, jobs: Parameters<typeof background.start>[2]) => background.start(sessionId, planId, jobs), steer: (title: string, text: string, kind?: SteerKind) => background.steer(sessionId, title, text, kind), report: () => background.report(sessionId) } } : {}),
         ...(reports ? { reports } : {}),
         ...(goal ? { goal } : {}),
@@ -315,7 +319,7 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
         quota: () => quota.read().windows,
         modelName: chosenModel ?? model(),
         ...(openText(sessionId) ? { goalText: openText(sessionId)! } : {}),
-        provider: permissions.guard(chosenModel ?? model(), provider(chosenModel)),
+        provider: coordinator ? noModel : permissions.guard(chosenModel ?? model(), provider(chosenModel)),
         signal: controller.signal,
         approve,
         ask,
@@ -508,6 +512,28 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
   const outsideAgent = (id: string) => {
     const added = loadCustomAgents(customFile).find((agent) => customId(agent.name) === id);
     return { ...(added ? customRuntime(added, secret) : runtimes()[id]!), profile: path.join(agentHomes, id) };
+  };
+
+  /** Whether any model has a key to run on. Voice providers do not coordinate. */
+  const keyed = () => providers.list().some((each) => !each.voice && each.key !== null);
+  /**
+   * The outside agent that coordinates a turn: the one set in Settings, or, when no model has a key, the one asked for on this
+   * message, or else the first one found. A model picked for the message stays a model.
+   */
+  function coordinatorFor(picked: string | undefined, asked: PreparedRuntime | undefined): PreparedRuntime | undefined {
+    if (picked !== undefined) return undefined;
+    const set = loadAgentSettings(agentsFile).coordinator;
+    if (set) return Object.hasOwn(runtimes(), set) ? outsideAgent(set) : undefined;
+    if (keyed()) return undefined;
+    if (asked) return asked;
+    const first = Object.entries(runtimes()).find(([, runtime]) => findProgram(runtime.command[0]!) !== null);
+    return first ? outsideAgent(first[0]) : undefined;
+  }
+  // What stands in for a model when an agent coordinates: anything that would still ask one says so.
+  const noModel: ModelProvider = {
+    stream() {
+      throw new Error("this needs a model with an API key; add one under Providers");
+    },
   };
 
   /** Who one brief can go to side by side: installed outside agents, and the models of providers that are set up. */

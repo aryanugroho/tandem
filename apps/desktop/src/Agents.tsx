@@ -42,11 +42,28 @@ export function Agents({ client, onError }: { client: Client; onError(cause: unk
         <div className={row}>
           <div className="flex min-w-0 flex-col">
             <span>Model</span>
-            <span className="text-ui-meta text-ink-2">Plans, briefs threads and checks their work</span>
+            <span className="text-ui-meta text-ink-2">Plans, briefs threads and checks their work. A model with your key, or an installed agent with its own sign-in. With no key, the first agent found is used.</span>
           </div>
           <span className="ml-auto flex shrink-0 items-center gap-space-1">
-            <BrandMark model={model} />
-            <select aria-label="Model" className="max-w-[260px] rounded-radius-md border border-line bg-surface px-space-2" value={model} onChange={(event) => void save({ model: event.target.value })}>
+            {!settings.coordinator && <BrandMark model={model} />}
+            <select
+              aria-label="Model"
+              className="max-w-[260px] rounded-radius-md border border-line bg-surface px-space-2"
+              value={settings.coordinator ? `agent:${settings.coordinator}` : model}
+              onChange={(event) => {
+                const [kind, ...rest] = event.target.value.split(":");
+                void save(kind === "agent" ? { coordinator: rest.join(":") } : { model: event.target.value, coordinator: "" });
+              }}
+            >
+              {installed.length > 0 && (
+                <optgroup label="Agents">
+                  {installed.map((each) => (
+                    <option key={each.id} value={`agent:${each.id}`}>
+                      {each.name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
               {/* The one in use stays listed while its provider is asked, or if it cannot answer. */}
               {!providers.some((provider) => provider.check?.models.some((each) => `${provider.id}:${each.id}` === model)) && (
                 <option value={model}>{model}</option>
