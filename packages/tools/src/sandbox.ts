@@ -152,6 +152,8 @@ export function agentProfile(policy: Policy, temporary: string, access: AgentAcc
   for (const entry of locked) {
     for (let folder = path.dirname(entry); folder.startsWith(`${own}${path.sep}`); folder = path.dirname(folder)) around.add(folder);
   }
+  const above = [path.dirname(own)];
+  while (above.at(-1) !== "/") above.push(path.dirname(above.at(-1)!));
   const secrets = [...homeSecrets, ".claude", ".claude.json"]
     .filter((name) => name !== "Library/Keychains" || !access.securityTool)
     .map((name) => under(path.join(home, name)));
@@ -174,6 +176,8 @@ export function agentProfile(policy: Policy, temporary: string, access: AgentAcc
     `(allow file-read* file-write* ${under(own)})`,
     ...locked.map((entry) => `(deny file-write* (subpath ${quoted(entry)}))`),
     ...[...around].map((folder) => `(deny file-write-unlink (literal ${quoted(folder)}))`),
+    // Finding its own folder reads each one above it (realpath, stat), among them the one that holds the other profiles. Only that they exist, never what is in them.
+    `(allow file-read-metadata ${above.map((folder) => `(literal ${quoted(folder)})`).join(" ")})`,
   ];
   return rules.join("\n");
 }

@@ -8,6 +8,8 @@ const answers: Record<string, unknown> = {
   odd: { rateLimits: { primary: { usedPercent: 130, resetsAt: 0 }, secondary: { usedPercent: "x" } } },
   none: { rateLimits: null },
 };
+// Who is signed in: a ChatGPT account by default, an API key, or nobody.
+const accounts: Record<string, unknown> = { none: { account: null }, key: { account: { type: "apiKey" } } };
 
 createInterface({ input: process.stdin }).on("line", (line) => {
   // Some builds print log lines that are not part of the protocol.
@@ -18,6 +20,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   if (mode === "exit" && message.method !== "initialize") process.exit(3);
   if (mode === "stderr") (process.stderr.write("boom\n"), process.exit(4));
   if (mode === "bare") return void process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id: message.id, error: { code: -1 } })}\n`);
-  const reply = mode === "error" && message.method !== "initialize" ? { error: { code: -1, message: "not signed in" } } : { result: message.method === "initialize" ? {} : answers[mode] };
+  const answer = message.method === "account/read" ? (accounts[mode] ?? { account: { type: "chatgpt", email: "me@example.com", planType: "plus" } }) : answers[mode];
+  const reply = mode === "error" && message.method !== "initialize" ? { error: { code: -1, message: "not signed in" } } : { result: message.method === "initialize" ? {} : answer };
   process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id: message.id, ...reply })}\n`);
 });

@@ -13,7 +13,7 @@ const kinds = [["code", "Code"], ["research", "Research"]] as const;
 const media = [["Images", "OpenAI images", "openai", "image"], ["Voice", "ElevenLabs", "elevenlabs", "voice"]] as const;
 
 /** Whose mark an outside agent shows: the maker of its models. */
-const makers: Record<string, string> = { claude: "anthropic", codex: "openai", gemini: "google", agy: "google" };
+const makers: Record<string, string> = { claude: "anthropic", codex: "openai", agy: "google" };
 
 /** How the coordinator plans and hands work to threads. */
 export function Agents({ client, onError }: { client: Client; onError(cause: unknown): void }) {

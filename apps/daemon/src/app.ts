@@ -7,7 +7,7 @@ import { type Attachment, type ImportMode, maxAttachmentBytes, maxAttachmentsPer
 import type { Roots } from "@tandem/importers";
 import { createImports } from "./imports.ts";
 import { storageUse } from "./storage.ts";
-import { type AgentModel, type Contender, findInstructions, readCodexQuota, findProgram, installPackage, type PreparedRuntime, type Runtime, runtimes as installable, type SteerKind, runAcp, signInCommand, runTurn, type TurnOptions } from "@tandem/agent";
+import { type AgentModel, type Contender, findInstructions, readAccount, readCodexAccount, readCodexQuota, readUsage, signOut, type OwnOptions, findProgram, installPackage, type PreparedRuntime, type Runtime, runtimes as installable, type SteerKind, runAcp, signInCommand, runTurn, type TurnOptions } from "@tandem/agent";
 import { type AgentEvent, type Answer, cardOf, describeSchedule, type FixKind, fixRecords, goalMet, goalSettled, goalsOf, type GoalState, parseGoal, showCheck, type HatName, hatOf, isHat, lastRun, type ModelProvider, nextRun, parseSchedule, type ProjectSettings, replyLanguages, type UndoMode, type WatchEvent, type WatchKind, watchKinds } from "@tandem/core";
 import { isModelSpec, type KeyName, providerNames, voiceProviders } from "@tandem/providers";
 import { type PreviewError, readPreview } from "./preview.ts";
@@ -518,6 +518,16 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
     const added = loadCustomAgents(customFile).find((agent) => customId(agent.name) === id);
     return { ...(added ? customRuntime(added, secret) : runtimes()[id]!), profile: path.join(agentHomes, id), ...(model === undefined ? {} : { model }) };
   };
+  /** One of a built-in agent's own commands, run in its sandbox and profile in an empty folder, for at most 20 seconds. */
+  const asAgent = async <T,>(id: string, run: (options: OwnOptions) => Promise<T>): Promise<T> => {
+    if (!Object.hasOwn(builtIn, id)) throw new HttpError(404, "not found");
+    const empty = mkdtempSync(path.join(tmpdir(), "tandem-own-"));
+    try {
+      return await run({ runtime: outsideAgent(id), policy: { folders: [{ path: empty, access: "ro", trusted: false }], rules: [], allowedHosts: [], denied }, signal: AbortSignal.timeout(20_000) });
+    } finally {
+      rmSync(empty, { recursive: true, force: true });
+    }
+  };
   // What each agent offers, asked of the agent itself in its own signed-in profile; cached, as starting one takes a moment.
   const offers = new Map<string, { at: number; found: { models: AgentModel[]; error?: string } }>();
   const asking = new Map<string, Promise<{ models: AgentModel[]; error?: string }>>();
@@ -817,7 +827,13 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
         await open("terminal", file);
         return sendJson(response, 200, { ok: true });
       }
-      // The agent's plan windows, read now: Codex answers them over its app server at no cost; the others get one tiny prompt, which costs a few tokens.
+      // Who an agent is signed in as, asked of the agent itself. Nothing comes from the request but the name.
+      case "GET runtimes/:id/account":
+        return sendJson(response, 200, await asAgent(id!, (options) => (options.runtime.appServer ? readCodexAccount(options) : readAccount(options))));
+      // Has the agent sign out of Tandem's profile of it, with its own command.
+      case "POST runtimes/:id/sign-out":
+        return sendJson(response, 200, await asAgent(id!, signOut));
+      // The agent's plan windows, read now: Codex over its app server and Antigravity with its usage command, at no cost; the others get one tiny prompt, which costs a few tokens.
       case "POST runtimes/:id/quota": {
         if (!Object.hasOwn(builtIn, id!)) throw new HttpError(404, "not found");
         const agent = outsideAgent(id!);
@@ -827,8 +843,8 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
         let error: string | undefined;
         try {
           const policy = { folders: [{ path: empty, access: "ro" as const, trusted: false }], rules: [], allowedHosts: [], denied };
-          if (agent.appServer) {
-            const read = await readCodexQuota({ runtime: agent, policy, signal: AbortSignal.timeout(20_000) });
+          if (agent.appServer || agent.usage) {
+            const read = await (agent.appServer ? readCodexQuota : readUsage)({ runtime: agent, policy, signal: AbortSignal.timeout(20_000) });
             windows.push(...read.windows);
             error = read.error;
           } else {
@@ -872,7 +888,7 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
             install: runtime.install,
             installable: Object.hasOwn(builtIn, name) && installPackage(runtime) !== null,
             signIn: runtime.signIn && signInCommand(runtime, path.join(agentHomes, name)),
-            ...(runtime.appServer ? { freeQuota: true } : {}),
+            ...(runtime.appServer || runtime.usage ? { freeQuota: true } : {}),
           })),
         );
       case "GET runtimes/:id/models": {

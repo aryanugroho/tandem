@@ -19,7 +19,7 @@ export function setUpAgain() {
   location.reload();
 }
 /** Whose mark a built-in agent wears. */
-const vendors: Record<string, string> = { claude: "anthropic", codex: "openai", gemini: "google" };
+const vendors: Record<string, string> = { claude: "anthropic", codex: "openai" };
 
 /** Only a first run: never finished, and nothing made yet. */
 export async function needsOnboarding(client: Client): Promise<boolean> {

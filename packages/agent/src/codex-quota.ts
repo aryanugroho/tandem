@@ -3,12 +3,10 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import type { QuotaWindow } from "@tandem/core";
-import { agentProfile, commandEnvironment, type Policy, redact } from "@tandem/tools";
-import { findProgram, type PreparedRuntime } from "./acp.ts";
+import { agentProfile, commandEnvironment, redact } from "@tandem/tools";
+import { findProgram } from "./acp.ts";
+import { type Account, number, type OwnOptions, record } from "./account.ts";
 import { killTree } from "./process.ts";
-
-const record = (value: unknown): Record<string, unknown> => (typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {});
-const number = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : null);
 
 /**
  * The plan windows in a Codex `account/rateLimits/read` answer. A window is the 5 hour or the weekly one by its length;
@@ -33,11 +31,11 @@ export function codexWindows(result: unknown): QuotaWindow[] {
  * Asks the agent's own app server for its plan windows: one JSON-RPC question, no prompt, nothing billed. It runs in the same
  * sandbox and profile as the agent, in an empty folder.
  */
-export async function readCodexQuota(options: { runtime: PreparedRuntime; policy: Policy; signal: AbortSignal; env?: NodeJS.ProcessEnv; sandbox?: string }): Promise<{ windows: QuotaWindow[]; error?: string }> {
+async function askCodex(options: OwnOptions, method: string): Promise<{ result: unknown } | { error: string }> {
   const { runtime, policy, signal, env = process.env, sandbox = "/usr/bin/sandbox-exec" } = options;
   const [name = "", ...args] = runtime.appServer ?? [];
   const program = name ? findProgram(name, env) : null;
-  if (!program) return { windows: [], error: `${runtime.name} is not installed. To add it: ${runtime.install}` };
+  if (!program) return { error: `${runtime.name} is not installed. To add it: ${runtime.install}` };
   const temporary = mkdtempSync(path.join(tmpdir(), "tandem-quota-"));
   try {
     mkdirSync(runtime.profile, { recursive: true, mode: 0o700 });
@@ -49,19 +47,19 @@ export async function readCodexQuota(options: { runtime: PreparedRuntime; policy
       let buffer = "";
       let errors = "";
       let done = false;
-      const finish = (answer: { windows: QuotaWindow[]; error?: string }) => {
+      const finish = (answer: { result: unknown } | { error: string }) => {
         if (done) return;
         done = true;
         killTree(child);
         resolve(answer);
       };
       const send = (message: unknown) => child.stdin.write(`${JSON.stringify(message)}\n`);
-      signal.addEventListener("abort", () => finish({ windows: [], error: "it did not answer in time" }), { once: true });
+      signal.addEventListener("abort", () => finish({ error: "it did not answer in time" }), { once: true });
       // A pipe that closed while writing means the agent stopped.
       /* v8 ignore next -- @preserve */
-      child.stdin.on("error", () => finish({ windows: [], error: "it stopped before it answered" }));
-      child.on("error", () => finish({ windows: [], error: "it could not be started" }));
-      child.on("close", () => finish({ windows: [], error: redact(errors.trim().split("\n").at(-1)!, []) || "it stopped before it answered" }));
+      child.stdin.on("error", () => finish({ error: "it stopped before it answered" }));
+      child.on("error", () => finish({ error: "it could not be started" }));
+      child.on("close", () => finish({ error: redact(errors.trim().split("\n").at(-1)!, []) || "it stopped before it answered" }));
       child.stderr.on("data", (chunk: Buffer) => (errors = (errors + chunk.toString()).slice(-2000)));
       child.stdout.on("data", (chunk: Buffer) => {
         buffer += chunk.toString();
@@ -76,13 +74,12 @@ export async function readCodexQuota(options: { runtime: PreparedRuntime; policy
           }
           // What the server asks of us itself is not an answer.
           if (message.method !== undefined) continue;
-          if (message.error) finish({ windows: [], error: redact(String(message.error.message ?? "it refused"), []).slice(0, 300) });
+          if (message.error) finish({ error: redact(String(message.error.message ?? "it refused"), []).slice(0, 300) });
           else if (message.id === 1) {
             send({ jsonrpc: "2.0", method: "initialized", params: {} });
-            send({ jsonrpc: "2.0", id: 2, method: "account/rateLimits/read", params: {} });
+            send({ jsonrpc: "2.0", id: 2, method, params: {} });
           } else if (message.id === 2) {
-            const windows = codexWindows(message.result);
-            finish(windows.length ? { windows } : { windows, error: "it reported no plan window (an API key has none)" });
+            finish({ result: message.result });
           }
         }
       });
@@ -91,4 +88,21 @@ export async function readCodexQuota(options: { runtime: PreparedRuntime; policy
   } finally {
     rmSync(temporary, { recursive: true, force: true });
   }
+}
+
+/** The plan windows, as the app server reports them. */
+export async function readCodexQuota(options: OwnOptions): Promise<{ windows: QuotaWindow[]; error?: string }> {
+  const answer = await askCodex(options, "account/rateLimits/read");
+  if ("error" in answer) return { windows: [], error: answer.error };
+  const windows = codexWindows(answer.result);
+  return windows.length ? { windows } : { windows, error: "it reported no plan window (an API key has none)" };
+}
+
+/** Who Codex is signed in as, from the same app server. Only the kind and the email are taken from the answer. */
+export async function readCodexAccount(options: OwnOptions): Promise<Account> {
+  const answer = await askCodex(options, "account/read");
+  if ("error" in answer) return { signedIn: false, error: answer.error };
+  const account = record(record(answer.result)["account"]);
+  const email = account["email"];
+  return typeof account["type"] === "string" ? { signedIn: true, ...(typeof email === "string" ? { email } : {}) } : { signedIn: false };
 }

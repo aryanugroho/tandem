@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import type { Policy } from "@tandem/tools";
 import { afterAll, describe, expect, it } from "vitest";
 import type { PreparedRuntime } from "../src/acp.ts";
-import { codexWindows, readCodexQuota } from "../src/codex-quota.ts";
+import { codexWindows, readCodexAccount, readCodexQuota } from "../src/codex-quota.ts";
 
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "tandem-codexq-")));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -70,5 +70,15 @@ describe("asking Codex for its plan windows", () => {
     expect((await ask("limits", { moveWith: { flag: "--home" } })).windows).toHaveLength(2);
     const missing = await readCodexQuota({ runtime: runtime("limits"), policy, signal: AbortSignal.timeout(5000), env: { PATH: process.env["PATH"], HOME: root }, sandbox: path.join(root, "no-such-sandbox") });
     expect(missing.error).toBe("it could not be started");
+  });
+});
+
+describe("asking Codex who is signed in", () => {
+  it("takes only the kind and the email of the account from its app server", async () => {
+    const who = (mode: string) => readCodexAccount({ runtime: runtime(mode), policy, signal: AbortSignal.timeout(10_000), env: { PATH: process.env["PATH"], HOME: root }, sandbox: path.join(root, "open.sh") });
+    expect(await who("limits")).toEqual({ signedIn: true, email: "me@example.com" });
+    expect(await who("key")).toEqual({ signedIn: true });
+    expect(await who("none")).toEqual({ signedIn: false });
+    expect(await who("error")).toEqual({ signedIn: false, error: "not signed in" });
   });
 });

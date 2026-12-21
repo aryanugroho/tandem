@@ -101,6 +101,8 @@ describe("the desktop client against a real daemon", () => {
     // Never opened for real here: an agent that does not exist is refused before Terminal or the agent starts.
     await expect(client.signInRuntime("nobody")).rejects.toThrow("not found");
     await expect(client.refreshQuota("nobody")).rejects.toThrow("not found");
+    await expect(client.runtimeAccount("nobody")).rejects.toThrow("not found");
+    await expect(client.signOutRuntime("nobody")).rejects.toThrow("not found");
     // Without a key, ElevenLabs offers no model.
     expect(await client.speechModels()).toEqual({ models: [] });
   });
