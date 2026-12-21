@@ -69,6 +69,16 @@ describe("sandboxProfile", () => {
   });
 });
 
+describe("sandboxProfile folders", () => {
+  it("keeps a writable folder writable inside a read-only one, and the guarded ones closed after it", () => {
+    const profile = sandboxProfile({ folders: [{ path: at("work"), access: "ro", trusted: false }, { path: at("work", "app"), access: "rw", trusted: true }], rules: [], allowedHosts: [], guarded: [at("work", "app", "memory")] }, root, false);
+    const lines = profile.split("\n");
+    const at_ = (needle: string) => lines.findIndex((line) => line.includes(needle));
+    expect(at_(`(deny file-write* (subpath "${at("work")}"))`)).toBeLessThan(at_(`(allow file-write* (subpath "${at("work", "app")}"))`));
+    expect(lines.lastIndexOf(`(allow file-write* (subpath "${at("work", "app")}"))`)).toBeLessThan(at_(`(deny file-write* (subpath "${at("work", "app", "memory")}"))`));
+  });
+});
+
 describe("agentProfile", () => {
   it("closes the user's own agent profiles and secrets, and opens only the one Tandem made", () => {
     const bare = { folders: [], rules: [], allowedHosts: [] };

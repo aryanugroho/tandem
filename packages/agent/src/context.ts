@@ -104,7 +104,7 @@ export function projectSections(policy: Policy, { memory = [], settings, brought
   const instructions: string[] = [];
   // A closed folder holds other threads' checkouts, whose instruction files are not this project's.
   const closed = (policy.closed ?? []).map(canonicalPath);
-  for (const folder of policy.folders.filter(({ path }) => path !== replaced && path !== apart && !closed.some((outer) => isInside(outer, canonicalPath(path))))) {
+  for (const folder of policy.folders.filter(({ path, access }) => path !== replaced && !(path === apart && access === "ro") && !closed.some((outer) => isInside(outer, canonicalPath(path))))) {
     for (const file of findInstructions(folder.path)) {
       instructions.push(wrapInstructions(file, readAllowed("coordinator", policy, file)));
       files.push(file);

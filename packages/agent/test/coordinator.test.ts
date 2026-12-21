@@ -256,6 +256,13 @@ describe("runTurn", () => {
     rmSync(mine, { recursive: true });
   });
 
+  it("keeps a project's own instructions when its folder is the one the user keeps their work in", async () => {
+    const fake = fakeProvider([say("hello")]);
+    const { options } = setup(fake.provider);
+    await runTurn({ ...options, workspaceRoot: project });
+    expect(fake.requests[0]!.system).toContain("rules of app");
+  });
+
   it("says so when the folder itself cannot be read", () => {
     expect(() => findInstructions(path.join(root, "nowhere"))).toThrow("ENOENT");
   });

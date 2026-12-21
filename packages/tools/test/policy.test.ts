@@ -130,7 +130,7 @@ describe("the user's stricter choices", () => {
 });
 
 describe("isNeverRead", () => {
-  it.each([".env", ".ENV", "a/.env.local", "a/b.pem", "keys/x", "/h/.ssh/config", "id_ed25519", "a/.npmrc"])(
+  it.each([".env", ".ENV", "a/.env.local", "a/b.pem", "keys/x", "/h/.ssh/config", "id_ed25519", "a/.npmrc", "a/credentials.json", "a/Prod.TFSTATE", "a/.git-credentials", "a/.pgpass", "a/.dev.vars", "a/service-account-x.json"])(
     "blocks %s",
     (file) => expect(isNeverRead(file)).toBe(true),
   );

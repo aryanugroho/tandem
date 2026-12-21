@@ -46,10 +46,11 @@ async function read(root: string, own: string): Promise<StorageUse> {
 
 /** How much the folder holds, folder by folder, and how much room its disk has left. `own` is where Tandem keeps its own files. */
 export function storageUse(root: string | undefined, own: string): Promise<StorageUse> {
-  if (!root) return Promise.resolve({ root: null, own, folders: [], used: 0, free: 0 });
+  const none = { root: null, own, folders: [], used: 0, free: 0 };
+  if (!root) return Promise.resolve(none);
   // Coming back to the page while it is still being measured does not measure twice.
   let use = running.get(root);
-  if (!use) running.set(root, (use = read(root, own).finally(() => running.delete(root))));
+  if (!use) running.set(root, (use = read(root, own).catch(() => none).finally(() => running.delete(root))));
   return use;
 }
 

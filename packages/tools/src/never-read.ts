@@ -1,8 +1,8 @@
 // Compared in lower case: macOS volumes are case-insensitive, so `.ENV` opens `.env`.
 const secretDirectories = new Set(["keys", ".ssh", ".aws", ".gnupg"]);
-const secretNames = new Set([".env", ".netrc", ".npmrc"]);
+const secretNames = new Set([".env", ".netrc", ".npmrc", ".git-credentials", ".pgpass", ".dev.vars", "credentials.json"]);
 const templates = new Set([".env.example", ".env.sample", ".env.template"]);
-const secretExtensions = [".pem", ".key", ".p12", ".pfx"];
+const secretExtensions = [".pem", ".key", ".p12", ".pfx", ".tfstate"];
 
 /** Files no agent, import or browser attachment may read or change. */
 export function isNeverRead(filePath: string): boolean {
@@ -14,6 +14,7 @@ export function isNeverRead(filePath: string): boolean {
     secretNames.has(name) ||
     name.startsWith(".env.") ||
     name.startsWith("id_") ||
+    (name.startsWith("service-account") && name.endsWith(".json")) ||
     secretExtensions.some((extension) => name.endsWith(extension))
   );
 }

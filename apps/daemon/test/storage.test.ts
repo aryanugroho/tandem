@@ -10,6 +10,8 @@ describe("storage use", () => {
     const root = ensureStorage(mkdtempSync(path.join(tmpdir(), "tandem-use-")));
     expect((await storageUse(root, "/own")).folders).toEqual([]);
     expect(await storageUse(undefined, "/own")).toEqual({ root: null, own: "/own", folders: [], used: 0, free: 0 });
+    // A folder that has gone since it was chosen is shown as none chosen, not as an error.
+    expect(await storageUse(path.join(root, "gone"), "/own")).toMatchObject({ root: null });
     for (const name of ["notes", "Cowork", "threads", ".worktrees", "projects", "memory", ".git"]) mkdirSync(path.join(root, name));
     writeFileSync(path.join(root, "projects", "a"), "x".repeat(10_000));
     writeFileSync(path.join(root, "loose.txt"), "not a folder");
