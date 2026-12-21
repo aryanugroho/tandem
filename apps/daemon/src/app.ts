@@ -319,7 +319,7 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
         quota: () => quota.read().windows,
         modelName: chosenModel ?? model(),
         ...(openText(sessionId) ? { goalText: openText(sessionId)! } : {}),
-        provider: coordinator ? noModel : permissions.guard(chosenModel ?? model(), provider(chosenModel)),
+        provider: coordinator && !keyed() ? noModel : permissions.guard(chosenModel ?? model(), provider(chosenModel)),
         signal: controller.signal,
         approve,
         ask,
@@ -514,8 +514,15 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
     return { ...(added ? customRuntime(added, secret) : runtimes()[id]!), profile: path.join(agentHomes, id) };
   };
 
-  /** Whether any model has a key to run on. Voice providers do not coordinate. */
-  const keyed = () => providers.list().some((each) => !each.voice && each.key !== null);
+  /** Whether the chosen model can run: it has a key, or it is local. Without, the provider says so. */
+  const keyed = () => {
+    try {
+      provider(undefined);
+      return true;
+    } catch {
+      return false;
+    }
+  };
   /**
    * The outside agent that coordinates a turn: the one set in Settings, or, when no model has a key, the one asked for on this
    * message, or else the first one found. A model picked for the message stays a model.
@@ -523,18 +530,22 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
   function coordinatorFor(picked: string | undefined, asked: PreparedRuntime | undefined): PreparedRuntime | undefined {
     if (picked !== undefined) return undefined;
     const set = loadAgentSettings(agentsFile).coordinator;
-    if (set) return Object.hasOwn(runtimes(), set) ? outsideAgent(set) : undefined;
+    // One that has since been taken out is passed over.
+    if (set && Object.hasOwn(runtimes(), set)) return outsideAgent(set);
     if (keyed()) return undefined;
     if (asked) return asked;
     const first = Object.entries(runtimes()).find(([, runtime]) => findProgram(runtime.command[0]!) !== null);
     return first ? outsideAgent(first[0]) : undefined;
   }
   // What stands in for a model when an agent coordinates: anything that would still ask one says so.
+  // Only a goal's judge or a thread's question reaches it, and those have an agent to run on instead; a test cannot cause it on purpose.
+  /* v8 ignore start -- @preserve */
   const noModel: ModelProvider = {
     stream() {
       throw new Error("this needs a model with an API key; add one under Providers");
     },
   };
+  /* v8 ignore stop -- @preserve */
 
   /** Who one brief can go to side by side: installed outside agents, and the models of providers that are set up. */
   async function contenders(only?: string[]): Promise<Contender[]> {

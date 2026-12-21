@@ -16,7 +16,7 @@ function checked(value: Record<string, unknown>): AgentSettings | null {
   if (typeof showPlan !== "boolean" || !Number.isInteger(threads) || (threads as number) < 1 || (threads as number) > maxThreadsAtOnce) return null;
   if (model !== undefined && !isModelSpec(model)) return null;
   // "" says there is none.
-  if (coordinator !== undefined && coordinator !== "" && !isName(coordinator)) return null;
+  if (coordinator !== undefined && coordinator !== "" && !(typeof coordinator === "string" && /^[\w-]{1,100}$/.test(coordinator))) return null;
   if (useFallback !== undefined && typeof useFallback !== "boolean") return null;
   if (verify !== undefined && typeof verify !== "boolean") return null;
   if (routing !== undefined && !(isObject(routing) && Object.entries(routing).every(([kind, route]) => (kind === "code" || kind === "research") && isRoute(route)))) return null;

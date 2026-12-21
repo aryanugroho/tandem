@@ -442,18 +442,26 @@ describe("turns", () => {
   });
 
   it("reports a failure to start without leaking keys", async () => {
-    for (const thrown of [new Error(`bad key sk-ant-${"a".repeat(30)}`), "plain"]) {
-      startError = thrown;
-      const id = await newSession();
-      const last = (await call(`/sessions/${id}/messages`, { body: { text: "hi" } })).body.at(-1).event;
-      expect(last.type).toBe("failed");
-      expect(JSON.stringify(last)).not.toContain("sk-ant");
+    // With no agent installed there is nothing else to run the turn on.
+    const before = daemon;
+    daemon = await start({ dataDirectory: path.join(root, "data-start"), storageRoot: path.join(root, "start-files"), userHome: root, provider, runtimes: {}, env: {} });
+    try {
+      for (const thrown of [new Error(`bad key sk-ant-${"a".repeat(30)}`), "plain"]) {
+        startError = thrown;
+        const id = await newSession();
+        const last = (await call(`/sessions/${id}/messages`, { body: { text: "hi" } })).body.at(-1).event;
+        expect(last.type).toBe("failed");
+        expect(JSON.stringify(last)).not.toContain("sk-ant");
+      }
+    } finally {
+      startError = undefined;
+      await daemon.stop();
+      daemon = before;
     }
-    startError = undefined;
   });
 
   it("builds the configured model when none is injected", async () => {
-    const own = await start({ dataDirectory: path.join(root, "own"), storageRoot: path.join(root, "Tandem"), userHome: root, key: () => undefined });
+    const own = await start({ dataDirectory: path.join(root, "own"), storageRoot: path.join(root, "Tandem"), userHome: root, key: () => undefined, runtimes: {} });
     const previous = daemon;
     daemon = own;
     try {
@@ -473,7 +481,7 @@ describe("turns", () => {
   });
 
   it("looks keys up itself unless told where they come from", async () => {
-    const own = await start({ dataDirectory: path.join(root, "plain"), storageRoot: path.join(root, "Tandem"), userHome: root });
+    const own = await start({ dataDirectory: path.join(root, "plain"), storageRoot: path.join(root, "Tandem"), userHome: root, runtimes: {} });
     const previous = daemon;
     daemon = own;
     // An invalid spec fails before any key is looked up, so the real Keychain is never read.
@@ -1063,6 +1071,10 @@ describe("coordinator settings", () => {
     expect((await call("/agents")).body).toEqual({ showPlan: true, threads: 5, routing: {}, useFallback: false });
     expect((await call("/agents", { body: { verify: true } })).body).toMatchObject({ verify: true });
     expect((await call("/agents", { body: { verify: false } })).body).toMatchObject({ verify: false });
+    expect((await call("/agents", { body: { coordinator: "claude" } })).body).toMatchObject({ coordinator: "claude" });
+    for (const coordinator of [3, "not a name", "../x"]) expect((await call("/agents", { body: { coordinator } })).status).toBe(400);
+    // An empty one says there is none.
+    expect((await call("/agents", { body: { coordinator: "" } })).body).not.toHaveProperty("coordinator");
   });
 });
 
@@ -1223,6 +1235,74 @@ describe("outside agents", () => {
       await daemon.stop();
       daemon = before;
     }
+  });
+
+  describe("as the coordinator", () => {
+    const fake = fileURLToPath(new URL("../../../packages/agent/test/fake-acp.ts", import.meta.url));
+    const runtime = { name: "Fake", command: [process.execPath, fake, "default default"], install: "add it", modes: ["default"], moveWith: { variable: "FAKE_HOME" }, signIn: "fake login", securityTool: false, locked: [] };
+    const gone = { ...runtime, name: "Gone", command: ["no-such-agent"] };
+    const said = async (id: string, text: string) => ((await call(`/sessions/${id}/messages`, { body: { text } })).body as { event: { type: string; text?: string; reason?: string } }[]).map((line) => line.event);
+    const ask = (steps: unknown) => `go\n@@${JSON.stringify(steps)}`;
+
+    async function on(name: string, options: Partial<Parameters<typeof start>[0]>, run: () => Promise<void>) {
+      const before = daemon;
+      daemon = await start({ dataDirectory: path.join(root, name), storageRoot: path.join(root, `${name}-files`), userHome: root, ...options });
+      try {
+        await run();
+      } finally {
+        await daemon.stop();
+        daemon = before;
+      }
+    }
+
+    it("takes the turn when no model has a key: the one in Settings, the one picked on the message, or the first found", async () => {
+      const noKey = () => {
+        throw new Error("no API key");
+      };
+      await on("coord1", { provider: noKey, runtimes: { gone, fake: runtime } }, async () => {
+        const id = await newSession();
+        expect((await said(id, ask([{ say: "from the first agent found" }]))).map((event) => event.text ?? event.type).join("")).toContain("from the first agent found");
+        // What the user set wins over what was found.
+        await call("/agents", { body: { coordinator: "gone" } });
+        expect((await said(id, "again")).at(-1)!.type).toBe("failed");
+        await call("/agents", { body: { coordinator: "" } });
+        // A coordinator that is no longer in the list is not used.
+        writeFileSync(path.join(root, "coord1", "agents.json"), JSON.stringify({ showPlan: true, threads: 3, coordinator: "vanished" }));
+        expect((await said(id, ask([{ say: "fallback again" }]))).at(-1)!.type).toBe("done");
+        expect((await call(`/sessions/${id}/messages`, { body: { text: ask([{ say: "picked" }]), runtime: "fake" } })).status).toBe(200);
+      });
+    });
+
+    it("coordinates when set in Settings even with a model that has a key", async () => {
+      await on("coord4", { runtimes: { fake: runtime } }, async () => {
+        const id = await newSession();
+        expect((await said(id, ask([{ say: "from the model" }]))).at(-1)!.type).toBe("done");
+        await call("/agents", { body: { coordinator: "fake" } });
+        expect((await said(id, ask([{ say: "from the agent" }]))).map((event) => event.text ?? "").join("")).toContain("from the agent");
+      });
+    });
+
+    it("runs with no agent at all as before: the provider says what is missing", async () => {
+      const noKey = () => {
+        throw new Error("no API key for anthropic");
+      };
+      await on("coord2", { provider: noKey, runtimes: {} }, async () => {
+        const id = await newSession();
+        expect((await said(id, "hi")).at(-1)!.reason).toContain("no API key");
+      });
+    });
+
+    it("leaves a model picked on the message to the model, and says what needs a key when an agent coordinates", async () => {
+      const noKey = () => {
+        throw new Error("no API key");
+      };
+      await on("coord3", { provider: noKey, runtimes: { fake: runtime } }, async () => {
+        const id = await newSession();
+        expect((await said(id, ask([{ say: "x" }]))).at(-1)!.type).toBe("done");
+        const picked = (await call(`/sessions/${id}/messages`, { body: { text: "hi", model: "anthropic:claude-test" } })).body as { event: { type: string } }[];
+        expect(picked.at(-1)!.event.type).toBe("failed");
+      });
+    });
   });
 
   it("refuses to pause an outside agent that runs one task, which has no step to stop at", async () => {

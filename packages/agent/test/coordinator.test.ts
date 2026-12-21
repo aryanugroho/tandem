@@ -522,6 +522,18 @@ describe("writing threads in a git project", () => {
     expect(events.at(-1)!.event).toMatchObject({ type: "failed", reason: expect.stringContaining("cannot coordinate") });
   });
 
+  it("goes on between its steps when nothing holds it back", async () => {
+    const { events, options } = setup(fakeProvider([]).provider);
+    await runTurn({ ...options, coordinator: outside, text: "x\n@@" + JSON.stringify([{ update: { sessionUpdate: "tool_call", toolCallId: "1", title: "Read", status: "completed" } }]) });
+    expect(events.at(-1)!.event).toMatchObject({ type: "done" });
+  });
+
+  it("does not start an agent that is held back", async () => {
+    const { events, options } = setup(fakeProvider([]).provider);
+    await runTurn({ ...options, coordinator: outside, held: (agent) => `held back: ${agent}`, text: "x\n@@" + JSON.stringify([{ update: { sessionUpdate: "tool_call", toolCallId: "1", title: "Read", status: "completed" } }]) });
+    expect(events.at(-1)!.event).toMatchObject({ type: "failed", reason: "held back: Fake", quota: "Fake" });
+  });
+
   it("asks the user when the agent that coordinates wants to act", async () => {
     const { events, options } = setup(fakeProvider([]).provider);
     await runTurn({ ...options, coordinator: outside, approve: async () => "deny", text: "x\n@@" + JSON.stringify([{ ask: { toolCallId: "1", title: "Run tests", kind: "execute" } }]) });

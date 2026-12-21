@@ -2715,13 +2715,36 @@ describe("providers and models", () => {
     expect(screen.getByRole("dialog", { name: "Where threads run" })).toBeTruthy();
     expect(screen.queryByRole("dialog", { name: "Model" })).toBeNull();
   });
+  it("lets an installed agent coordinate, and a model take over again", async () => {
+    const { me, fake } = await setup();
+    await me.click(await screen.findByRole("button", { name: "Settings" }));
+    await me.click(screen.getByRole("button", { name: "Agents" }));
+    const select = async () => (await screen.findByRole("combobox", { name: "Model" })) as HTMLSelectElement;
+    await within(await select()).findByRole("option", { name: "Codex CLI" });
+    // Only the installed ones are offered.
+    expect(within(await select()).queryByRole("option", { name: "Gemini CLI" })).toBeNull();
+    await me.selectOptions(await select(), "agent:codex");
+    expect(fake.client.saveAgents).toHaveBeenLastCalledWith({ coordinator: "codex" });
+    await waitFor(async () => expect((await select()).value).toBe("agent:codex"));
+    await me.selectOptions(await select(), "anthropic:claude-opus-5-5");
+    expect(fake.client.saveAgents).toHaveBeenLastCalledWith({ model: "anthropic:claude-opus-5-5", coordinator: "" });
+  });
+  it("offers no agent to coordinate when none is installed", async () => {
+    const { me, fake } = await setup();
+    fake.client.runtimes.mockResolvedValue([{ id: "gemini", name: "Gemini CLI", installed: false, install: "npm install -g gemini", installable: true, signIn: "gemini" }]);
+    await me.click(await screen.findByRole("button", { name: "Settings" }));
+    await me.click(screen.getByRole("button", { name: "Agents" }));
+    const select = await screen.findByRole("combobox", { name: "Model" });
+    await within(select).findByRole("option", { name: "Claude Opus" });
+    expect(within(select).queryByRole("group", { name: "Agents" })).toBeNull();
+  });
   it("saves the coordinator's model", async () => {
     const { me, fake } = await setup();
     await me.click(await screen.findByRole("button", { name: "Settings" }));
     await me.click(screen.getByRole("button", { name: "Agents" }));
     await within(await screen.findByRole("combobox", { name: "Model" })).findByRole("option", { name: "Claude Opus" });
     await me.selectOptions(screen.getByRole("combobox", { name: "Model" }), "anthropic:claude-opus-5-5");
-    expect(fake.client.saveAgents).toHaveBeenLastCalledWith({ model: "anthropic:claude-opus-5-5" });
+    expect(fake.client.saveAgents).toHaveBeenLastCalledWith({ model: "anthropic:claude-opus-5-5", coordinator: "" });
     await waitFor(() => expect((screen.getByRole("combobox", { name: "Model" }) as HTMLSelectElement).value).toBe("anthropic:claude-opus-5-5"));
     fake.client.model.mockResolvedValue({ model: "anthropic:claude-opus-5-5" });
     await me.click(screen.getByRole("button", { name: /^Back/ }));
