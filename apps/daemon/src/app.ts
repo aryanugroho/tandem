@@ -285,9 +285,10 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
         AbortSignal.any([controller.signal, signal]).addEventListener("abort", () => answer(null), { once: true });
       });
     let servers: Awaited<ReturnType<McpService["open"]>>;
-    const coordinator = store.isBot(sessionId) ? undefined : coordinatorFor(chosenModel, runtime);
+    const modelReady = keyed();
+    const coordinator = store.isBot(sessionId) ? undefined : coordinatorFor(chosenModel, runtime, modelReady);
     // With no model to run threads on, they go to the same agent.
-    const threadsOn = runtime ?? (coordinator && !keyed() ? coordinator : undefined);
+    const threadsOn = runtime ?? (coordinator && !modelReady ? coordinator : undefined);
     try {
       // A fix of a pull request reaches no server: whatever a log or a comment says, it has no tool to act with.
       servers = autofix ? undefined : await mcp.open(store.session(sessionId)!.projectId, controller.signal);
@@ -319,7 +320,7 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
         quota: () => quota.read().windows,
         modelName: chosenModel ?? model(),
         ...(openText(sessionId) ? { goalText: openText(sessionId)! } : {}),
-        provider: coordinator && !keyed() ? noModel : permissions.guard(chosenModel ?? model(), provider(chosenModel)),
+        provider: coordinator && !modelReady ? noModel : permissions.guard(chosenModel ?? model(), provider(chosenModel)),
         signal: controller.signal,
         approve,
         ask,
@@ -527,14 +528,14 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
    * The outside agent that coordinates a turn: the one set in Settings, or, when no model has a key, the one asked for on this
    * message, or else the first one found. A model picked for the message stays a model.
    */
-  function coordinatorFor(picked: string | undefined, asked: PreparedRuntime | undefined): PreparedRuntime | undefined {
+  function coordinatorFor(picked: string | undefined, asked: PreparedRuntime | undefined, modelReady: boolean): PreparedRuntime | undefined {
     if (picked !== undefined) return undefined;
     const set = loadAgentSettings(agentsFile).coordinator;
     // One that has since been taken out is passed over.
     if (set && Object.hasOwn(runtimes(), set)) return outsideAgent(set);
-    if (keyed()) return undefined;
+    if (modelReady) return undefined;
     if (asked) return asked;
-    const first = Object.entries(runtimes()).find(([, runtime]) => findProgram(runtime.command[0]!) !== null);
+    const first = Object.entries(runtimes()).find(([, runtime]) => !runtime.fresh && findProgram(runtime.command[0]!) !== null);
     return first ? outsideAgent(first[0]) : undefined;
   }
   // What stands in for a model when an agent coordinates: anything that would still ask one says so.

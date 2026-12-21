@@ -55,6 +55,10 @@ export function Agents({ client, onError }: { client: Client; onError(cause: unk
                 void save(kind === "agent" ? { coordinator: rest.join(":") } : { model: event.target.value, coordinator: "" });
               }}
             >
+              {/* One that was set stays listed after it is taken out, so the select does not show another. */}
+              {settings.coordinator && !installed.some((each) => each.id === settings.coordinator) && (
+                <option value={`agent:${settings.coordinator}`}>{settings.coordinator} (not installed)</option>
+              )}
               {installed.length > 0 && (
                 <optgroup label="Agents">
                   {installed.map((each) => (

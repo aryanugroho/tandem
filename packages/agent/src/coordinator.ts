@@ -1260,6 +1260,7 @@ export async function runTurn(asked: TurnOptions): Promise<void> {
       cwd,
       prompt: agentPrompt(told, messages),
       edits: false,
+      brokered: true,
       signal: options.signal,
       tools: offered,
       unreachable() {

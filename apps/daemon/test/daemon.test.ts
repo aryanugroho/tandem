@@ -1282,6 +1282,19 @@ describe("outside agents", () => {
       });
     });
 
+    it("does not pick an agent the user added on its own", async () => {
+      const dir = path.join(root, "coord5");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(path.join(dir, "custom-agents.json"), JSON.stringify([{ name: "Added", command: [process.execPath, fake, "default default"], env: [] }]));
+      const noKey = () => {
+        throw new Error("no API key for anthropic");
+      };
+      await on("coord5", { provider: noKey, runtimes: {} }, async () => {
+        const id = await newSession();
+        expect((await said(id, "hi")).at(-1)!.reason).toContain("no API key");
+      });
+    });
+
     it("runs with no agent at all as before: the provider says what is missing", async () => {
       const noKey = () => {
         throw new Error("no API key for anthropic");

@@ -7,7 +7,7 @@ const maxHistory = 30_000;
 const asLine = (message: Message): string => {
   if (message.role === "user") return `User: ${message.text}`;
   if (message.role === "assistant") return `You: ${message.text}${message.toolCalls.map((call) => `\n(you called ${call.name})`).join("")}`;
-  return `Result of ${message.name}:\n${wrapUntrusted(`result of ${message.name}`, message.output.slice(0, 4000))}`;
+  return `Result of ${message.name}:\n${wrapUntrusted(`result of ${message.name}`, message.output.slice(0, maxHistory))}`;
 };
 
 /**

@@ -534,9 +534,17 @@ describe("writing threads in a git project", () => {
     expect(events.at(-1)!.event).toMatchObject({ type: "failed", reason: "held back: Fake", quota: "Fake" });
   });
 
+  it("refuses the agent's own shell and web fetches when it coordinates, without asking", async () => {
+    const { events, options } = setup(fakeProvider([]).provider);
+    const steps = ["execute", "fetch"].map((kind) => ({ ask: { toolCallId: kind, title: "Run it", kind } }));
+    await runTurn({ ...options, coordinator: outside, text: "x\n@@" + JSON.stringify(steps) });
+    expect(events.some((entry) => entry.event.type === "approval")).toBe(false);
+    expect(textOf(events)).toBe("reject_once reject_once ");
+  });
+
   it("asks the user when the agent that coordinates wants to act", async () => {
     const { events, options } = setup(fakeProvider([]).provider);
-    await runTurn({ ...options, coordinator: outside, approve: async () => "deny", text: "x\n@@" + JSON.stringify([{ ask: { toolCallId: "1", title: "Run tests", kind: "execute" } }]) });
+    await runTurn({ ...options, coordinator: outside, approve: async () => "deny", text: "x\n@@" + JSON.stringify([{ ask: { toolCallId: "1", title: "Do it", kind: "other" } }]) });
     expect(events.find((entry) => entry.event.type === "approval")!.event).toMatchObject({ reason: "Fake asks before it acts" });
     expect(events.find((entry) => entry.event.type === "approval-answer")!.event).toMatchObject({ answer: "deny" });
   });

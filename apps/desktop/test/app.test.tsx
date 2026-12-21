@@ -2729,6 +2729,15 @@ describe("providers and models", () => {
     await me.selectOptions(await select(), "anthropic:claude-opus-5-5");
     expect(fake.client.saveAgents).toHaveBeenLastCalledWith({ model: "anthropic:claude-opus-5-5", coordinator: "" });
   });
+  it("keeps a coordinator that is no longer installed in the list", async () => {
+    const { me, fake } = await setup({ agents: vi.fn(async () => ({ showPlan: true, threads: 3, coordinator: "gone" })) });
+    await me.click(await screen.findByRole("button", { name: "Settings" }));
+    await me.click(screen.getByRole("button", { name: "Agents" }));
+    const select = (await screen.findByRole("combobox", { name: "Model" })) as HTMLSelectElement;
+    await within(select).findByRole("option", { name: "gone (not installed)" });
+    expect(select.value).toBe("agent:gone");
+    expect(fake.client.saveAgents).not.toHaveBeenCalled();
+  });
   it("offers no agent to coordinate when none is installed", async () => {
     const { me, fake } = await setup();
     fake.client.runtimes.mockResolvedValue([{ id: "gemini", name: "Gemini CLI", installed: false, install: "npm install -g gemini", installable: true, signIn: "gemini" }]);
