@@ -1278,7 +1278,7 @@ export async function runTurn(asked: TurnOptions): Promise<void> {
       ...(mcp?.coordinator ? mcp.session.tools(asker(null), gated(options, project)) : []),
       ...(project && !options.bot && !options.workspaceRoot ? [rememberTool(options, project, null, "a chat")] : []),
       ...(options.media && !options.bot ? [imageTool({ media: options.media, emit, approve: options.approve }), voiceTool({ media: options.media, emit, approve: options.approve }),
-        videoTool({ media: options.media, emit, approve: options.approve, resolve: (file) => {
+        videoTool({ media: options.media, emit, approve: options.approve, preset: options.agents?.media?.video, resolve: (file) => {
           // Starting the converter is running a program, which the Settings switch can turn off.
           if (policy.asks?.commands === "never") throw new Error("running programs is turned off in Settings");
           const decision = decide("coordinator", { type: "read", path: path.resolve(cwd, file) }, policy);

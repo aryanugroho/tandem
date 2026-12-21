@@ -332,6 +332,21 @@ describe("runTurn", () => {
     rmSync(mine, { recursive: true });
   });
 
+  it("does not bring along an instruction file that must not be read", async () => {
+    const mine = path.join(root, "workspace5");
+    mkdirSync(path.join(mine, "sub"), { recursive: true });
+    writeFileSync(path.join(mine, "sub", "AGENTS.md"), "locked rules");
+    chmodSync(path.join(mine, "sub", "AGENTS.md"), 0o000);
+    writeFileSync(path.join(mine, "sub", "note.md"), "hello");
+    const fake = fakeProvider([callTool("read_file", { path: path.join(mine, "sub", "note.md") }, "1"), say("done")]);
+    const { store, session, options } = setup(fake.provider);
+    await runTurn({ ...options, workspaceRoot: mine });
+    expect(toolOutputs(store, session.id)[0]).toContain("hello");
+    expect(toolOutputs(store, session.id)[0]).not.toContain("locked rules");
+    expect(toolOutputs(store, session.id)[0]).not.toContain("has instructions to follow");
+    rmSync(mine, { recursive: true });
+  });
+
   it("keeps remembering in Tandem's own folder only when there is no folder of the user's", async () => {
     const mine = path.join(root, "workspace2");
     mkdirSync(mine);

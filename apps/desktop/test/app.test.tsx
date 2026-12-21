@@ -139,6 +139,7 @@ function fakeClient(overrides: Partial<Client> = {}) {
     saveAgents: vi.fn(async (change: Partial<AgentSettings>): Promise<AgentSettings> => ({ showPlan: true, threads: 3, ...change })),
     installRuntime: vi.fn(async () => ({ ok: true, message: "added 1 package" })),
     runtimeUpdates: vi.fn(async (): Promise<Record<string, boolean>> => ({ codex: true })),
+    runtimeModels: vi.fn(async (id: string): Promise<{ models: { id: string; name: string }[]; error?: string }> => ({ models: id === "codex" ? [{ id: "gpt-9", name: "GPT 9" }, { id: "gpt-8", name: "GPT 8" }] : [] })),
     runtimes: vi.fn(async () => [
       { id: "codex", name: "Codex CLI", installed: true, install: "npm install -g codex-acp", installable: true, signIn: "CODEX_HOME='/p' codex login" },
       { id: "gemini", name: "Gemini CLI", installed: false, install: "npm install -g gemini", installable: true, signIn: "gemini" },
@@ -2175,7 +2176,7 @@ describe("coordinator settings", () => {
 
     expect((screen.getByRole("combobox", { name: "Code, then" }) as HTMLSelectElement).disabled).toBe(true);
     await me.selectOptions(code, "Codex CLI");
-    expect(fake.client.saveAgents).toHaveBeenLastCalledWith({ routing: { research: { to: "ollama:gone" }, code: { to: "Codex CLI" } } });
+    expect(fake.client.saveAgents).toHaveBeenLastCalledWith({ routing: { research: { to: "ollama:gone" }, code: { to: "Codex CLI" } }, models: {} });
     await waitFor(() => expect((code as HTMLSelectElement).value).toBe("Codex CLI"));
     await me.selectOptions(screen.getByRole("combobox", { name: "Code, then" }), "anthropic:small");
     expect(saved.routing!.code).toEqual({ to: "Codex CLI", then: "anthropic:small" });
@@ -2204,11 +2205,11 @@ describe("coordinator settings", () => {
     render(<App client={fake.client} pickFolder={noFolder} />);
     await me.click(await screen.findByRole("button", { name: "Settings" }));
     await me.click(screen.getByRole("button", { name: "Agents" }));
-    const rows = await screen.findByText("macOS converter");
+    const rows = await screen.findByText(/macOS converter/);
     const text = (label: string) => screen.getByText(label).parentElement!.textContent;
-    expect(text("Images")).toBe("ImagesOpenAI imagesReady");
-    expect(text("Voice")).toBe("VoiceElevenLabsAdd a key under Providers");
-    expect(text("Video")).toBe("VideomacOS converterReady");
+    expect(text("Images")).toBe("ImagesOpenAI images · Ready");
+    expect(text("Voice")).toBe("VoiceElevenLabs · Add a key under Providers");
+    expect(text("Video")).toBe("VideomacOS converter · always ready");
     expect(rows).toBeTruthy();
     expect(within(await screen.findByRole("combobox", { name: "Code" })).queryByText("ElevenLabs")).toBeNull();
     expect(fake.client.checkProvider).not.toHaveBeenCalledWith("elevenlabs");
@@ -2727,14 +2728,80 @@ describe("providers and models", () => {
     await me.click(await screen.findByRole("button", { name: "Settings" }));
     await me.click(screen.getByRole("button", { name: "Agents" }));
     const select = async () => (await screen.findByRole("combobox", { name: "Model" })) as HTMLSelectElement;
-    await within(await select()).findByRole("option", { name: "Codex CLI" });
+    // What each installed agent offers is asked of the agent itself.
+    await within(await select()).findByRole("option", { name: "GPT 9" });
+    expect(fake.client.runtimeModels).toHaveBeenCalledWith("codex");
     // Only the installed ones are offered.
-    expect(within(await select()).queryByRole("option", { name: "Gemini CLI" })).toBeNull();
+    expect(within(await select()).queryByRole("group", { name: "Gemini CLI" })).toBeNull();
     await me.selectOptions(await select(), "agent:codex");
-    expect(fake.client.saveAgents).toHaveBeenLastCalledWith({ coordinator: "codex" });
+    expect(fake.client.saveAgents).toHaveBeenLastCalledWith({ coordinator: "codex", models: {} });
     await waitFor(async () => expect((await select()).value).toBe("agent:codex"));
+    await me.selectOptions(await select(), "agent:codex:gpt-8");
+    expect(fake.client.saveAgents).toHaveBeenLastCalledWith({ coordinator: "codex", models: { codex: "gpt-8" } });
+    await waitFor(async () => expect((await select()).value).toBe("agent:codex:gpt-8"));
     await me.selectOptions(await select(), "anthropic:claude-opus-5-5");
     expect(fake.client.saveAgents).toHaveBeenLastCalledWith({ model: "anthropic:claude-opus-5-5", coordinator: "" });
+  });
+  it("keeps an agent's chosen model listed when the agent cannot say what it offers, and routes to a model of an agent", async () => {
+    const me = userEvent.setup();
+    const fake = fakeClient({
+      agents: vi.fn(async () => ({ showPlan: true, threads: 3, coordinator: "gemini", models: { gemini: "gemini-9", codex: "gpt-8" }, routing: { code: { to: "Codex CLI" } } })),
+      runtimes: vi.fn(async () => [
+        { id: "codex", name: "Codex CLI", installed: true, install: "x", installable: true, signIn: "x" },
+        { id: "gemini", name: "Gemini CLI", installed: true, install: "x", installable: true, signIn: "x" },
+      ]),
+      runtimeModels: vi.fn(async (id: string) => (id === "codex" ? { models: [{ id: "gpt-8", name: "GPT 8" }, { id: "gpt-9", name: "GPT 9" }] } : { models: [], error: "sign in first" })),
+    });
+    let saved: AgentSettings = { showPlan: true, threads: 3, coordinator: "gemini", models: { gemini: "gemini-9", codex: "gpt-8" }, routing: { code: { to: "Codex CLI" } } };
+    fake.client.saveAgents.mockImplementation(async (change) => (saved = { ...saved, ...change }));
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.click(await screen.findByRole("button", { name: "Settings" }));
+    await me.click(screen.getByRole("button", { name: "Agents" }));
+    const model = (await screen.findByRole("combobox", { name: "Model" })) as HTMLSelectElement;
+    await within(model).findByRole("option", { name: "GPT 9" });
+    expect(model.value).toBe("agent:gemini:gemini-9");
+    within(model).getByRole("option", { name: "gemini-9" });
+    expect((await screen.findByRole("note")).textContent).toBe("Gemini CLI did not list its models: sign in first. Sign it in once for Tandem, in Terminal: x");
+    const code = screen.getByRole("combobox", { name: "Code" }) as HTMLSelectElement;
+    expect(code.value).toBe("Codex CLI|gpt-8");
+    await me.selectOptions(code, "Codex CLI|gpt-9");
+    expect(saved.routing!.code).toEqual({ to: "Codex CLI" });
+    expect(saved.models).toEqual({ gemini: "gemini-9", codex: "gpt-9" });
+    // A fallback is chosen the same way, and the agent's own default clears its model.
+    await me.selectOptions(screen.getByRole("combobox", { name: "Code, then" }), "Gemini CLI");
+    expect(saved.routing!.code).toEqual({ to: "Codex CLI", then: "Gemini CLI" });
+    expect(saved.models).toEqual({ codex: "gpt-9" });
+  });
+  it("lets the user name the model that makes pictures and speech, and the size of a clip", async () => {
+    const me = userEvent.setup();
+    const fake = fakeClient({
+      providers: vi.fn(async () => [{ id: "openai", name: "OpenAI", local: false, key: "sk-…2", fromEnv: false }] as ProviderInfo[]),
+    });
+    let saved: AgentSettings = { showPlan: true, threads: 3, media: { voice: "eleven_old" } };
+    fake.client.agents.mockImplementation(async () => saved);
+    fake.client.saveAgents.mockImplementation(async (change) => (saved = { ...saved, ...change }));
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.click(await screen.findByRole("button", { name: "Settings" }));
+    await me.click(screen.getByRole("button", { name: "Agents" }));
+    const images = (await screen.findByRole("textbox", { name: "Images model" })) as HTMLInputElement;
+    // The recommendation is shown until the user names another.
+    expect(images.placeholder).toBe("gpt-image-2.6-flare (recommended)");
+    expect((screen.getByRole("textbox", { name: "Voice model" }) as HTMLInputElement).value).toBe("eleven_old");
+    await me.type(images, " gpt-image-9 ");
+    await me.tab();
+    expect(saved.media).toEqual({ voice: "eleven_old", image: "gpt-image-9" });
+    // Left as it was, nothing is saved; emptied, it goes back to the recommended one.
+    fake.client.saveAgents.mockClear();
+    await me.click(images);
+    await me.tab();
+    expect(fake.client.saveAgents).not.toHaveBeenCalled();
+    await me.clear(images);
+    await me.tab();
+    expect(saved.media?.image).toBeUndefined();
+    const video = screen.getByRole("combobox", { name: "Video size" }) as HTMLSelectElement;
+    expect(video.value).toBe("1080p");
+    await me.selectOptions(video, "720p");
+    expect(saved.media?.video).toBe("720p");
   });
   it("keeps a coordinator that is no longer installed in the list", async () => {
     const { me, fake } = await setup({ agents: vi.fn(async () => ({ showPlan: true, threads: 3, coordinator: "gone" })) });

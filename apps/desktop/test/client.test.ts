@@ -16,6 +16,8 @@ beforeAll(async () => {
   daemon = await start({
     userHome: root,
     env: {},
+    // Never asks npm over the network from a test.
+    versions: async () => ({ installed: "1.0.0", latest: "1.0.0" }),
     keychain: fakeKeychain().run,
     fetch: (async () => Response.json({ data: [] })) as typeof fetch,
     dataDirectory: path.join(root, "data"),
@@ -93,6 +95,9 @@ describe("the desktop client against a real daemon", () => {
     await expect(client.preview("/etc/hosts", null)).rejects.toThrow("no such file in this project");
     // Never run for real here: an agent with no npm line is refused before anything starts.
     await expect(client.installRuntime("agy", false)).rejects.toThrow("no install command");
+    // Nothing is newer, and an agent that does not exist has no models.
+    expect(Object.values(await client.runtimeUpdates()).every((newer) => !newer)).toBe(true);
+    await expect(client.runtimeModels("nobody")).rejects.toThrow("not found");
   });
   it("reads and changes the coordinator settings", async () => {
     expect((await client.agents()).showPlan).toBe(true);

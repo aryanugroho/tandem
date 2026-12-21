@@ -7,7 +7,7 @@ import { type Attachment, type ImportMode, maxAttachmentBytes, maxAttachmentsPer
 import type { Roots } from "@tandem/importers";
 import { createImports } from "./imports.ts";
 import { storageUse } from "./storage.ts";
-import { type Contender, findInstructions, findProgram, installPackage, type PreparedRuntime, type Runtime, runtimes as installable, type SteerKind, runAcp, signInCommand, runTurn, type TurnOptions } from "@tandem/agent";
+import { type AgentModel, type Contender, findInstructions, findProgram, installPackage, type PreparedRuntime, type Runtime, runtimes as installable, type SteerKind, runAcp, signInCommand, runTurn, type TurnOptions } from "@tandem/agent";
 import { type AgentEvent, type Answer, cardOf, describeSchedule, type FixKind, fixRecords, goalMet, goalSettled, goalsOf, type GoalState, parseGoal, showCheck, type HatName, hatOf, isHat, lastRun, type ModelProvider, nextRun, parseSchedule, type ProjectSettings, replyLanguages, type UndoMode, type WatchEvent, type WatchKind, watchKinds } from "@tandem/core";
 import { isModelSpec, type KeyName, providerNames, voiceProviders } from "@tandem/providers";
 import { type PreviewError, readPreview } from "./preview.ts";
@@ -349,7 +349,7 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
   }
 
   const attachments = createAttachments(storageRoot);
-  const media = createMedia({ storageRoot, key: (name) => providers.key(name), room: (usd) => permissions.room(usd), ...(sendRequest ? { fetch: sendRequest } : {}), ...(converter ? { converter } : {}) });
+  const media = createMedia({ storageRoot, models: () => loadAgentSettings(agentsFile).media ?? {}, key: (name) => providers.key(name), room: (usd) => permissions.room(usd), ...(sendRequest ? { fetch: sendRequest } : {}), ...(converter ? { converter } : {}) });
   attachments.sweep((id) => store.mentions(id), clock(), 24 * 60 * 60_000);
   const housekeeping = createHousekeeping(path.join(path.dirname(customFile), "housekeeping.json"));
   // Only when the user chose a time: the default keeps everything.
@@ -516,8 +516,36 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
   // The Keychain is read only for the agent about to run.
   const outsideAgent = (id: string) => {
     const added = loadCustomAgents(customFile).find((agent) => customId(agent.name) === id);
-    return { ...(added ? customRuntime(added, secret) : runtimes()[id]!), profile: path.join(agentHomes, id) };
+    const model = loadAgentSettings(agentsFile).models?.[id];
+    return { ...(added ? customRuntime(added, secret) : runtimes()[id]!), profile: path.join(agentHomes, id), ...(model === undefined ? {} : { model }) };
   };
+  // What each agent offers, asked of the agent itself in its own signed-in profile; cached, as starting one takes a moment.
+  const offers = new Map<string, { at: number; found: { models: AgentModel[]; error?: string } }>();
+  async function modelsOf(id: string): Promise<{ models: AgentModel[]; error?: string }> {
+    const known = offers.get(id);
+    if (known && Date.now() - known.at < (known.found.error ? 60_000 : 600_000)) return known.found;
+    const empty = mkdtempSync(path.join(tmpdir(), "tandem-models-"));
+    let models: AgentModel[] = [];
+    let error: string | undefined;
+    try {
+      const events = runAcp({
+        runtime: outsideAgent(id),
+        policy: { folders: [{ path: empty, access: "ro", trusted: false }], rules: [], allowedHosts: [], denied },
+        cwd: empty,
+        prompt: "",
+        edits: false,
+        probe: true,
+        onModels: (offered) => (models = offered),
+        signal: AbortSignal.timeout(20_000),
+      });
+      for await (const event of events) if (event.type === "failed") error = event.reason.split("\n")[0]!.slice(0, 300);
+    } finally {
+      rmSync(empty, { recursive: true, force: true });
+    }
+    const found = { models, ...(error === undefined ? {} : { error }) };
+    offers.set(id, { at: Date.now(), found });
+    return found;
+  }
 
   /** Whether the chosen model can run: it has a key, or it is local. Without, the provider says so. */
   const keyed = () => {
@@ -786,6 +814,10 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
             signIn: runtime.signIn && signInCommand(runtime, path.join(agentHomes, name)),
           })),
         );
+      case "GET runtimes/:id/models": {
+        if (!Object.hasOwn(runtimes(), id!)) throw new HttpError(404, "not found");
+        return sendJson(response, 200, findProgram(runtimes()[id!]!.command[0]!) === null ? { models: [], error: "it is not installed" } : await modelsOf(id!));
+      }
       case "GET projects/:id":
         projectNamed(id!);
         return sendJson(response, 200, described(id!));

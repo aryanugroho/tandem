@@ -217,7 +217,14 @@ export type AgentSettings = {
   verify?: boolean;
   /** Off: a route's second choice is left unused when the first is out of its plan window. */
   useFallback?: boolean;
+  /** The model each outside agent runs on, by agent id, from what the agent itself offers. Absent: its own default. */
+  models?: Record<string, string>;
+  /** What makes pictures, speech and clips. Absent: the recommended one. */
+  media?: MediaChoices;
 };
+export type MediaChoices = { image?: string; voice?: string; video?: "720p" | "1080p" };
+/** What is recommended for each kind of media; used while the user has chosen nothing. */
+export const recommendedMedia = { image: "gpt-image-2.6-flare", voice: "eleven_multilingual_v2", video: "1080p" } as const;
 export type TaskKind = "code" | "research";
 /** An outside agent's name or a "provider:model", and who to use instead. */
 export type Route = { to: string; then?: string };

@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { type AgentSettings, defaultAgentSettings, maxThreadsAtOnce } from "@tandem/core";
+import { type AgentSettings, defaultAgentSettings, type MediaChoices, maxThreadsAtOnce } from "@tandem/core";
 import { isModelSpec } from "@tandem/providers";
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -10,15 +10,24 @@ const isRoute = (value: unknown) => isObject(value) && isName(value["to"]) && (v
 const known = (routing: NonNullable<AgentSettings["routing"]>) =>
   Object.fromEntries(Object.entries(routing).map(([kind, { to, then }]) => [kind, { to, ...(then === undefined ? {} : { then }) }]));
 
+const agentId = /^[\w-]{1,100}$/;
+const modelId = /^[\w.:/@+\[\] -]{1,200}$/;
+const isModels = (value: unknown) => isObject(value) && Object.entries(value).every(([id, model]) => agentId.test(id) && typeof model === "string" && modelId.test(model));
+const isMedia = (value: unknown) =>
+  isObject(value) &&
+  Object.entries(value).every(([kind, choice]) => (kind === "video" ? choice === "720p" || choice === "1080p" : (kind === "image" || kind === "voice") && typeof choice === "string" && modelId.test(choice)));
+
 /** The known settings, or null when a value is not allowed. */
 function checked(value: Record<string, unknown>): AgentSettings | null {
-  const { showPlan, threads, model, coordinator, routing, useFallback, verify } = value;
+  const { showPlan, threads, model, coordinator, routing, useFallback, verify, models, media } = value;
   if (typeof showPlan !== "boolean" || !Number.isInteger(threads) || (threads as number) < 1 || (threads as number) > maxThreadsAtOnce) return null;
   if (model !== undefined && !isModelSpec(model)) return null;
   // "" says there is none.
   if (coordinator !== undefined && coordinator !== "" && !(typeof coordinator === "string" && /^[\w-]{1,100}$/.test(coordinator))) return null;
   if (useFallback !== undefined && typeof useFallback !== "boolean") return null;
   if (verify !== undefined && typeof verify !== "boolean") return null;
+  if (models !== undefined && !isModels(models)) return null;
+  if (media !== undefined && !isMedia(media)) return null;
   if (routing !== undefined && !(isObject(routing) && Object.entries(routing).every(([kind, route]) => (kind === "code" || kind === "research") && isRoute(route)))) return null;
   return {
     showPlan,
@@ -28,6 +37,8 @@ function checked(value: Record<string, unknown>): AgentSettings | null {
     ...(routing === undefined ? {} : { routing: known(routing as NonNullable<AgentSettings["routing"]>) }),
     ...(useFallback === undefined ? {} : { useFallback }),
     ...(verify === undefined ? {} : { verify }),
+    ...(models === undefined ? {} : { models: models as Record<string, string> }),
+    ...(media === undefined ? {} : { media: media as MediaChoices }),
   };
 }
 

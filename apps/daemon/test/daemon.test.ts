@@ -1075,6 +1075,12 @@ describe("coordinator settings", () => {
     for (const coordinator of [3, "not a name", "../x"]) expect((await call("/agents", { body: { coordinator } })).status).toBe(400);
     // An empty one says there is none.
     expect((await call("/agents", { body: { coordinator: "" } })).body).not.toHaveProperty("coordinator");
+    // The model of each agent and the makers of pictures, speech and clips.
+    const chosen = { models: { claude: "claude-opus-4-8[1m]" }, media: { image: "gpt-image-2.6-flare", voice: "eleven_v3", video: "720p" } };
+    expect((await call("/agents", { body: chosen })).body).toMatchObject(chosen);
+    const wrong = [{ models: { "not a name": "x" } }, { models: { claude: "" } }, { models: { claude: 3 } }, { models: [] }, { media: { image: "" } }, { media: { video: "4k" } }, { media: { audio: "x" } }, { media: { voice: "a;b" } }, { media: [] }];
+    for (const body of wrong) expect((await call("/agents", { body })).status).toBe(400);
+    await call("/agents", { body: { models: {}, media: {} } });
   });
 });
 
@@ -1199,12 +1205,47 @@ describe("outside agents", () => {
     }
   });
 
+  it("say which models they offer, from the agent itself, and keep the one the user chose for each", async () => {
+    const fake = fileURLToPath(new URL("../../../packages/agent/test/fake-acp.ts", import.meta.url));
+    const made = (command: string[]) => ({ name: "Fake", command, install: "add it", modes: ["default"], moveWith: { variable: "FAKE_HOME" }, signIn: "fake login", securityTool: false, locked: [] });
+    const other = await start({
+      dataDirectory: path.join(root, "data-models"),
+      storageRoot: path.join(root, "Tandem-models"),
+      userHome: root,
+      provider,
+      runtimes: {
+        offers: made([process.execPath, fake, "default default", "models"]),
+        mute: made([process.execPath, fake, "none"]),
+        missing: made(["no-such-program"]),
+      },
+    });
+    const before = daemon;
+    daemon = other;
+    try {
+      const found = (await call("/runtimes/offers/models")).body as { models: { id: string }[]; error?: string };
+      expect(found.models.map((model) => model.id)).toEqual(["sonnet", "opus"]);
+      expect(found).not.toHaveProperty("error");
+      expect((await call("/runtimes/offers/models")).body).toEqual(found);
+      // One that cannot be asked says why, and has the model the user chose for it noted.
+      await call("/agents", { body: { models: { mute: "opus" } } });
+      const mute = (await call("/runtimes/mute/models")).body as { models: unknown[]; error: string };
+      expect(mute.models).toEqual([]);
+      expect(mute.error).toContain("no mode that asks");
+      expect((await call("/runtimes/mute/models")).body).toEqual(mute);
+      expect((await call("/runtimes/missing/models")).body).toEqual({ models: [], error: "it is not installed" });
+      expect((await call("/runtimes/nope/models")).status).toBe(404);
+    } finally {
+      daemon = before;
+      await other.stop();
+    }
+  });
+
   it("say which installed agent has a newer release, once an hour, and again after an install", async () => {
     const asked: string[] = [];
     const made = (name: string, pkg: string, command: string) => ({ name, command: [command], install: `npm install -g ${pkg}`, modes: ["default"], moveWith: { variable: "X_HOME" }, signIn: "x login", securityTool: false, locked: [] });
     const other = await start({
-      dataDirectory: path.join(root, "data4"),
-      storageRoot: path.join(root, "Tandem4"),
+      dataDirectory: path.join(root, "data-updates"),
+      storageRoot: path.join(root, "Tandem-updates"),
       userHome: root,
       provider,
       runtimes: { newer: made("Newer", "@x/newer", "node"), current: made("Current", "@x/current", "node"), missing: made("Missing", "@x/missing", "no-such-program"), by_hand: { ...made("Hand", "x", "node"), install: "install it by hand" } },

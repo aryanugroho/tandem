@@ -146,6 +146,8 @@ export function createClient(daemon: Connection, fetcher: typeof fetch = fetch) 
     /** What PR autofix did lately in a project, and why it could not look. */
     autofix: (projectId: string) => json<{ records: FixRecord[]; error: string | null }>(`/projects/${projectId}/autofix`),
     runtimes: () => json<RuntimeChoice[]>("/runtimes"),
+    /** The models an installed agent offers, from the agent itself. */
+    runtimeModels: (id: string) => json<{ models: { id: string; name: string }[]; error?: string }>(`/runtimes/${id}/models`),
     /** Which installed agents have a newer release. */
     runtimeUpdates: () => json<Record<string, boolean>>("/runtimes/updates"),
     installRuntime: (id: string, update: boolean) => json<{ ok: boolean; message: string }>(`/runtimes/${id}/install`, { update }),

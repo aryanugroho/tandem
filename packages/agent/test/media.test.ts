@@ -41,7 +41,7 @@ const set: MediaSet = {
   ],
 };
 
-function setup(media: Partial<MediaService> = {}, answer: "once" | "deny" = "once", permissions?: TurnOptions["permissions"]) {
+function setup(media: Partial<MediaService> = {}, answer: "once" | "deny" = "once", permissions?: TurnOptions["permissions"], agents?: TurnOptions["agents"]) {
   const service: MediaService = {
     blocked: vi.fn(() => null),
     estimateImages: vi.fn((request) => ({ usd: request.count * 0.04, model: "image-model" })),
@@ -68,6 +68,7 @@ function setup(media: Partial<MediaService> = {}, answer: "once" | "deny" = "onc
       emit: (_, event) => events.push(event),
       media: service,
       ...(permissions ? { permissions } : {}),
+      ...(agents ? { agents } : {}),
     };
     return runTurn(options).then(() => fake);
   };
@@ -222,6 +223,12 @@ describe("the trim_video tool", () => {
     const { service, run } = setup();
     await run(callTool("trim_video", { path: "demo.mov", duration: 3 }));
     expect(service.trim).toHaveBeenCalledWith({ source: demo, start: 0, duration: 3, preset: "1080p" }, expect.any(AbortSignal));
+  });
+
+  it("uses the size the user chose in Settings when none is asked for", async () => {
+    const { service, run } = setup({}, "once", undefined, { showPlan: true, threads: 3, media: { video: "720p" } });
+    await run(callTool("trim_video", { path: "demo.mov", duration: 3 }));
+    expect(service.trim).toHaveBeenCalledWith({ source: demo, start: 0, duration: 3, preset: "720p" }, expect.any(AbortSignal));
   });
 
   it("refuses bad numbers, and files the policy does not allow, before it asks", async () => {
