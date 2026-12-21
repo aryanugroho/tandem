@@ -26,6 +26,7 @@ import {
   type Worktree,
 } from "@tandem/tools";
 import { type PreparedRuntime, runAcp } from "./acp.ts";
+import { agentPrompt } from "./agent-prompt.ts";
 import { history } from "./compact.ts";
 import { runChecks } from "./goal.ts";
 import { imageTool, type MediaService, videoTool, voiceTool } from "./media.ts";
@@ -65,6 +66,8 @@ export type TurnOptions = {
   mcp?: { session: McpSession; coordinator: boolean; askAll: boolean };
   /** The outside agent that runs this turn's threads, instead of the native loop. */
   runtime?: PreparedRuntime;
+  /** The outside agent that is the coordinator of this turn, with Tandem's tools over MCP, instead of a model with a key. */
+  coordinator?: PreparedRuntime;
   agents?: AgentSettings;
   /** What makes pictures; without it the coordinator has no tool for them. */
   media?: MediaService;
@@ -1104,7 +1107,7 @@ function threadTool(
 /** One user message handled by the project's coordinator, or the chat coordinator without a project. */
 export async function runTurn(asked: TurnOptions): Promise<void> {
   // An outside agent brings its own tools and saved permissions, which the broker never sees: the bot uses none.
-  const { runtime, contenders, switchTo, ...native } = asked;
+  const { runtime, coordinator, contenders, switchTo, ...native } = asked;
   // Except a fix, which may use a Verifier on another model.
   const options: TurnOptions = asked.bot ? { ...native, ...(asked.autofix && contenders ? { contenders } : {}) } : asked;
   const { store, sessionId, emit } = options;
@@ -1215,7 +1218,8 @@ export async function runTurn(asked: TurnOptions): Promise<void> {
     sessionId,
     signal: options.signal,
     onUsage: (event) => emit(null, event),
-    ...(options.compactAfter === undefined ? {} : { limit: options.compactAfter }),
+    // An agent is given the newest of the history, so nothing is summarized with a model that may not be there.
+    ...(options.coordinator ? { limit: Infinity } : options.compactAfter === undefined ? {} : { limit: options.compactAfter }),
   });
   if (compacted) emit(null, { type: "compacted", ...compacted });
   let saved = messages.length;
@@ -1231,11 +1235,8 @@ export async function runTurn(asked: TurnOptions): Promise<void> {
   const { mcp } = options;
   // A name can come from a repository's file.
   const down = mcp?.session.failed.map(({ name }) => slug(name)) ?? [];
-  const events = runAgent({
-    provider: options.provider,
-    system: down.length ? `${system}\n\nThese MCP servers could not start this time: ${down.join(", ")}.` : system,
-    messages,
-    tools: [
+  const told = down.length ? `${system}\n\nThese MCP servers could not start this time: ${down.join(", ")}.` : system;
+  const offered: Tool[] = [
       ...tools("coordinator", null),
       ...threads.tools,
       ...(mcp?.coordinator ? mcp.session.tools(asker(null), gated(options, project)) : []),
@@ -1249,9 +1250,36 @@ export async function runTurn(asked: TurnOptions): Promise<void> {
           return decision.path!;
         } }),
       ] : []),
-    ],
-    signal: options.signal,
-  });
+  ];
+  // The coordinator on an outside agent works through the same tools, read-only on its own: every change goes through the broker.
+  async function* onAgent(agent: PreparedRuntime): AsyncGenerator<AgentEvent> {
+    const folders = policy.folders.map((folder): Folder => ({ ...folder, access: "ro" }));
+    for await (const event of runAcp({
+      runtime: agent,
+      policy: { ...policy, folders },
+      cwd,
+      prompt: agentPrompt(told, messages),
+      edits: false,
+      brokered: true,
+      signal: options.signal,
+      tools: offered,
+      unreachable() {
+        throw new Error("it cannot take Tandem's tools over MCP, so it cannot coordinate");
+      },
+      held: () => options.held?.(agent.name) ?? null,
+      async approve({ path: at, preview }) {
+        const approvalId = randomUUID();
+        emit(null, { type: "approval", approvalId, tool: "agent", path: at, reason: `${agent.name} asks before it acts`, preview });
+        const answer = await options.approve(approvalId);
+        emit(null, { type: "approval-answer", approvalId, answer });
+        return answer;
+      },
+    })) {
+      if (event.type === "done" && event.text) messages.push({ role: "assistant", text: event.text, toolCalls: [] });
+      yield event;
+    }
+  }
+  const events = options.coordinator ? onAgent(options.coordinator) : runAgent({ provider: options.provider, system: told, messages, tools: offered, signal: options.signal });
   for await (const event of events) {
     persist();
     emit(null, event);

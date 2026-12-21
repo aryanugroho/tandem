@@ -209,6 +209,8 @@ export type AgentSettings = {
   threads: number;
   /** The coordinator's model, as "provider:id". */
   model?: string;
+  /** An outside agent, by id, that is the coordinator instead of a model. Absent: the model, or the first agent found when no model has a key. */
+  coordinator?: string;
   /** Who gets a thread when the message did not choose: by whether it edits. */
   routing?: Partial<Record<TaskKind, Route>>;
   /** On: a thread that changed files is checked by a Verifier, on another model family when one is connected. */

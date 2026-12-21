@@ -491,6 +491,64 @@ describe("writing threads in a git project", () => {
   const startOf = (events: { event: AgentEvent }[]) =>
     events.find((entry) => entry.event.type === "thread-start")!.event as Extract<AgentEvent, { type: "thread-start" }>;
 
+  const textOf = (events: { event: AgentEvent }[]) => events.flatMap((entry) => (entry.event.type === "text" ? [entry.event.text] : [])).join("");
+
+  it("has an outside agent as coordinator that works through Tandem's tools over MCP", async () => {
+    const { store, session, events, options } = setup(fakeProvider([]).provider);
+    await runTurn({ ...options, coordinator: outside, text: "hello\n@@" + JSON.stringify([{ say: "hi " }, { mcp: {} }]) });
+    const said = textOf(events);
+    expect(said).toContain("hi ");
+    // The tools it is offered are the coordinator's own, so every change still goes through the broker.
+    expect(said).toMatch(/read_file.*start_threads|start_threads.*read_file/);
+    expect(events.at(-1)!.event).toMatchObject({ type: "done" });
+    expect(store.messages(session.id).map((message) => message.role)).toEqual(["user", "assistant"]);
+  });
+
+  it("gives the outside coordinator the history, with what it said before", async () => {
+    const { events, options } = setup(fakeProvider([]).provider);
+    await runTurn({ ...options, coordinator: outside, text: "hello" });
+    events.length = 0;
+    await runTurn({ ...options, coordinator: outside, text: "and now?" });
+    const prompt = textOf(events);
+    expect(prompt).toContain("User: hello");
+    expect(prompt).toContain("You: prompt: ");
+    expect(prompt).toContain("User: and now?");
+  });
+
+  it("says so when the agent that coordinates cannot take Tandem's tools", async () => {
+    const { events, options } = setup(fakeProvider([]).provider);
+    const bare: PreparedRuntime = { ...outside, command: [...outside.command, "no-mcp"] };
+    await runTurn({ ...options, coordinator: bare });
+    expect(events.at(-1)!.event).toMatchObject({ type: "failed", reason: expect.stringContaining("cannot coordinate") });
+  });
+
+  it("goes on between its steps when nothing holds it back", async () => {
+    const { events, options } = setup(fakeProvider([]).provider);
+    await runTurn({ ...options, coordinator: outside, text: "x\n@@" + JSON.stringify([{ update: { sessionUpdate: "tool_call", toolCallId: "1", title: "Read", status: "completed" } }]) });
+    expect(events.at(-1)!.event).toMatchObject({ type: "done" });
+  });
+
+  it("does not start an agent that is held back", async () => {
+    const { events, options } = setup(fakeProvider([]).provider);
+    await runTurn({ ...options, coordinator: outside, held: (agent) => `held back: ${agent}`, text: "x\n@@" + JSON.stringify([{ update: { sessionUpdate: "tool_call", toolCallId: "1", title: "Read", status: "completed" } }]) });
+    expect(events.at(-1)!.event).toMatchObject({ type: "failed", reason: "held back: Fake", quota: "Fake" });
+  });
+
+  it("refuses the agent's own shell and web fetches when it coordinates, without asking", async () => {
+    const { events, options } = setup(fakeProvider([]).provider);
+    const steps = ["execute", "fetch"].map((kind) => ({ ask: { toolCallId: kind, title: "Run it", kind } }));
+    await runTurn({ ...options, coordinator: outside, text: "x\n@@" + JSON.stringify(steps) });
+    expect(events.some((entry) => entry.event.type === "approval")).toBe(false);
+    expect(textOf(events)).toBe("reject_once reject_once ");
+  });
+
+  it("asks the user when the agent that coordinates wants to act", async () => {
+    const { events, options } = setup(fakeProvider([]).provider);
+    await runTurn({ ...options, coordinator: outside, approve: async () => "deny", text: "x\n@@" + JSON.stringify([{ ask: { toolCallId: "1", title: "Do it", kind: "other" } }]) });
+    expect(events.find((entry) => entry.event.type === "approval")!.event).toMatchObject({ reason: "Fake asks before it acts" });
+    expect(events.find((entry) => entry.event.type === "approval-answer")!.event).toMatchObject({ answer: "deny" });
+  });
+
   it("run on an outside agent inside their own checkout, asking the user", async () => {
     const repo = repository("outside");
     const steps = [{ ask: { toolCallId: "1", title: "Run tests", kind: "execute" } }, { write: { path: "a.txt", text: "two" } }];

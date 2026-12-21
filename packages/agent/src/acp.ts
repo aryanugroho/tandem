@@ -134,6 +134,8 @@ export type AcpOptions = {
   prompt: string;
   /** False for research: requests to change files are refused without asking. */
   edits: boolean;
+  /** Tandem's tools are the only way it acts: its own shell and web fetches are refused, not asked about. */
+  brokered?: boolean;
   signal: AbortSignal;
   /** The MCP tools of its task, offered through Tandem. */
   tools?: Tool[];
@@ -153,6 +155,7 @@ export type AcpOptions = {
 // The user approves what they can read: longer is refused, not cut off.
 const maxPreview = 20_000;
 const changing = new Set(["edit", "delete", "move"]);
+const ownTools = new Set<string | null | undefined>(["execute", "fetch"]);
 const signedOut = /auth|log ?in|api key|credential/i;
 
 type ToolCallDetail = RequestPermissionRequest["toolCall"];
@@ -234,6 +237,7 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
     const files = (toolCall.locations ?? []).map((location) => path.resolve(cwd, location.path));
     if (files.some((file) => isNeverRead(file) || isDenied(policy, file))) return answer("reject_once");
     if (!options.edits && changing.has(toolCall.kind ?? "")) return answer("reject_once");
+    if (options.brokered && ownTools.has(toolCall.kind)) return answer("reject_once");
     const preview = describe(toolCall, secrets);
     if (preview.length > maxPreview) return answer("reject_once");
     const key = JSON.stringify([toolCall.kind, files, preview]);
