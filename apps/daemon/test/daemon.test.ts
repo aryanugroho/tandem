@@ -172,7 +172,7 @@ describe("access", () => {
 
   it("has default locations in the user's home", () => {
     // Away from the real data folder, where a folder may have been picked.
-    // Tandem's own files are beside its data, never in a folder the user keeps.
+    // Tandem's own files are beside its data until a folder is chosen, then in a hidden folder inside it.
     const none = path.join(root, "none");
     expect(defaultPaths({ TANDEM_DATA: none })).toEqual({ dataDirectory: none, storageRoot: `${none} Files` });
     expect(defaultPaths({}).dataDirectory).toContain("Application Support");
@@ -181,7 +181,7 @@ describe("access", () => {
     const data = mkdtempSync(path.join(root, "picked-"));
     const picked = mkdtempSync(path.join(root, "workspace-"));
     writeFileSync(path.join(data, "storage-folder"), picked);
-    expect(defaultPaths({ TANDEM_DATA: data })).toEqual({ dataDirectory: data, storageRoot: `${data} Files`, workspaceRoot: picked });
+    expect(defaultPaths({ TANDEM_DATA: data })).toEqual({ dataDirectory: data, storageRoot: path.join(picked, ".tandem"), workspaceRoot: picked });
     expect(defaultPaths({ TANDEM_DATA: data, TANDEM_STORAGE: "/s" }).storageRoot).toBe("/s");
   });
 });
@@ -1881,8 +1881,9 @@ describe("choosing the storage folder", () => {
     expect(await shown()).toBeNull();
     expect(await ask({ path: picked })).toEqual({ status: 200, body: { root: picked } });
     expect(await shown()).toBe(picked);
-    // Tandem's own folder cannot be the one the user keeps their work in.
-    expect((await ask({ path: path.join(own, "Tandem") })).status).toBe(400);
+    // Tandem's own folder, inside theirs, cannot be the one the user keeps their work in.
+    mkdirSync(path.join(picked, ".tandem"));
+    expect((await ask({ path: path.join(picked, ".tandem") })).status).toBe(400);
     expect((await ask({ path: "relative" })).status).toBe(400);
     expect((await ask({})).status).toBe(400);
     await daemon.stop();

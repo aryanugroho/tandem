@@ -62,7 +62,7 @@ describe("choosing where storage goes", () => {
     const unreadable = make("unreadable");
     chmodSync(unreadable, 0o000);
 
-    for (const refused of ["relative", path.join(root, "missing"), path.join(used, "notes.txt"), "/", data, make("data", "inner"), make(".ssh"), "/usr", "/Library", locked, unreadable]) {
+    for (const refused of ["relative", path.join(root, "missing"), path.join(used, "notes.txt"), "/", data, make("data", "inner"), make(".ssh"), make(".tandem"), make("kept", ".tandem", "inner"), "/usr", "/Library", locked, unreadable]) {
       expect(chooseStorage(data, refused, denied)).toBeUndefined();
     }
     expect(chosenStorage(data)).toBe(ours);

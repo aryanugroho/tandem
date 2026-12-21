@@ -867,6 +867,7 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
               projects={projects}
               page={settings}
               pickFolder={pickFolder}
+              restart={shell?.restart}
               onChanged={() => void client.projects().then(setProjects, fail)}
               onError={fail}
               onPage={setSettings}

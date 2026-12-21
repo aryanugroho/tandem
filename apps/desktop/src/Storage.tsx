@@ -21,7 +21,7 @@ function Always({ title, about }: { title: string; about: string }) {
   );
 }
 
-export function Storage({ client, pickFolder, onImport, onError }: { client: Client; pickFolder(): Promise<string | null>; onImport(): void; onError(cause: unknown): void }) {
+export function Storage({ client, pickFolder, restart, onImport, onError }: { client: Client; pickFolder(): Promise<string | null>; restart?: (() => Promise<void>) | undefined; onImport(): void; onError(cause: unknown): void }) {
   const [use, setUse] = useState<StorageUse>();
   useEffect(() => void client.storage().then(setUse, onError), [client, onError]);
   const [keep, setKeep] = useState<number>();
@@ -41,6 +41,8 @@ export function Storage({ client, pickFolder, onImport, onError }: { client: Cli
     const folder = await pickFolder();
     if (!folder) return;
     await client.chooseStorage(folder);
+    // The daemon opens its own folder, inside this one, as it starts.
+    await restart?.();
     setUse(await client.storage());
   };
   if (!use) return <p className="text-ui-meta text-ink-2">Measuring your folder…</p>;
@@ -52,7 +54,7 @@ export function Storage({ client, pickFolder, onImport, onError }: { client: Cli
           <div className="min-w-[200px] flex-1">
             <h3 className="text-ui-strong break-all">{use.root ? tilde(use.root) : "No folder chosen yet"}</h3>
             <p className="text-ui-meta text-ink-2">
-              {use.root ? `${byteSize(use.used)} used · ${byteSize(use.free)} free on this disk` : "Choose a folder you already use. Tandem reads it as it is and adds nothing to it."}
+              {use.root ? `${byteSize(use.used)} used · ${byteSize(use.free)} free on this disk` : "Choose a folder you already use. Tandem reads it as it is and keeps its own files in a hidden .tandem folder inside it."}
             </p>
           </div>
           <button type="button" className={button} onClick={() => void chooseFolder().catch(onError)}>
@@ -74,7 +76,7 @@ export function Storage({ client, pickFolder, onImport, onError }: { client: Cli
           ))}
         </ul>
         <p className="flex flex-wrap items-center gap-space-2 border-t border-line pt-space-3 text-ui-meta text-ink-2">
-          Tandem keeps its own memory, artifacts and checkouts in <span className="selectable font-mono break-all">{tilde(use.own)}</span>, apart from your folder.
+          Tandem keeps its own memory, artifacts and checkouts in <span className="selectable font-mono break-all">{tilde(use.own)}</span>, hidden. Choosing another folder restarts Tandem and starts fresh there.
           <button type="button" className={button} onClick={() => void client.revealStorage().catch(onError)}>
             <FolderOpen size={14} aria-hidden="true" />
             Reveal in Finder

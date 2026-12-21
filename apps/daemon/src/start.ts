@@ -27,8 +27,8 @@ export const defaultModel = "anthropic:claude-sonnet-5-5";
 export function defaultPaths(env: NodeJS.ProcessEnv = process.env) {
   const dataDirectory = env["TANDEM_DATA"] ?? path.join(homedir(), "Library", "Application Support", "Tandem");
   const workspaceRoot = chosenStorage(dataDirectory);
-  // Tandem's own files are not in a folder the user keeps, and nothing is put in theirs.
-  return { dataDirectory, storageRoot: env["TANDEM_STORAGE"] ?? `${dataDirectory} Files`, ...(workspaceRoot ? { workspaceRoot } : {}) };
+  // Everything Tandem keeps goes in one hidden folder inside the user's; until one is chosen, beside the data.
+  return { dataDirectory, storageRoot: env["TANDEM_STORAGE"] ?? (workspaceRoot ? path.join(workspaceRoot, ".tandem") : `${dataDirectory} Files`), ...(workspaceRoot ? { workspaceRoot } : {}) };
 }
 
 export type StartOptions = ReturnType<typeof defaultPaths> & {
@@ -105,7 +105,7 @@ export async function start(options: StartOptions) {
   const signIns = vault ? { oauth: (server: McpServer) => keychainKeep(vault, serverKey(server)) } : {};
   const host = { home: path.join(agentHomes, "mcp"), denied, secret: options.secret ?? keychain, env, ...signIns };
   const mcp = createMcpService({ file: path.join(dataDirectory, "mcp.json"), host, store, storageRoot: storage, browse: options.browse ?? openPage });
-  const handle = createApp({ store, storageRoot: storage, workspaceRoot, chooseStorage: (folder) => chooseStorage(dataDirectory, folder, [...denied, storage]), browse: options.browse ?? openPage, importRoots: defaultRoots(options.userHome ?? homedir()), denied, agentHomes, provider, model, mcp, agentsFile, providers, permissions, ...(options.fetch ? { fetch: options.fetch } : {}), ...(options.converter ? { converter: options.converter } : {}), bot: createBot(path.join(dataDirectory, "bot.json")), ...(options.clock ? { clock: options.clock } : {}), ...(options.gh ? { gh: options.gh } : {}), ...(options.install ? { install: options.install } : {}), quota: createQuota(store, permissions), customFile: path.join(dataDirectory, "custom-agents.json"), secret: host.secret, ...open, ...agents });
+  const handle = createApp({ store, storageRoot: storage, workspaceRoot, chooseStorage: (folder) => chooseStorage(dataDirectory, folder, denied), browse: options.browse ?? openPage, importRoots: defaultRoots(options.userHome ?? homedir()), denied, agentHomes, provider, model, mcp, agentsFile, providers, permissions, ...(options.fetch ? { fetch: options.fetch } : {}), ...(options.converter ? { converter: options.converter } : {}), bot: createBot(path.join(dataDirectory, "bot.json")), ...(options.clock ? { clock: options.clock } : {}), ...(options.gh ? { gh: options.gh } : {}), ...(options.install ? { install: options.install } : {}), quota: createQuota(store, permissions), customFile: path.join(dataDirectory, "custom-agents.json"), secret: host.secret, ...open, ...agents });
   // Unref'd: only the server keeps the daemon alive.
   const timer = setInterval(() => {
     try {

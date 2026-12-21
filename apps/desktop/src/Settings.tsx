@@ -90,6 +90,7 @@ type Props = {
   projects: Project[];
   page: SettingsPage;
   pickFolder(): Promise<string | null>;
+  restart?: (() => Promise<void>) | undefined;
   onChanged(): void;
   onError(cause: unknown): void;
   onPage(page: SettingsPage): void;
@@ -103,7 +104,7 @@ const tabs = {
 } as const;
 type Tab = keyof typeof tabs;
 
-export function SettingsScreen({ client, projects, page, pickFolder, onChanged, onError, onPage }: Props) {
+export function SettingsScreen({ client, projects, page, pickFolder, restart, onChanged, onError, onPage }: Props) {
   const [tab, setTab] = useState<Tab>(page.tab ?? "general");
   // Each time a page is asked for with a tab, show that tab.
   useEffect(() => void (page.tab && setTab(page.tab)), [page]);
@@ -147,7 +148,7 @@ export function SettingsScreen({ client, projects, page, pickFolder, onChanged, 
   }
   if (!project && page.app === "storage") {
     const toImport = () => onPage({ projectId: null, app: "import" });
-    return appPage("Storage", "The folder you already keep your work in. Tandem reads it as it is and adds nothing to it.", <Storage client={client} pickFolder={pickFolder} onImport={toImport} onError={onError} />);
+    return appPage("Storage", "The folder you already keep your work in. Everything Tandem keeps goes in one hidden .tandem folder inside it; nothing else is added.", <Storage client={client} pickFolder={pickFolder} restart={restart} onImport={toImport} onError={onError} />);
   }
   if (!project && page.app === "import") {
     return appPage("Import from other tools", "Bring work from other agents on this Mac into your storage folder, or just read it in place.", <Import client={client} onError={onError} />);

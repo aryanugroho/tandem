@@ -70,8 +70,8 @@ const systemFolders = ["/usr", "/opt", "/bin", "/sbin", "/etc", "/System", "/Lib
 const within = (folder: string, other: string) => folder === other || folder.startsWith(other + path.sep);
 
 /**
- * Remembers which folder the user keeps their work in, from the next start on. It is used as it is: Tandem adds
- * nothing to it, agents read all of it, and they change something only in a project's own folders. Nothing of
+ * Remembers which folder the user keeps their work in, from the next start on. It is used as it is: agents read all of
+ * it, and they change something only in a project's own folders. Tandem adds one hidden `.tandem` folder to it. Nothing of
  * Tandem's own, of the user's secrets or their whole home may overlap it.
  */
 export function chooseStorage(dataDirectory: string, folder: string, denied: string[]): string | undefined {
@@ -80,6 +80,8 @@ export function chooseStorage(dataDirectory: string, folder: string, denied: str
     // Followed through links, so what is checked is what agents would get.
     const root = canonicalPath(folder);
     if (within(canonicalPath(homedir()), root) || isNeverRead(root) || systemFolders.some((each) => within(root, each))) return undefined;
+    // Tandem's own folder is not a place to keep work in.
+    if (root.split(path.sep).includes(".tandem")) return undefined;
     if (denied.map((each) => canonicalPath(each)).some((each) => within(root, each) || within(each, root))) return undefined;
     // Readable and writable, and a folder: a file or a locked folder throws here and is refused.
     readdirSync(root);
@@ -92,7 +94,7 @@ export function chooseStorage(dataDirectory: string, folder: string, denied: str
   }
 }
 
-/** Tandem's own files, away from the user's folders. */
+/** Tandem's own files: the hidden folder in the user's, or beside the data until one is chosen. */
 export function openStorage(root: string): string {
   return ensureStorage(root);
 }

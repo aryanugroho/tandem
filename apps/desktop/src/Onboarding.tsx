@@ -214,7 +214,7 @@ function StorageStep({ client, shell, pickFolder, onBack, onNext }: Props & { on
           )}
         </div>
         <p className="text-ui-meta text-ink-2">
-          Nothing is added to this folder, no projects, memory or logs folders. Agents only read it, and write in a project's own folders. Tandem keeps its own notes and checkouts elsewhere on this Mac.
+          Tandem keeps its own memory, artifacts and checkouts in one hidden .tandem folder inside it, and adds nothing else. Agents only read the rest, and write in a project's own folders.
         </p>
       </div>
       {failed && (
