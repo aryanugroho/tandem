@@ -51,7 +51,7 @@ beforeAll(async () => {
     if (app === "vscode") throw new Error("not installed");
     opened.push([app, directory]);
   };
-  daemon = await start({ dataDirectory: path.join(root, "data"), storageRoot: path.join(root, "Tandem"), userHome: root, clock: () => (clockBroken ? (() => { throw new Error("no clock"); })() : now), jobsEvery: 15, provider, open, show: async (file) => void shown.push(file), browse: (url) => void browsed.push(url), keychain: keychain.run, fetch: listing, env: {} });
+  daemon = await start({ dataDirectory: path.join(root, "data"), storageRoot: path.join(root, "Tandem"), workspaceRoot: path.join(root, "Work"), userHome: root, clock: () => (clockBroken ? (() => { throw new Error("no clock"); })() : now), jobsEvery: 15, provider, open, show: async (file) => void shown.push(file), browse: (url) => void browsed.push(url), keychain: keychain.run, fetch: listing, env: {} });
 });
 afterAll(async () => {
   await daemon.stop();
@@ -145,18 +145,17 @@ describe("access", () => {
   });
 
   it("measures the storage folder and shows it in Finder", async () => {
-    // Tandem adds its folders when it needs them, and shows the user's own as they are, but not hidden ones.
-    const kept = path.join(root, "Tandem");
+    // The user's folder is shown as it is, hidden folders left out, and Tandem adds nothing to it.
+    const kept = path.join(root, "Work");
     for (const name of ["logs", "memory", "notes", ".git"]) mkdirSync(path.join(kept, name), { recursive: true });
     writeFileSync(path.join(kept, "loose.txt"), "x");
     const storage = (await call("/storage")).body;
-    expect(storage.folders.map((folder: { name: string }) => folder.name)).toEqual(expect.arrayContaining(["memory", "logs", "notes"]));
-    expect(storage.folders.map((folder: { name: string }) => folder.name)).not.toContain(".git");
-    expect(storage.folders.map((folder: { name: string }) => folder.name).indexOf("memory")).toBeLessThan(storage.folders.map((folder: { name: string }) => folder.name).indexOf("notes"));
+    expect(storage.root).toBe(kept);
+    expect(storage.folders.map((folder: { name: string }) => folder.name)).toEqual(["logs", "memory", "notes"]);
     expect(storage.used).toBeGreaterThanOrEqual(0);
     expect(storage.free).toBeGreaterThan(0);
     expect((await call("/reveal-storage", { body: { path: "/etc" } })).status).toBe(200);
-    expect(shown.pop()).toBe(storage.root);
+    expect(shown.pop()).toBe(storage.own);
   });
 
   it("shows and imports what other tools kept in the user's home", async () => {
@@ -173,13 +172,16 @@ describe("access", () => {
 
   it("has default locations in the user's home", () => {
     // Away from the real data folder, where a folder may have been picked.
-    expect(defaultPaths({ TANDEM_DATA: path.join(root, "none") }).storageRoot).toBe(path.join(homedir(), "Tandem"));
+    // Tandem's own files are beside its data, never in a folder the user keeps.
+    const none = path.join(root, "none");
+    expect(defaultPaths({ TANDEM_DATA: none })).toEqual({ dataDirectory: none, storageRoot: `${none} Files` });
     expect(defaultPaths({}).dataDirectory).toContain("Application Support");
     expect(defaultPaths({ TANDEM_DATA: "/d", TANDEM_STORAGE: "/s" })).toEqual({ dataDirectory: "/d", storageRoot: "/s" });
-    // A folder picked at the first run is used, unless the environment names another.
+    // The folder picked at the first run is the user's, and only while it is there.
     const data = mkdtempSync(path.join(root, "picked-"));
-    writeFileSync(path.join(data, "storage-folder"), "/picked");
-    expect(defaultPaths({ TANDEM_DATA: data }).storageRoot).toBe("/picked");
+    const picked = mkdtempSync(path.join(root, "workspace-"));
+    writeFileSync(path.join(data, "storage-folder"), picked);
+    expect(defaultPaths({ TANDEM_DATA: data })).toEqual({ dataDirectory: data, storageRoot: `${data} Files`, workspaceRoot: picked });
     expect(defaultPaths({ TANDEM_DATA: data, TANDEM_STORAGE: "/s" }).storageRoot).toBe("/s");
   });
 });
@@ -1773,7 +1775,7 @@ describe("providers", () => {
 });
 
 describe("choosing the storage folder", () => {
-  it("is possible only before there is work, and only for a folder that will do", async () => {
+  it("is possible at any time, and only for a folder that will do", async () => {
     const own = mkdtempSync(path.join(root, "first-"));
     const picked = path.join(own, "picked");
     mkdirSync(picked);
@@ -1782,13 +1784,12 @@ describe("choosing the storage folder", () => {
       const response = await fetch(`http://127.0.0.1:${daemon.port}/storage-folder`, { method: "POST", headers: { authorization: `Bearer ${daemon.token}` }, body: JSON.stringify(body) });
       return { status: response.status, body: (await response.json()) as any };
     };
-    // What was put into storage without a project is work too.
-    const imported = path.join(own, "Tandem", "artifacts", "imported.md");
-    mkdirSync(path.dirname(imported), { recursive: true });
-    writeFileSync(imported, "kept");
-    expect((await ask({ path: picked })).status).toBe(409);
-    rmSync(imported);
+    const shown = async () => ((await (await fetch(`http://127.0.0.1:${daemon.port}/storage`, { headers: { authorization: `Bearer ${daemon.token}` } })).json()) as any).root;
+    expect(await shown()).toBeNull();
     expect(await ask({ path: picked })).toEqual({ status: 200, body: { root: picked } });
+    expect(await shown()).toBe(picked);
+    // Tandem's own folder cannot be the one the user keeps their work in.
+    expect((await ask({ path: path.join(own, "Tandem") })).status).toBe(400);
     expect((await ask({ path: "relative" })).status).toBe(400);
     expect((await ask({})).status).toBe(400);
     await daemon.stop();

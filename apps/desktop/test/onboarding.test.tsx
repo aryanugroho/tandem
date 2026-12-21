@@ -14,7 +14,7 @@ function fake(found = [runtime("claude", "Claude Code", true, "claude"), runtime
   return {
     projects: vi.fn(async () => [] as unknown[]),
     sessions: vi.fn(async () => [] as unknown[]),
-    storage: vi.fn(async () => ({ root, used: 0, free: 0, folders: [] })),
+    storage: vi.fn(async () => ({ root, own: "/own", used: 0, free: 0, folders: [] })),
     chooseStorage: vi.fn(async (folder: string) => ({ root: (root = folder) })),
     runtimes: vi.fn(async () => found),
     addAgent: vi.fn(async (_agent: unknown) => ({ ok: true })),
@@ -132,12 +132,14 @@ describe("the first run", () => {
   it("keeps quiet with a plain icon, and says what went wrong", async () => {
     const me = userEvent.setup();
     const client = fake([]);
+    client.storage.mockResolvedValueOnce({ root: null as never, own: "/own", used: 0, free: 0, folders: [] });
     client.chooseStorage.mockRejectedValueOnce(new Error("this folder cannot hold the storage"));
     show(client, { restart: vi.fn() } as unknown as Shell, async () => "/");
     await me.click(button("Pick your companion"));
     await me.clear(screen.getByRole("textbox", { name: "Give it a name" }));
     await me.click(button("Use a plain icon"));
     expect(screen.queryByText(/Nice to meet you/)).toBeNull();
+    await screen.findByText("No folder chosen yet");
     await me.click(button("Choose…"));
     expect((await screen.findByRole("alert")).textContent).toBe("this folder cannot hold the storage");
     await me.click(button("Continue"));

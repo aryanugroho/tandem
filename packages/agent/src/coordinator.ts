@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { type AgentEvent, type AgentSettings, type GoalCheck, type Answer, type PlanCard, type QuotaReading, type Attachment, defaultAgentSettings, defaultPermissions, heldBack, maxTasksPerThread, modelFamily, parseFindings, type Permissions, type ModelProvider, type PlanTask, type ThreadTask, type ThreadWorktree, type Tool, type Variant } from "@tandem/core";
-import { addMemory, foreignEntries, listMemory, maxMemoryText, memoryFolder, memoryKinds, type Project, type Store } from "@tandem/store";
+import { addMemory, listMemory, maxMemoryText, memoryFolder, memoryKinds, type Project, type Store } from "@tandem/store";
 import {
   addWorktree,
   commitWorktree,
@@ -50,6 +50,8 @@ export type TurnOptions = {
   store: Store;
   provider: ModelProvider;
   storageRoot: string;
+  /** The folder the user keeps their work in. Agents read all of it, and change something only in a project's own folders. */
+  workspaceRoot?: string;
   /** Folders no agent may touch, such as the daemon's data directory. */
   denied?: string[];
   sessionId: string;
@@ -399,7 +401,7 @@ function threadTool(
   instructed: Policy,
 ) {
   // Read when each thread starts, so it includes what was saved earlier in this turn.
-  const known = () => ({ documents: documentsOf(options.storageRoot, project), ...(project ? { memory: listMemory(options.storageRoot, project.name), settings: store.projectSettings(project.id), brought: broughtInto(store, project.id) } : {}) });
+  const known = () => ({ documents: documentsOf(options.storageRoot, project), ...(options.workspaceRoot ? { apart: options.workspaceRoot } : {}), ...(project ? { memory: listMemory(options.storageRoot, project.name), settings: store.projectSettings(project.id), brought: broughtInto(store, project.id) } : {}) });
   const { store, provider, sessionId, runtime, mcp } = options;
   const servers = mcp?.session.servers ?? [];
 
@@ -1114,12 +1116,12 @@ export async function runTurn(asked: TurnOptions): Promise<void> {
   // With no project of its own, the bot reads every project.
   const seen: Folder[] =
     options.bot && !project ? store.projects().flatMap((each) => each.folders.map((folder): Folder => ({ ...folder, access: "ro" }))) : [];
-  const folders = [...(project?.folders ?? []), storage, ...seen];
+  // Read-only: what the user keeps there changes only through a project they made of it.
+  const workspace: Folder[] = options.workspaceRoot ? [{ path: options.workspaceRoot, access: "ro", trusted: false }] : [];
+  const folders = [...(project?.folders ?? []), storage, ...workspace, ...seen];
   // Memory is read by every later conversation and thread, so saving to it is the user's call.
   // shortcut: this covers all of projects/, artifacts too; narrow it when artifacts are written there.
   const guarded = ["memory", "projects", "attachments", path.join("artifacts", "media")].map((name) => path.join(options.storageRoot, name));
-  // What the user kept in this folder before Tandem came is theirs: a write there asks.
-  const kept = foreignEntries(options.storageRoot).map((name) => path.join(options.storageRoot, name));
   const projectId = project?.id ?? null;
   // Every thread's checkout is under here. An agent sees its own, and this project's read-only.
   const worktrees = path.join(options.storageRoot, ".worktrees");
@@ -1139,7 +1141,6 @@ export async function runTurn(asked: TurnOptions): Promise<void> {
     denied: options.denied ?? [],
     asks: options.permissions ?? defaultPermissions,
     guarded,
-    kept,
     ...(options.bot ? { bot: options.bot } : {}),
     ...(options.autofix ? { noPush: true } : {}),
   };
@@ -1223,7 +1224,7 @@ export async function runTurn(asked: TurnOptions): Promise<void> {
   };
 
   const memory = project ? listMemory(options.storageRoot, project.name) : [];
-  const { system: built, files } = buildContext(instructed, { memory, documents: documentsOf(options.storageRoot, project), ...(project ? { settings: store.projectSettings(project.id), brought: broughtInto(store, project.id) } : {}) });
+  const { system: built, files } = buildContext(instructed, { memory, ...(options.workspaceRoot ? { apart: options.workspaceRoot } : {}), documents: documentsOf(options.storageRoot, project), ...(project ? { settings: store.projectSettings(project.id), brought: broughtInto(store, project.id) } : {}) });
   if (project && memory.length) files.push(memoryFolder(options.storageRoot, project.name));
   emit(null, { type: "context", files });
   const system = options.bot ? [built, botBrief, ...(seen.length ? [`Their projects, to read:\n${seen.map((folder) => `- ${JSON.stringify(folder.path)}`).join("\n")}`] : [])].join("\n\n") : built;

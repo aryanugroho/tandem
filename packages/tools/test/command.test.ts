@@ -69,11 +69,13 @@ describe("sandboxProfile", () => {
   });
 });
 
-describe("sandboxProfile and what the user kept", () => {
-  it("keeps commands from writing what the user kept in their storage folder", () => {
-    const kept = { folders: [{ path: at("project"), access: "rw" as const, trusted: true }], rules: [], allowedHosts: [], kept: [at("project", "Cowork")] };
-    expect(sandboxProfile(kept, root, false)).toMatch(/\(deny file-write\* \(subpath "[^"]*Cowork"\)\)/);
-    expect(sandboxProfile({ ...kept, kept: [] }, root, false)).not.toContain("Cowork");
+describe("sandboxProfile folders", () => {
+  it("keeps a writable folder writable inside a read-only one, and the guarded ones closed after it", () => {
+    const profile = sandboxProfile({ folders: [{ path: at("work"), access: "ro", trusted: false }, { path: at("work", "app"), access: "rw", trusted: true }], rules: [], allowedHosts: [], guarded: [at("work", "app", "memory")] }, root, false);
+    const lines = profile.split("\n");
+    const at_ = (needle: string) => lines.findIndex((line) => line.includes(needle));
+    expect(at_(`(deny file-write* (subpath "${at("work")}"))`)).toBeLessThan(at_(`(allow file-write* (subpath "${at("work", "app")}"))`));
+    expect(lines.lastIndexOf(`(allow file-write* (subpath "${at("work", "app")}"))`)).toBeLessThan(at_(`(deny file-write* (subpath "${at("work", "app", "memory")}"))`));
   });
 });
 

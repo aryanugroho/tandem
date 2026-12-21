@@ -33,8 +33,8 @@ const matching = (folder: string, pattern: string) => `(require-all ${under(fold
 const secretFiles = [
   `/${anyCase("\\.env")}(\\.[^/]*)?$`,
   `/(${anyCase("keys")}|\\.${anyCase("ssh")}|\\.${anyCase("aws")}|\\.${anyCase("gnupg")})(/|$)`,
-  `/(${anyCase("\\.netrc")}|${anyCase("\\.npmrc")}|${anyCase("id_")}[^/]*)$`,
-  `\\.(${anyCase("pem")}|${anyCase("key")}|${anyCase("p12")}|${anyCase("pfx")})$`,
+  `/(${anyCase("\\.netrc")}|${anyCase("\\.npmrc")}|${anyCase("\\.git-credentials")}|${anyCase("\\.pgpass")}|${anyCase("\\.dev\\.vars")}|${anyCase("credentials\\.json")}|${anyCase("service-account")}[^/]*\\.${anyCase("json")}|${anyCase("id_")}[^/]*)$`,
+  `\\.(${anyCase("pem")}|${anyCase("key")}|${anyCase("p12")}|${anyCase("pfx")}|${anyCase("tfstate")})$`,
 ];
 const templates = `/${anyCase("\\.env")}\\.(${anyCase("example")}|${anyCase("sample")}|${anyCase("template")})$`;
 
@@ -93,7 +93,10 @@ function folderRules(policy: Policy, extra: string[]): string[] {
     ...closed.map((folder) => `(deny file-read* file-write* ${under(folder)})`),
     ...open(folders).map((folder) => `(allow file-read* ${under(folder)})`),
     ...open(writable).map((folder) => `(allow file-write* ${under(folder)})`),
-    ...[...readOnly, ...(policy.guarded ?? []), ...(policy.kept ?? [])].map((folder) => `(deny file-write* ${under(folder)})`),
+    ...readOnly.map((folder) => `(deny file-write* ${under(folder)})`),
+    // A writable folder inside a read-only one (a project in the folder the user keeps their work in) stays writable.
+    ...writable.filter((folder) => readOnly.some((outer) => isInside(resolved(outer), resolved(folder)))).map((folder) => `(allow file-write* ${under(folder)})`),
+    ...(policy.guarded ?? []).map((folder) => `(deny file-write* ${under(folder)})`),
     ...writable.flatMap((folder) => protectedFiles.map((pattern) => `(deny file-write* ${matching(folder, pattern)})`)),
     ...folders.flatMap((folder) => [
       ...secretFiles.map((pattern) => `(deny file-read* file-write* ${matching(folder, pattern)})`),

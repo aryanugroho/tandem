@@ -6,7 +6,7 @@ import path from "node:path";
 import { type Attachment, type ImportMode, maxAttachmentBytes, maxAttachmentsPerMessage, mediaKeepDays } from "@tandem/core";
 import type { Roots } from "@tandem/importers";
 import { createImports } from "./imports.ts";
-import { holdsWork, storageUse } from "./storage.ts";
+import { storageUse } from "./storage.ts";
 import { type Contender, findInstructions, findProgram, installPackage, type PreparedRuntime, type Runtime, runtimes as installable, type SteerKind, runAcp, signInCommand, runTurn, type TurnOptions } from "@tandem/agent";
 import { type AgentEvent, type Answer, cardOf, describeSchedule, type FixKind, fixRecords, goalMet, goalSettled, goalsOf, type GoalState, parseGoal, showCheck, type HatName, hatOf, isHat, lastRun, type ModelProvider, nextRun, parseSchedule, type ProjectSettings, replyLanguages, type UndoMode, type WatchEvent, type WatchKind, watchKinds } from "@tandem/core";
 import { isModelSpec, type KeyName, providerNames, voiceProviders } from "@tandem/providers";
@@ -51,8 +51,11 @@ import { type Handler, HttpError, sendJson } from "./server.ts";
 
 export type AppOptions = {
   store: Store;
+  /** Where Tandem keeps its own files: memory, artifacts, attachments and the threads' checkouts. */
   storageRoot: string;
-  /** Saves where storage goes from the next start on; nothing where the folder will not do. */
+  /** The folder the user keeps their work in, if they chose one. */
+  workspaceRoot?: string | undefined;
+  /** Saves which folder the user keeps their work in from the next start on; nothing where the folder will not do. */
   chooseStorage?: (folder: string) => string | undefined;
   denied: string[];
   provider: (model?: string) => ModelProvider;
@@ -158,7 +161,7 @@ function projectFolder(value: unknown, own: string[]): Folder {
   return { path: real, access: input["access"] === "ro" ? "ro" : "rw", trusted: input["trusted"] === true };
 }
 
-export function createApp({ store, storageRoot, chooseStorage, denied, provider, model, open = openWith, show = reveal, browse, runtimes: builtIn = installable, customFile, secret, agentHomes, mcp, agentsFile, providers, permissions, fetch: sendRequest, converter, bot, clock = Date.now, quota, importRoots, gh = runGh, install = runInstall }: AppOptions): Handler & { stop(): Promise<void>; tick(): void } {
+export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseStorage, denied, provider, model, open = openWith, show = reveal, browse, runtimes: builtIn = installable, customFile, secret, agentHomes, mcp, agentsFile, providers, permissions, fetch: sendRequest, converter, bot, clock = Date.now, quota, importRoots, gh = runGh, install = runInstall }: AppOptions): Handler & { stop(): Promise<void>; tick(): void } {
   const running = new Map<string, AbortController>();
   const ends = new Set<Promise<void>>();
   /** What was asked of the user, by approval, so that stopping one thread can turn its waiting questions into a no. */
@@ -217,6 +220,8 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
   const asks = new Map<string, { sessionId: string; answer: (answer: { text: string } | "decide" | null) => void }>();
   // Keyed by plan or approval id. A client that reconnects finds what is still waiting on its session.
   const approvals = new Map<string, { sessionId: string; answer: (answer: Answer) => void }>();
+  // The folder the user keeps their work in can change while the app runs.
+  let workspaceRoot = chosen;
   const imports = createImports(store, storageRoot, importRoots);
   const activity = createActivity();
   const owner = firstName();
@@ -287,6 +292,7 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
         ...(store.isBot(sessionId) ? { bot: bot.rules() } : {}),
         store,
         storageRoot,
+        ...(workspaceRoot ? { workspaceRoot } : {}),
         denied,
         sessionId,
         text: message,
@@ -758,15 +764,14 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
       case "GET home":
         return sendJson(response, 200, { ...activity.home(store), name: owner });
       case "GET storage":
-        return sendJson(response, 200, await storageUse(storageRoot));
+        return sendJson(response, 200, await storageUse(workspaceRoot, storageRoot));
       case "POST storage-folder": {
-        // Only before there is anything to leave behind.
-        if (store.projects().length || store.sessions().length || holdsWork(storageRoot)) throw new HttpError(409, "storage already holds work");
         const root = chooseStorage?.(text((await readBody(request))["path"], "path"));
-        if (!root) throw new HttpError(400, "this folder cannot hold the storage");
+        if (!root) throw new HttpError(400, "this folder cannot be used");
+        workspaceRoot = root;
         return sendJson(response, 200, { root });
       }
-      // Always the storage folder, whatever is asked.
+      // Always Tandem's own folder, whatever is asked.
       case "POST reveal-storage":
         await show(storageRoot);
         return sendJson(response, 200, {});

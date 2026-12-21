@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import type { StorageUse } from "@tandem/core";
-import { ensureStorage, storageDirectories } from "@tandem/store";
+import { ensureStorage } from "@tandem/store";
 import { canonicalPath, isNeverRead } from "@tandem/tools";
 
 /** What du could measure: a folder it cannot read, or one that is gone, does not spoil the rest. */
@@ -20,16 +20,17 @@ async function measure(folders: string[]): Promise<string> {
 
 const running = new Map<string, Promise<StorageUse>>();
 
-/** The folders that are really there: Tandem's own first, then the user's, as they are. */
+/** The folders that are really there, as they are. */
 function foldersIn(root: string): string[] {
-  const present = readdirSync(root, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
-  const own: readonly string[] = storageDirectories;
-  // shortcut: a dozen folders is what a storage folder holds; the page shows the first 40 and does not say more exist.
-  const others = present.filter((name) => !own.includes(name) && !(name.startsWith(".") && name !== ".worktrees")).sort();
-  return [...storageDirectories.filter((name) => present.includes(name)), ...others].slice(0, 40);
+  // shortcut: a dozen folders is what a folder like this holds; the page shows the first 40 and does not say more exist.
+  return readdirSync(root, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
+    .map((entry) => entry.name)
+    .sort()
+    .slice(0, 40);
 }
 
-async function read(root: string): Promise<StorageUse> {
+async function read(root: string, own: string): Promise<StorageUse> {
   const names = foldersIn(root);
   // du prints in the order it was asked, and leaves out a folder that went away meanwhile.
   const folders = (names.length ? await measure(names.map((name) => path.join(root, name))) : "")
@@ -40,14 +41,16 @@ async function read(root: string): Promise<StorageUse> {
       return { name: path.basename(folder!), bytes: Number(kilobytes) * 1024 };
     });
   const disk = await statfs(root);
-  return { root, folders, used: folders.reduce((sum, folder) => sum + folder.bytes, 0), free: disk.bavail * disk.bsize };
+  return { root, own, folders, used: folders.reduce((sum, folder) => sum + folder.bytes, 0), free: disk.bavail * disk.bsize };
 }
 
-/** How much the storage folder holds, folder by folder, and how much room its disk has left. */
-export function storageUse(root: string): Promise<StorageUse> {
+/** How much the folder holds, folder by folder, and how much room its disk has left. `own` is where Tandem keeps its own files. */
+export function storageUse(root: string | undefined, own: string): Promise<StorageUse> {
+  const none = { root: null, own, folders: [], used: 0, free: 0 };
+  if (!root) return Promise.resolve(none);
   // Coming back to the page while it is still being measured does not measure twice.
   let use = running.get(root);
-  if (!use) running.set(root, (use = read(root).finally(() => running.delete(root))));
+  if (!use) running.set(root, (use = read(root, own).catch(() => none).finally(() => running.delete(root))));
   return use;
 }
 
@@ -56,7 +59,9 @@ const chosenIn = (dataDirectory: string) => path.join(dataDirectory, "storage-fo
 /** The storage folder the user picked, if they picked one. */
 export function chosenStorage(dataDirectory: string): string | undefined {
   const file = chosenIn(dataDirectory);
-  return existsSync(file) ? readFileSync(file, "utf8").trim() || undefined : undefined;
+  const folder = existsSync(file) ? readFileSync(file, "utf8").trim() : "";
+  // A folder that has gone is not used: nothing of Tandem's lives there.
+  return folder && existsSync(folder) ? folder : undefined;
 }
 
 /** Where programs live: a folder agents may write must not be one of these, or a command could replace a tool the daemon runs. */
@@ -64,20 +69,10 @@ const systemFolders = ["/usr", "/opt", "/bin", "/sbin", "/etc", "/System", "/Lib
 
 const within = (folder: string, other: string) => folder === other || folder.startsWith(other + path.sep);
 
-const contents = (folder: string) => readdirSync(folder).filter((name) => name !== ".DS_Store");
-
 /**
- * Whether anything was put into storage yet, imports and memory included.
- * shortcut: a user folder that already has projects/, memory/ and the like counts as work, so it cannot be moved away from; narrow it when someone hits that.
- */
-export function holdsWork(root: string): boolean {
-  return storageDirectories.some((name) => existsSync(path.join(root, name)) && contents(path.join(root, name)).length > 0);
-}
-
-/**
- * Remembers where to keep storage from the next start on. A folder the user already has is used as it is: nothing is
- * added to it until Tandem needs it, and what was there is read like the rest. Agents ask before they change it
- * (see foreignEntries). Nothing of Tandem's own, of the user's secrets or their whole home may overlap it.
+ * Remembers which folder the user keeps their work in, from the next start on. It is used as it is: Tandem adds
+ * nothing to it, agents read all of it, and they change something only in a project's own folders. Nothing of
+ * Tandem's own, of the user's secrets or their whole home may overlap it.
  */
 export function chooseStorage(dataDirectory: string, folder: string, denied: string[]): string | undefined {
   if (!path.isAbsolute(folder)) return undefined;
@@ -97,12 +92,7 @@ export function chooseStorage(dataDirectory: string, folder: string, denied: str
   }
 }
 
-/** A picked folder that has gone is said plainly: starting elsewhere would split the user's work in two. */
-export function openStorage(dataDirectory: string, root: string): string {
-  try {
-    return ensureStorage(root);
-  } catch (error) {
-    if (chosenStorage(dataDirectory) !== root) throw error;
-    throw new Error(`The storage folder ${root} cannot be opened. Reconnect its drive, or delete ${chosenIn(dataDirectory)} to go back to ~/Tandem.`);
-  }
+/** Tandem's own files, away from the user's folders. */
+export function openStorage(root: string): string {
+  return ensureStorage(root);
 }

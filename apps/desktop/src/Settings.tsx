@@ -97,7 +97,7 @@ type Props = {
 
 const tabs = {
   general: ["General", "Settings for this project only. Anything not set here uses the app setting."],
-  folders: ["Folders", "Threads in this project can work in these folders. Your storage folder is always one of them."],
+  folders: ["Folders", "Threads in this project can work in these folders. Tandem's own folder for this project's memory and files is always included."],
   mcp: ["MCP servers", "Which MCP servers threads in this project can use."],
   memory: ["Memory", "What Tandem remembers about this project. Threads read it before they start."],
 } as const;
@@ -147,7 +147,7 @@ export function SettingsScreen({ client, projects, page, pickFolder, onChanged, 
   }
   if (!project && page.app === "storage") {
     const toImport = () => onPage({ projectId: null, app: "import" });
-    return appPage("Storage", "One folder holds everything Tandem keeps. Every chat and project can use it by default.", <Storage client={client} onImport={toImport} onError={onError} />);
+    return appPage("Storage", "The folder you already keep your work in. Tandem reads it as it is and adds nothing to it.", <Storage client={client} pickFolder={pickFolder} onImport={toImport} onError={onError} />);
   }
   if (!project && page.app === "import") {
     return appPage("Import from other tools", "Bring work from other agents on this Mac into your storage folder, or just read it in place.", <Import client={client} onError={onError} />);

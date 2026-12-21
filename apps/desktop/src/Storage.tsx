@@ -5,7 +5,6 @@ import type { Client } from "./api.ts";
 import { Toggle } from "./parts.tsx";
 import { byteSize, tilde } from "./view.ts";
 
-const chips = ["Default context", "In scope for every chat and project", "Trusted"];
 const label = (days: number) => (days === 365 ? "1 year" : `${days} days`);
 const neverRead = [".env", "*.pem", "keys/", "id_*"];
 const button = "flex h-[28px] items-center gap-space-2 rounded-radius-md border border-line px-space-3";
@@ -22,7 +21,7 @@ function Always({ title, about }: { title: string; about: string }) {
   );
 }
 
-export function Storage({ client, onImport, onError }: { client: Client; onImport(): void; onError(cause: unknown): void }) {
+export function Storage({ client, pickFolder, onImport, onError }: { client: Client; pickFolder(): Promise<string | null>; onImport(): void; onError(cause: unknown): void }) {
   const [use, setUse] = useState<StorageUse>();
   useEffect(() => void client.storage().then(setUse, onError), [client, onError]);
   const [keep, setKeep] = useState<number>();
@@ -38,35 +37,34 @@ export function Storage({ client, onImport, onError }: { client: Client; onImpor
   // Files that would go are counted first, and the user says yes: they cannot be brought back.
   const choose = (days: number) =>
     client.saveHousekeeping(days, true).then((look) => (look.removed > 0 ? setAsking({ days, count: look.removed }) : save(days)), onError);
-  if (!use) return <p className="text-ui-meta text-ink-2">Measuring the storage folder…</p>;
+  const chooseFolder = async () => {
+    const folder = await pickFolder();
+    if (!folder) return;
+    await client.chooseStorage(folder);
+    setUse(await client.storage());
+  };
+  if (!use) return <p className="text-ui-meta text-ink-2">Measuring your folder…</p>;
   return (
     <>
       <section aria-label="Storage folder" className="flex flex-col gap-space-3 rounded-radius-ml border border-line p-space-4">
         <div className="flex flex-wrap items-center gap-space-3">
           <HardDrive size={20} className="shrink-0 text-accent" aria-hidden="true" />
           <div className="min-w-[200px] flex-1">
-            <h3 className="text-ui-strong break-all">{tilde(use.root)}</h3>
+            <h3 className="text-ui-strong break-all">{use.root ? tilde(use.root) : "No folder chosen yet"}</h3>
             <p className="text-ui-meta text-ink-2">
-              {byteSize(use.used)} used · {byteSize(use.free)} free on this disk
+              {use.root ? `${byteSize(use.used)} used · ${byteSize(use.free)} free on this disk` : "Choose a folder you already use. Tandem reads it as it is and adds nothing to it."}
             </p>
           </div>
-          <button type="button" className={button} onClick={() => void client.revealStorage().catch(onError)}>
-            <FolderOpen size={14} aria-hidden="true" />
-            Reveal in Finder
+          <button type="button" className={button} onClick={() => void chooseFolder().catch(onError)}>
+            <Folder size={14} aria-hidden="true" />
+            Choose…
           </button>
           <button type="button" className={button} onClick={onImport}>
             <ImportIcon size={14} aria-hidden="true" />
             Import…
           </button>
         </div>
-        <ul className="flex flex-wrap gap-space-2">
-          {chips.map((chip) => (
-            <li key={chip} className="rounded-radius-full bg-accent-bg px-space-2 text-ui-meta text-accent">
-              {chip}
-            </li>
-          ))}
-        </ul>
-        <ul className="flex flex-wrap gap-space-4 border-t border-line pt-space-3">
+        <ul aria-label="Folders inside" className="flex flex-wrap gap-space-4 border-t border-line pt-space-3">
           {use.folders.map((folder) => (
             <li key={folder.name} className="flex items-center gap-space-1">
               <Folder size={14} className="text-ink-2" aria-hidden="true" />
@@ -75,12 +73,19 @@ export function Storage({ client, onImport, onError }: { client: Client; onImpor
             </li>
           ))}
         </ul>
+        <p className="flex flex-wrap items-center gap-space-2 border-t border-line pt-space-3 text-ui-meta text-ink-2">
+          Tandem keeps its own memory, artifacts and checkouts in <span className="selectable font-mono break-all">{tilde(use.own)}</span>, apart from your folder.
+          <button type="button" className={button} onClick={() => void client.revealStorage().catch(onError)}>
+            <FolderOpen size={14} aria-hidden="true" />
+            Reveal in Finder
+          </button>
+        </p>
       </section>
       <section aria-label="Access" className="flex flex-col gap-space-2">
         <h3 className="text-ui-label text-ink-2">Access</h3>
         <div className="flex flex-col divide-y divide-line rounded-radius-ml border border-line">
-          <Always title="New projects get this folder" about="As context, in scope and trusted. You can't remove it from a project." />
-          <Always title="Chats without a project get it too" about="They can read and write here, but not in project folders." />
+          <Always title="Agents can read all of it" about="Every folder inside, as deep as it goes. Instruction files in it are not taken as conventions." />
+          <Always title="Agents change nothing here by themselves" about="A project made from a folder inside it is where they write." />
           <div className="flex flex-wrap items-center justify-between gap-space-3 p-space-3">
             <div>
               <p>Never read</p>

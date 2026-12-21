@@ -120,7 +120,7 @@ function fakeClient(overrides: Partial<Client> = {}) {
     search: vi.fn(async (_query: string, _projectId: string | null, _signal?: AbortSignal): Promise<SearchResults> => ({ chats: [], threads: [], files: [], memory: [] })),
     revealFile: vi.fn(async (_projectId: string, _path: string) => ({})),
     preview: vi.fn(async (path: string, _projectId: string | null) => ({ name: path.split("/").at(-1)!, kind: "text" as const, size: 12, text: "one\ntwo\n" })),
-    storage: vi.fn(async (): Promise<StorageUse> => ({ root: "/Users/me/Tandem", used: 3 * 1024 ** 3, free: 142 * 1024 ** 3, folders: [{ name: "projects", bytes: 2048 }] })),
+    storage: vi.fn(async (): Promise<StorageUse> => ({ root: "/Users/me/Work", own: "/Users/me/Library/Application Support/Tandem Files", used: 3 * 1024 ** 3, free: 142 * 1024 ** 3, folders: [{ name: "projects", bytes: 2048 }] })),
     revealStorage: vi.fn(async () => ({})),
     chooseStorage: vi.fn(async () => ({ root: "/Volumes/work" })),
     artifacts: vi.fn(async (): Promise<Artifact[]> => []),
@@ -3389,7 +3389,8 @@ describe("storage", () => {
     await me.click(await screen.findByRole("button", { name: "Settings" }));
     await me.click(screen.getByRole("button", { name: "Storage" }));
     await screen.findByText("3.0 GB used · 142.0 GB free on this disk");
-    screen.getByRole("heading", { name: "~/Tandem" });
+    screen.getByRole("heading", { name: "~/Work" });
+    screen.getByText("~/Library/Application Support/Tandem Files");
     screen.getByText("projects/");
     screen.getByText("2 KB");
     for (const each of screen.getAllByRole("switch")) {
@@ -3401,6 +3402,24 @@ describe("storage", () => {
     await screen.findByText("no Finder");
     await me.click(screen.getByRole("button", { name: "Reveal in Finder" }));
     expect(fake.client.revealStorage).toHaveBeenCalledTimes(2);
+  });
+
+  it("picks another folder, and says when none is chosen yet", async () => {
+    const fake = fakeClient();
+    fake.client.storage.mockResolvedValueOnce({ root: null, own: "/own", used: 0, free: 0, folders: [] });
+    const picked = vi.fn(async () => "/Users/me/Agent");
+    const me = userEvent.setup();
+    render(<App client={fake.client} pickFolder={picked} />);
+    await me.click(await screen.findByRole("button", { name: "Settings" }));
+    await me.click(screen.getByRole("button", { name: "Storage" }));
+    await screen.findByRole("heading", { name: "No folder chosen yet" });
+    await me.click(screen.getByRole("button", { name: "Choose…" }));
+    expect(fake.client.chooseStorage).toHaveBeenCalledWith("/Users/me/Agent");
+    await screen.findByRole("heading", { name: "~/Work" });
+    // Closing the picker changes nothing.
+    picked.mockResolvedValueOnce(null as never);
+    await me.click(screen.getByRole("button", { name: "Choose…" }));
+    expect(fake.client.chooseStorage).toHaveBeenCalledTimes(1);
   });
 
   it("keeps media for ever until a time is chosen, and says how many files went", async () => {

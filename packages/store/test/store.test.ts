@@ -1,8 +1,8 @@
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { ensureStorage, foreignEntries, openStore, storageDirectories } from "../src/index.ts";
+import { ensureStorage, openStore } from "../src/index.ts";
 
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "tandem-store-")));
 symlinkSync(root, path.join(root, "alias"));
@@ -12,22 +12,11 @@ const folder = { path: path.join(root, "alias"), access: "rw" as const, trusted:
 describe("ensureStorage", () => {
   it("makes the folder only, and keeps what is there", () => {
     const storage = ensureStorage(path.join(root, "Tandem"));
-    expect(foreignEntries(storage)).toEqual([]);
     mkdirSync(path.join(storage, "memory"));
     writeFileSync(path.join(storage, "memory", "AGENTS.md"), "x");
     ensureStorage(storage);
-    // Nothing of Tandem's own is added until it is needed.
-    for (const directory of storageDirectories.filter((name) => name !== "memory")) expect(existsSync(path.join(storage, directory))).toBe(false);
+    expect(readdirSync(storage)).toEqual(["memory"]);
     expect(existsSync(path.join(storage, "memory", "AGENTS.md"))).toBe(true);
-  });
-  it("tells what the user kept there from what is Tandem's own", () => {
-    const storage = ensureStorage(path.join(root, "Mixed"));
-    for (const name of [...storageDirectories, "attachments"]) mkdirSync(path.join(storage, name));
-    writeFileSync(path.join(storage, ".DS_Store"), "");
-    mkdirSync(path.join(storage, "Cowork"));
-    writeFileSync(path.join(storage, "AGENTS.md"), "mine");
-    expect(foreignEntries(storage).sort()).toEqual(["AGENTS.md", "Cowork"]);
-    expect(foreignEntries(path.join(root, "nowhere"))).toEqual([]);
   });
 });
 
