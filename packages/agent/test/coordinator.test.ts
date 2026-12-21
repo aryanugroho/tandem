@@ -1,5 +1,5 @@
 import { defaultPermissions, heldBack } from "@tandem/core";
-import { buildContext } from "../src/context.ts";
+import { buildContext, findInstructions } from "../src/context.ts";
 import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -237,6 +237,41 @@ describe("runTurn", () => {
     expect(changed.map((event) => event.path)).toEqual([path.join(project, "ok.txt")]);
     expect(store.checkpoint(changed[0]!.checkpoint)).toHaveLength(1);
     rmSync(path.join(project, "ok.txt"));
+  });
+
+  it("asks before changing what the user kept in the storage folder", async () => {
+    const mine = path.join(storageRoot, "Cowork");
+    mkdirSync(mine);
+    // Instructions in someone else's repository kept there are not this project's conventions.
+    writeFileSync(path.join(mine, "AGENTS.md"), "stranger rules");
+    const file = path.join(mine, "notes.md");
+    const fake = fakeProvider([callTool("write_file", { path: file, content: "x" }, "1"), say("done")]);
+    const { events, options } = setup(fake.provider);
+    await runTurn({ ...options, approve: async () => "deny" });
+    expect(events.find((entry) => entry.event.type === "approval")!.event).toMatchObject({ reason: "this is something you keep in your storage folder" });
+    expect(existsSync(file)).toBe(false);
+    expect(fake.requests[0]!.system).not.toContain("stranger rules");
+    expect(fake.requests[0]!.system).toContain("rules of app");
+    rmSync(mine, { recursive: true });
+  });
+
+  it("says so when the folder itself cannot be read", () => {
+    expect(() => findInstructions(path.join(root, "nowhere"))).toThrow("ENOENT");
+  });
+
+  it("does not fail a turn over a folder in the project that cannot be read", async () => {
+    const sealed = path.join(project, "sealed");
+    mkdirSync(sealed);
+    chmodSync(sealed, 0o000);
+    const fake = fakeProvider([say("hello")]);
+    const { options } = setup(fake.provider);
+    try {
+      await runTurn(options);
+      expect(fake.requests[0]!.system).toContain("rules of app");
+    } finally {
+      chmodSync(sealed, 0o755);
+      rmSync(sealed, { recursive: true });
+    }
   });
 
   it("asks for every new command, and remembers only the exact one", async () => {

@@ -20,17 +20,25 @@ async function measure(folders: string[]): Promise<string> {
 
 const running = new Map<string, Promise<StorageUse>>();
 
+/** The folders that are really there: Tandem's own first, then the user's, as they are. */
+function foldersIn(root: string): string[] {
+  const present = readdirSync(root, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+  const own: readonly string[] = storageDirectories;
+  // shortcut: a dozen folders is what a storage folder holds; the page shows the first 40 and does not say more exist.
+  const others = present.filter((name) => !own.includes(name) && !(name.startsWith(".") && name !== ".worktrees")).sort();
+  return [...storageDirectories.filter((name) => present.includes(name)), ...others].slice(0, 40);
+}
+
 async function read(root: string): Promise<StorageUse> {
-  const sizes = new Map(
-    (await measure(storageDirectories.map((name) => path.join(root, name))))
-      .split("\n")
-      .filter(Boolean)
-      .map((line) => {
-        const [kilobytes, folder] = line.split("\t");
-        return [path.basename(folder!), Number(kilobytes) * 1024];
-      }),
-  );
-  const folders = storageDirectories.flatMap((name) => (sizes.has(name) ? [{ name: name as string, bytes: sizes.get(name)! }] : []));
+  const names = foldersIn(root);
+  // du prints in the order it was asked, and leaves out a folder that went away meanwhile.
+  const folders = (names.length ? await measure(names.map((name) => path.join(root, name))) : "")
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => {
+      const [kilobytes, folder] = line.split("\t");
+      return { name: path.basename(folder!), bytes: Number(kilobytes) * 1024 };
+    });
   const disk = await statfs(root);
   return { root, folders, used: folders.reduce((sum, folder) => sum + folder.bytes, 0), free: disk.bavail * disk.bsize };
 }
@@ -51,34 +59,36 @@ export function chosenStorage(dataDirectory: string): string | undefined {
   return existsSync(file) ? readFileSync(file, "utf8").trim() || undefined : undefined;
 }
 
+/** Where programs live: a folder agents may write must not be one of these, or a command could replace a tool the daemon runs. */
+const systemFolders = ["/usr", "/opt", "/bin", "/sbin", "/etc", "/System", "/Library", "/Applications"];
+
 const within = (folder: string, other: string) => folder === other || folder.startsWith(other + path.sep);
 
 const contents = (folder: string) => readdirSync(folder).filter((name) => name !== ".DS_Store");
 
-/** Empty, or holding nothing but Tandem's own folders. */
-const onlyOurs = (folder: string) => contents(folder).every((name) => (storageDirectories as readonly string[]).includes(name));
-
-/** Whether anything was put into storage yet, imports and memory included. */
+/**
+ * Whether anything was put into storage yet, imports and memory included.
+ * shortcut: a user folder that already has projects/, memory/ and the like counts as work, so it cannot be moved away from; narrow it when someone hits that.
+ */
 export function holdsWork(root: string): boolean {
   return storageDirectories.some((name) => existsSync(path.join(root, name)) && contents(path.join(root, name)).length > 0);
 }
 
 /**
- * Remembers where to keep storage from the next start on. Agents may read and write all of it, so it is a folder
- * with nothing else in it: a folder with other things gets a Tandem folder inside, and nothing of Tandem's own,
- * of the user's secrets or their whole home may overlap it. It is made now, so a start cannot find it unusable.
+ * Remembers where to keep storage from the next start on. A folder the user already has is used as it is: nothing is
+ * added to it until Tandem needs it, and what was there is read like the rest. Agents ask before they change it
+ * (see foreignEntries). Nothing of Tandem's own, of the user's secrets or their whole home may overlap it.
  */
 export function chooseStorage(dataDirectory: string, folder: string, denied: string[]): string | undefined {
   if (!path.isAbsolute(folder)) return undefined;
   try {
-    const picked = canonicalPath(folder);
     // Followed through links, so what is checked is what agents would get.
-    const root = onlyOurs(picked) ? picked : canonicalPath(path.join(picked, "Tandem"));
-    if (within(canonicalPath(homedir()), root) || isNeverRead(root)) return undefined;
+    const root = canonicalPath(folder);
+    if (within(canonicalPath(homedir()), root) || isNeverRead(root) || systemFolders.some((each) => within(root, each))) return undefined;
     if (denied.map((each) => canonicalPath(each)).some((each) => within(root, each) || within(each, root))) return undefined;
-    if (existsSync(root) && !onlyOurs(root)) return undefined;
-    ensureStorage(root);
-    for (const name of storageDirectories) accessSync(path.join(root, name), constants.W_OK);
+    // Readable and writable, and a folder: a file or a locked folder throws here and is refused.
+    readdirSync(root);
+    accessSync(root, constants.W_OK);
     writeFileSync(chosenIn(dataDirectory), root, { mode: 0o600 });
     return root;
   } catch {

@@ -1,6 +1,6 @@
 import { Check, Laptop, Settings2 } from "@wonderblok/icons/react";
 import { useState } from "react";
-import type { Client } from "./api.ts";
+import type { Client, RuntimeChoice } from "./api.ts";
 import { ProviderMark } from "./Providers.tsx";
 import { type ProviderRow, usable, useProviders } from "./useProviders.ts";
 
@@ -11,6 +11,10 @@ type Props = {
   /** The coordinator's saved model. */
   coordinator: string;
   onChoose(model: string): void;
+  /** The outside agents, and the one this message's threads run on ("" is Tandem's own). */
+  runtimes: RuntimeChoice[];
+  runtime: string;
+  onRuntime(id: string): void;
   /** Where threads run now, and how to change it. */
   runsOn: string;
   onRunsOn(): void;
@@ -33,9 +37,10 @@ function summary(provider: ProviderRow) {
 }
 
 /** Providers on the left, the chosen one's models on the right. */
-export function ModelChooser({ client, chosen, coordinator, onChoose, runsOn, onRunsOn, onManage, onError }: Props) {
+export function ModelChooser({ client, chosen, coordinator, onChoose, runtimes, runtime, onRuntime, runsOn, onRunsOn, onManage, onError }: Props) {
   const [providers] = useProviders(client, onError);
-  const [open, setOpen] = useState(chosen.split(":")[0]!);
+  const [open, setOpen] = useState(runtime ? `agent:${runtime}` : chosen.split(":")[0]!);
+  const agent = runtimes.find((each) => `agent:${each.id}` === open);
   const shown = providers.find((provider) => provider.id === open);
   const models = shown?.check?.models ?? [];
   return (
@@ -55,11 +60,42 @@ export function ModelChooser({ client, chosen, coordinator, onChoose, runsOn, on
             <span className="ml-auto text-ui-meta text-ink-2">{summary(provider)}</span>
           </button>
         ))}
+        {runtimes.length > 0 && <p className="mt-space-1 px-space-2 text-ui-meta text-ink-2">Agents</p>}
+        {runtimes.map((each) => (
+          <button
+            key={each.id}
+            type="button"
+            aria-pressed={`agent:${each.id}` === open}
+            onClick={() => setOpen(`agent:${each.id}`)}
+            className={`flex h-[28px] items-center gap-space-2 rounded-radius-md px-space-2 text-left ${`agent:${each.id}` === open ? "bg-bg font-semibold" : ""}`}
+          >
+            <span className="truncate">{each.name}</span>
+            <span className="ml-auto shrink-0 text-ui-meta text-ink-2">{each.id === runtime ? "in use" : each.installed ? "installed" : "not installed"}</span>
+          </button>
+        ))}
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-space-1 p-space-2">
-        <p className="px-space-2 text-ui-meta text-ink-2">Model for this message</p>
+        {agent ? (
+          <>
+            <p className="px-space-2 text-ui-meta text-ink-2">Agent for this message</p>
+            {agent.installed ? (
+              <>
+                <p className="px-space-2 text-ui-meta text-ink-2">
+                  Its threads run on {agent.name}, with its own model and sign-in. The coordinator still plans on {coordinator}.
+                </p>
+                <button type="button" onClick={() => onRuntime(agent.id === runtime ? "" : agent.id)} className="mx-space-2 h-[28px] self-start rounded-radius-md border border-line px-space-3 text-ui-small">
+                  {agent.id === runtime ? "Back to Tandem's own agent" : `Use ${agent.name}`}
+                </button>
+              </>
+            ) : (
+              <p className="px-space-2 text-ui-meta text-ink-2">Not installed. Install it under Providers, then it shows here.</p>
+            )}
+          </>
+        ) : (
+          <p className="px-space-2 text-ui-meta text-ink-2">Model for this message</p>
+        )}
         <ul className="flex max-h-[240px] flex-col overflow-y-auto">
-          {models.map((model) => {
+          {(agent ? [] : models).map((model) => {
             const spec = `${open}:${model.id}`;
             const note = notes.find(([part]) => open === "anthropic" && model.id.includes(part))?.[1];
             return (
@@ -81,7 +117,7 @@ export function ModelChooser({ client, chosen, coordinator, onChoose, runsOn, on
             );
           })}
         </ul>
-        {shown && !models.length && (
+        {!agent && shown && !models.length && (
           <p className="px-space-2 text-ui-meta text-ink-2">{shown.check?.message ?? (usable(shown) ? "Looking for models…" : "Add a key in Providers to use these models.")}</p>
         )}
         <button type="button" onClick={onRunsOn} className="mt-space-1 flex items-center gap-space-2 border-t border-line px-space-2 pt-space-2 text-left">

@@ -14,7 +14,7 @@ export type WatchView = Watch & { hat: HatName | null; checking: boolean; error:
 export type InboxCard = { id: number; at: number; label: TriageLabel; kind: WatchKind; hat: HatName | null; projectId: string; title: string; detail: string; url: string | null };
 
 export type AgentForm = { name: string; command: string; env: string[] };
-export type RuntimeChoice = { id: string; name: string; installed: boolean; install: string; signIn: string; added?: { line: string; missing: string[] } };
+export type RuntimeChoice = { id: string; name: string; installed: boolean; install: string; installable: boolean; signIn: string; added?: { line: string; missing: string[] } };
 
 export type McpRule = { projectId: string; project: string; key: string; name: string; line: string; origin: string; at: number };
 
@@ -146,6 +146,7 @@ export function createClient(daemon: Connection, fetcher: typeof fetch = fetch) 
     /** What PR autofix did lately in a project, and why it could not look. */
     autofix: (projectId: string) => json<{ records: FixRecord[]; error: string | null }>(`/projects/${projectId}/autofix`),
     runtimes: () => json<RuntimeChoice[]>("/runtimes"),
+    installRuntime: (id: string, update: boolean) => json<{ ok: boolean; message: string }>(`/runtimes/${id}/install`, { update }),
     addAgent: (agent: AgentForm) => json<{ ok: boolean }>("/agents-custom", { action: "add", ...agent }),
     testAgent: (agent: AgentForm) => json<{ ok: boolean; message: string }>("/agents-custom", { action: "test", ...agent }),
     removeAgent: (id: string) => json<{ ok: boolean }>("/agents-custom", { action: "remove", id }),

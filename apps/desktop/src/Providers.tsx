@@ -138,9 +138,30 @@ export function Providers({ client, onError }: { client: Client; onError(cause: 
   const [runtimes, setRuntimes] = useState<RuntimeChoice[]>([]);
   const [editing, setEditing] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  /** The agent the user is about to install or update, and what the last install said. */
+  const [asked, setAsked] = useState<{ id: string; update: boolean } | null>(null);
+  const [installing, setInstalling] = useState<string | null>(null);
+  const [told, setTold] = useState<{ id: string; ok: boolean; message: string } | null>(null);
   const readRuntimes = useCallback(() => void client.runtimes().then(setRuntimes, onError), [client, onError]);
   useEffect(readRuntimes, [readRuntimes]);
   const edited = providers.find((provider) => provider.id === editing);
+  // The user said yes on the line above the button; the daemon runs only that agent's own npm line.
+  const install = (runtime: RuntimeChoice, update: boolean) => {
+    setAsked(null);
+    setTold(null);
+    setInstalling(runtime.id);
+    client.installRuntime(runtime.id, update).then(
+      (result) => {
+        setTold({ id: runtime.id, ...result });
+        setInstalling(null);
+        readRuntimes();
+      },
+      (cause: unknown) => {
+        setInstalling(null);
+        onError(cause);
+      },
+    );
+  };
   return (
     <div className="flex flex-col gap-space-5">
       <section className="flex flex-col gap-space-2">
@@ -193,6 +214,11 @@ export function Providers({ client, onError }: { client: Client; onError(cause: 
                 </span>
               </div>
               {runtime.installed && <span className={`${chip} bg-ok-bg text-ok`}>Installed</span>}
+              {runtime.installable && (
+                <button type="button" disabled={installing !== null} aria-label={`${runtime.installed ? "Update" : "Install"} ${runtime.name}`} onClick={() => setAsked({ id: runtime.id, update: runtime.installed })} className={`${button} disabled:opacity-40`}>
+                  {installing === runtime.id ? "Working…" : runtime.installed ? "Update" : "Install"}
+                </button>
+              )}
               {runtime.added && (
                 <button type="button" aria-label={`Remove ${runtime.name}`} onClick={() => void client.removeAgent(runtime.id).then(readRuntimes, onError)} className={button}>
                   Remove
@@ -201,6 +227,24 @@ export function Providers({ client, onError }: { client: Client; onError(cause: 
             </li>
           ))}
         </ul>
+        {asked && (
+          <div role="alertdialog" aria-label="Confirm install" className="flex flex-wrap items-center gap-space-2 rounded-radius-md bg-warn-bg p-space-3">
+            <p className="selectable mr-auto text-ui-small break-all">
+              Run <span className="font-mono">{runtimes.find((runtime) => runtime.id === asked.id)!.install}{asked.update ? "@latest" : ""}</span> on this Mac?
+            </p>
+            <button type="button" onClick={() => setAsked(null)} className={button}>
+              Cancel
+            </button>
+            <button type="button" onClick={() => install(runtimes.find((runtime) => runtime.id === asked.id)!, asked.update)} className="h-[28px] rounded-radius-md bg-primary px-space-3 text-ui-small text-on-primary">
+              Run it
+            </button>
+          </div>
+        )}
+        {told && (
+          <p role={told.ok ? "status" : "alert"} className={`selectable rounded-radius-md p-space-3 text-ui-small break-all ${told.ok ? "bg-ok-bg text-ok" : "bg-danger-bg text-danger"}`}>
+            {runtimes.find((runtime) => runtime.id === told.id)?.name}: {told.ok ? "done." : "it did not work."} {told.message}
+          </p>
+        )}
       </section>
       {adding && <AddAgent client={client} onClose={() => setAdding(false)} onAdded={readRuntimes} onError={onError} />}
       {edited && <KeySheet client={client} provider={edited} onDone={() => void reload()} onClose={() => setEditing(null)} />}

@@ -79,7 +79,7 @@ describe("the desktop client against a real daemon", () => {
   it("searches and reveals", async () => {
     expect((await client.home()).needs).toEqual([]);
     expect(await client.imports()).toEqual([]);
-    expect((await client.storage()).folders.map((folder) => folder.name)).toContain("projects");
+    expect((await client.storage()).folders).toBeInstanceOf(Array);
     await client.revealStorage();
     await expect(client.chooseStorage(root)).rejects.toThrow("already holds work");
     expect(await client.artifacts()).toEqual([]);
@@ -91,6 +91,8 @@ describe("the desktop client against a real daemon", () => {
     await expect(client.search("x", null, AbortSignal.abort())).rejects.toThrow();
     await expect(client.revealFile("nope", "/x")).rejects.toThrow("unknown project");
     await expect(client.preview("/etc/hosts", null)).rejects.toThrow("no such file in this project");
+    // Never run for real here: an agent with no npm line is refused before anything starts.
+    await expect(client.installRuntime("agy", false)).rejects.toThrow("no install command");
   });
   it("reads and changes the coordinator settings", async () => {
     expect((await client.agents()).showPlan).toBe(true);

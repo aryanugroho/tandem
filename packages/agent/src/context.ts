@@ -8,13 +8,23 @@ const instructionNames = new Set(["AGENTS.md", "CLAUDE.md"]);
 const skipped = new Set([".git", "node_modules", "target", "dist", ".worktrees"]);
 const maxDepth = 3;
 
-export function findInstructions(directory: string, depth = 0): string[] {
+/** `apart` are paths that are not looked into: what the user kept in the storage folder is not this project's conventions. */
+export function findInstructions(directory: string, depth = 0, apart: string[] = []): string[] {
   const found: string[] = [];
-  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+  // A folder deeper down that cannot be read is left out, not a reason to fail the turn.
+  let entries;
+  try {
+    entries = readdirSync(directory, { withFileTypes: true });
+  } catch (error) {
+    if (depth === 0) throw error;
+    return [];
+  }
+  for (const entry of entries) {
     const full = path.join(directory, entry.name);
+    if (apart.includes(full)) continue;
     if (entry.isFile() && instructionNames.has(entry.name) && !isNeverRead(full)) found.push(full);
     if (entry.isDirectory() && depth < maxDepth && !skipped.has(entry.name) && !isNeverRead(full)) {
-      found.push(...findInstructions(full, depth + 1));
+      found.push(...findInstructions(full, depth + 1, apart));
     }
   }
   return found.sort();
@@ -95,7 +105,7 @@ export function projectSections(policy: Policy, { memory = [], settings, brought
   // A closed folder holds other threads' checkouts, whose instruction files are not this project's.
   const closed = (policy.closed ?? []).map(canonicalPath);
   for (const folder of policy.folders.filter(({ path }) => path !== replaced && !closed.some((outer) => isInside(outer, canonicalPath(path))))) {
-    for (const file of findInstructions(folder.path)) {
+    for (const file of findInstructions(folder.path, 0, policy.kept ?? [])) {
       instructions.push(wrapInstructions(file, readAllowed("coordinator", policy, file)));
       files.push(file);
     }

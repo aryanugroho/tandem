@@ -126,6 +126,7 @@ describe("access", () => {
   });
   it("lists artifacts and shows only listed files", async () => {
     const file = path.join(root, "Tandem", "artifacts", "made.md");
+    mkdirSync(path.dirname(file), { recursive: true });
     writeFileSync(file, "x");
     const [artifact] = (await call("/artifacts")).body;
     expect(artifact).toMatchObject({ tool: "tandem", title: "made.md" });
@@ -144,8 +145,14 @@ describe("access", () => {
   });
 
   it("measures the storage folder and shows it in Finder", async () => {
+    // Tandem adds its folders when it needs them, and shows the user's own as they are, but not hidden ones.
+    const kept = path.join(root, "Tandem");
+    for (const name of ["logs", "memory", "notes", ".git"]) mkdirSync(path.join(kept, name), { recursive: true });
+    writeFileSync(path.join(kept, "loose.txt"), "x");
     const storage = (await call("/storage")).body;
-    expect(storage.folders.map((folder: { name: string }) => folder.name)).toEqual(["projects", "memory", "artifacts", "threads", "logs", ".worktrees"]);
+    expect(storage.folders.map((folder: { name: string }) => folder.name)).toEqual(expect.arrayContaining(["memory", "logs", "notes"]));
+    expect(storage.folders.map((folder: { name: string }) => folder.name)).not.toContain(".git");
+    expect(storage.folders.map((folder: { name: string }) => folder.name).indexOf("memory")).toBeLessThan(storage.folders.map((folder: { name: string }) => folder.name).indexOf("notes"));
     expect(storage.used).toBeGreaterThanOrEqual(0);
     expect(storage.free).toBeGreaterThan(0);
     expect((await call("/reveal-storage", { body: { path: "/etc" } })).status).toBe(200);
@@ -1141,6 +1148,43 @@ describe("project settings", () => {
 
 
 describe("outside agents", () => {
+  it("are installed or updated only by their own npm line, one at a time, when asked", async () => {
+    const list = (await call("/runtimes")).body as { id: string; installable: boolean }[];
+    expect(list.map((entry) => [entry.id, entry.installable])).toEqual([["claude", true], ["codex", true], ["gemini", true], ["agy", false]]);
+    const ran: string[][] = [];
+    let finish = (_: { ok: boolean; message: string }) => {};
+    const other = await start({
+      dataDirectory: path.join(root, "data3"),
+      storageRoot: path.join(root, "Tandem3"),
+      userHome: root,
+      provider,
+      install: (argv) => (ran.push(argv), new Promise((resolve) => (finish = resolve))),
+    });
+    const before = daemon;
+    daemon = other;
+    try {
+      // Only a built-in agent with an npm line, by a name it knows.
+      for (const id of ["agy", "toString", "nope"]) expect((await call(`/runtimes/${id}/install`, { body: {} })).status).toBe(400);
+      expect(ran).toEqual([]);
+      const first = call("/runtimes/codex/install", { body: { update: true, argv: ["rm", "-rf", "/"] } });
+      await until(async () => ran.length === 1);
+      expect((await call("/runtimes/gemini/install", { body: {} })).status).toBe(409);
+      finish({ ok: true, message: "updated" });
+      expect((await first).body).toEqual({ ok: true, message: "updated" });
+      const second = call("/runtimes/claude/install", { body: { update: "yes" } });
+      await until(async () => ran.length === 2);
+      finish({ ok: false, message: "EACCES" });
+      expect((await second).body).toEqual({ ok: false, message: "EACCES" });
+      expect(ran).toEqual([
+        ["npm", "install", "-g", "@agentclientprotocol/codex-acp@latest"],
+        ["npm", "install", "-g", "@agentclientprotocol/claude-agent-acp"],
+      ]);
+    } finally {
+      daemon = before;
+      await other.stop();
+    }
+  });
+
   it("are listed, and run a turn's threads only when chosen by a known name", async () => {
     const list = (await call("/runtimes")).body as { id: string; installed: boolean }[];
     expect(list.map((entry) => entry.id)).toEqual(["claude", "codex", "gemini", "agy"]);
@@ -1160,7 +1204,7 @@ describe("outside agents", () => {
     daemon = await start({ dataDirectory: path.join(root, "data2"), storageRoot: path.join(root, "Tandem2"), userHome: root, provider, runtimes: { fake: runtime } });
     try {
       const signIn = `FAKE_HOME='${path.join(root, "data2 Agents", "fake")}' fake login`;
-      expect((await call("/runtimes")).body).toEqual([{ id: "fake", name: "Fake", installed: true, install: "add it", signIn }]);
+      expect((await call("/runtimes")).body).toEqual([{ id: "fake", name: "Fake", installed: true, install: "add it", installable: false, signIn }]);
       const id = await newSession();
       for (const bad of ["claude", "toString", 3]) {
         expect((await call(`/sessions/${id}/messages`, { body: { text: "go", runtime: bad } })).status).toBe(400);
@@ -1740,6 +1784,7 @@ describe("choosing the storage folder", () => {
     };
     // What was put into storage without a project is work too.
     const imported = path.join(own, "Tandem", "artifacts", "imported.md");
+    mkdirSync(path.dirname(imported), { recursive: true });
     writeFileSync(imported, "kept");
     expect((await ask({ path: picked })).status).toBe(409);
     rmSync(imported);

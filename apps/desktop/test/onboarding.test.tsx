@@ -6,7 +6,7 @@ import type { Client } from "../src/api.ts";
 import type { Shell } from "../src/connect.ts";
 import { agentName, FirstRun, needsOnboarding } from "../src/Onboarding.tsx";
 
-const runtime = (id: string, name: string, installed: boolean, signIn = "") => ({ id, name, installed, signIn, install: `npm install -g ${id}` });
+const runtime = (id: string, name: string, installed: boolean, signIn = "") => ({ id, name, installed, signIn, install: `npm install -g ${id}`, installable: true });
 const provider = (id: string, name: string, extra: object = {}) => ({ id, name, key: null, fromEnv: false, local: false, check: null, ...extra });
 
 function fake(found = [runtime("claude", "Claude Code", true, "claude"), runtime("codex", "Codex CLI", true), runtime("gemini", "Gemini CLI", false), runtime("aider", "Aider", false)]) {

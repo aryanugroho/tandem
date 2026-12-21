@@ -58,7 +58,7 @@ export function QuotaMonitor({ client, quota, runtimes, onRefresh, onProviders, 
                   <p className={line}>
                     <span className="text-ui-strong">{runtime.name}</span>
                     <span className={meta}>Plan</span>
-                    {!windows.length && <span className={`ml-auto ${meta}`}>No reading yet</span>}
+                    {!windows.length && <span className={`ml-auto ${meta}`}>{runtime.id === "claude" ? "No reading yet, it comes with its first thread" : "Does not report its plan"}</span>}
                   </p>
                   {windows.map((window) => (
                     <div key={window.kind} className="flex flex-col gap-space-1">
