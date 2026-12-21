@@ -21,6 +21,8 @@ export type Policy = {
   asks?: { trustedWrites: "allow" | "ask"; outsideWrites: "ask" | "never"; commands: "ask" | "never"; network: "ask" | "never" };
   /** Folders where every write asks, such as saved memory. */
   guarded?: string[];
+  /** Files and folders the user kept in the storage folder themselves, where every write asks. */
+  kept?: string[];
   /** Folders nobody reaches except through a project folder listed inside them: threads' worktrees. */
   closed?: string[];
   /** Set for a thread that works in a git worktree, so its commands can commit there. */
@@ -202,6 +204,8 @@ export function decide(role: Role, action: Action, policy: Policy): Decision {
     }
     return { kind: "ask", reason: "saved memory is read by every later conversation", path: target };
   }
+  const own = (policy.kept ?? []).map((entry) => canonicalPath(entry).toLowerCase()).some((entry) => isInside(entry, target.toLowerCase()));
+  if (own) return { kind: "ask", reason: "this is something you keep in your storage folder", path: target };
   if (!folder.trusted) return { kind: "ask", reason: "this folder is not trusted", path: target };
   const inside = path.relative(folder.path, target).toLowerCase().split(path.sep);
   if (inside.some((segment) => executableConfig.has(segment))) {

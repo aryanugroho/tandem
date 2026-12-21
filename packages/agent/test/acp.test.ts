@@ -7,7 +7,7 @@ import type { AgentEvent, Tool } from "@tandem/core";
 import type { Policy } from "@tandem/tools";
 import { afterAll, describe, expect, it } from "vitest";
 import { serveTools } from "../src/mcp-proxy.ts";
-import { type AcpOptions, type AcpRequest, findProgram, type PreparedRuntime, runAcp, runtimes, signInCommand } from "../src/acp.ts";
+import { type AcpOptions, type AcpRequest, findProgram, installPackage, type PreparedRuntime, runAcp, runtimes, signInCommand } from "../src/acp.ts";
 
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "tandem-acp-")));
 const at = (...parts: string[]) => path.join(root, ...parts);
@@ -308,6 +308,17 @@ describe("runtimes", () => {
     writeFileSync(at("home", ".local", "bin", "mine"), "");
     chmodSync(at("home", ".local", "bin", "mine"), 0o755);
     expect(findProgram("mine", { HOME: at("home") })).toBe(at("home", ".local", "bin", "mine"));
+  });
+
+  it("offers an install button only where the install line is an npm package", () => {
+    expect(Object.entries(runtimes).map(([id, each]) => [id, installPackage(each)])).toEqual([
+      ["claude", "@agentclientprotocol/claude-agent-acp"],
+      ["codex", "@agentclientprotocol/codex-acp"],
+      ["gemini", "@google/gemini-cli"],
+      ["agy", null],
+    ]);
+    expect(installPackage({ ...runtimes.claude, install: "npm install -g x; rm -rf ~" })).toBeNull();
+    expect(installPackage({ ...runtimes.claude, install: "npm install -g plain-name" })).toBe("plain-name");
   });
 });
 

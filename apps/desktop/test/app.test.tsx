@@ -137,9 +137,10 @@ function fakeClient(overrides: Partial<Client> = {}) {
     removeKey: vi.fn(async (_id: string): Promise<ProviderInfo[]> => []),
     agents: vi.fn(async (): Promise<AgentSettings> => ({ showPlan: true, threads: 3 })),
     saveAgents: vi.fn(async (change: Partial<AgentSettings>): Promise<AgentSettings> => ({ showPlan: true, threads: 3, ...change })),
+    installRuntime: vi.fn(async () => ({ ok: true, message: "added 1 package" })),
     runtimes: vi.fn(async () => [
-      { id: "codex", name: "Codex CLI", installed: true, install: "npm install -g codex-acp", signIn: "CODEX_HOME='/p' codex login" },
-      { id: "gemini", name: "Gemini CLI", installed: false, install: "npm install -g gemini", signIn: "gemini" },
+      { id: "codex", name: "Codex CLI", installed: true, install: "npm install -g codex-acp", installable: true, signIn: "CODEX_HOME='/p' codex login" },
+      { id: "gemini", name: "Gemini CLI", installed: false, install: "npm install -g gemini", installable: true, signIn: "gemini" },
     ]),
     resume: vi.fn(async () => undefined),
     addAgent: vi.fn(async (_agent: AgentForm) => ({ ok: true })),
@@ -1226,8 +1227,8 @@ describe("permissions and the spend limit", () => {
 describe("plan windows", () => {
   const soon = Date.now() + 60_000;
   const reading = (over: Partial<QuotaReading> = {}): QuotaReading => ({ agent: "Claude Code", kind: "five_hour", used: 0.96, resetsAt: soon, blocked: false, at: 0, passed: false, ...over });
-  const claude = { id: "claude", name: "Claude Code", installed: true, install: "", signIn: "" };
-  const codex = { id: "codex", name: "Codex CLI", installed: true, install: "", signIn: "" };
+  const claude = { id: "claude", name: "Claude Code", installed: true, install: "", installable: false, signIn: "" };
+  const codex = { id: "codex", name: "Codex CLI", installed: true, install: "", installable: false, signIn: "" };
   const held = () => [
     stored({ type: "user", text: "fix it" }),
     stored({ type: "thread-start", title: "Trace", brief: "b" }, "t1"),
@@ -1238,8 +1239,8 @@ describe("plan windows", () => {
   ];
   it("moves held work to the agent the user picks, or later by itself", async () => {
     const { me, fake } = await start([reading(), reading({ agent: "Gemini", used: 0.3 })]);
-    const agy = { id: "agy", name: "Antigravity", installed: true, install: "", signIn: "" };
-    const gemini = { id: "gemini", name: "Gemini", installed: true, install: "", signIn: "" };
+    const agy = { id: "agy", name: "Antigravity", installed: true, install: "", installable: false, signIn: "" };
+    const gemini = { id: "gemini", name: "Gemini", installed: true, install: "", installable: false, signIn: "" };
     fake.client.runtimes.mockResolvedValue([claude, codex, gemini, agy]);
     cleanup();
     render(<App client={fake.client} pickFolder={noFolder} />);
@@ -1405,6 +1406,16 @@ describe("plan windows", () => {
     expect(screen.queryByText(/window \d+% used|window used up/)).toBeNull();
   });
 
+  it("says when Claude Code has no reading yet, and what the other agents do not report", async () => {
+    const { me, fake } = await start([]);
+    fake.client.runtimes.mockResolvedValue([claude, codex]);
+    cleanup();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.click(screen.getByRole("button", { name: "Quota" }));
+    const monitor = within(await screen.findByRole("region", { name: "Quota" }));
+    expect(await monitor.findByText("No reading yet, it comes with its first thread")).toBeTruthy();
+    expect(monitor.getByText("Does not report its plan")).toBeTruthy();
+  });
   it("shows every plan and key in the monitor", async () => {
     const { me, fake } = await start([reading({ used: null, resetsAt: null, at: Date.now() })]);
     fake.client.providers.mockResolvedValue([
@@ -1419,7 +1430,7 @@ describe("plan windows", () => {
     expect(monitor.getByText("billed per use, not counted")).toBeTruthy();
     expect(monitor.getByText("no limit")).toBeTruthy();
     expect(monitor.queryByText("Google")).toBeNull();
-    expect(monitor.getByText("No reading yet")).toBeTruthy();
+    expect(monitor.getByText("Does not report its plan")).toBeTruthy();
     expect(monitor.getByText("not said")).toBeTruthy();
 
     await me.click(monitor.getByRole("button", { name: "Refresh" }));
@@ -2465,8 +2476,65 @@ describe("providers and models", () => {
     expect(screen.getByRole("button", { name: "Manage OpenAI" }).textContent).toBe("Update key");
     expect(screen.getByRole("button", { name: "Add key for Google" })).toBeTruthy();
   });
+  it("installs or updates an agent only after the user confirms the command, and says how it went", async () => {
+    const installRuntime = vi.fn(async (_id: string, _update: boolean) => ({ ok: true, message: "added 1 package" }));
+    const { me, fake } = await setup({ installRuntime });
+    await openPage(me);
+    await screen.findByText("Not installed. npm install -g gemini");
+    // Cancel runs nothing.
+    await me.click(screen.getByRole("button", { name: "Install Gemini CLI" }));
+    expect(within(screen.getByRole("alertdialog", { name: "Confirm install" })).getByText(/npm install -g gemini/).textContent).toBe("npm install -g gemini");
+    await me.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(installRuntime).not.toHaveBeenCalled();
+    await me.click(screen.getByRole("button", { name: "Install Gemini CLI" }));
+    await me.click(screen.getByRole("button", { name: "Run it" }));
+    expect(installRuntime).toHaveBeenLastCalledWith("gemini", false);
+    expect((await screen.findByRole("status")).textContent).toBe("Gemini CLI: done. added 1 package");
+    expect(fake.client.runtimes.mock.calls.length).toBeGreaterThan(1);
+    // An installed one is updated to the latest, and a failure is shown as it is.
+    installRuntime.mockResolvedValueOnce({ ok: false, message: "EACCES: permission denied" });
+    await me.click(screen.getByRole("button", { name: "Update Codex CLI" }));
+    expect(screen.getByRole("alertdialog", { name: "Confirm install" }).textContent).toContain("npm install -g codex-acp@latest");
+    await me.click(screen.getByRole("button", { name: "Run it" }));
+    expect(installRuntime).toHaveBeenLastCalledWith("codex", true);
+    expect((await screen.findByRole("alert")).textContent).toBe("Codex CLI: it did not work. EACCES: permission denied");
+  });
+  it("reports an install the daemon refused, and keeps the buttons usable", async () => {
+    const { me } = await setup({ installRuntime: vi.fn(async () => Promise.reject(new Error("an install is already running"))) });
+    await openPage(me);
+    await me.click(await screen.findByRole("button", { name: "Install Gemini CLI" }));
+    await me.click(screen.getByRole("button", { name: "Run it" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("an install is already running");
+    expect((screen.getByRole("button", { name: "Install Gemini CLI" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+  it("lists the installed agents in the model chooser, and sends the message's threads to the one picked", async () => {
+    const { me, fake } = await setup();
+    await screen.findByRole("option", { name: "tandem" });
+    await me.click(screen.getByRole("button", { name: /claude-test/ }));
+    const chooser = () => screen.getByRole("dialog", { name: "Model" });
+    expect(within(chooser()).getByText("Agents")).toBeTruthy();
+    expect(within(chooser()).getByRole("button", { name: /^Codex CLI/ }).textContent).toContain("installed");
+    expect(within(chooser()).getByRole("button", { name: /^Gemini CLI/ }).textContent).toContain("not installed");
+    await me.click(within(chooser()).getByRole("button", { name: /^Gemini CLI/ }));
+    expect(within(chooser()).getByText("Not installed. Install it under Providers, then it shows here.")).toBeTruthy();
+    expect(within(chooser()).queryByRole("button", { name: /^Use / })).toBeNull();
+    await me.click(within(chooser()).getByRole("button", { name: /^Codex CLI/ }));
+    expect(within(chooser()).getByText(/Its threads run on Codex CLI, with its own model and sign-in/).textContent).toContain("The coordinator still plans on");
+    await me.click(within(chooser()).getByRole("button", { name: "Use Codex CLI" }));
+    expect(screen.queryByRole("dialog", { name: "Model" })).toBeNull();
+    await me.type(message(), "go{Enter}");
+    expect(fake.client.send).toHaveBeenLastCalledWith("s1", "go", expect.any(Function), "codex", undefined);
+    // It opens on the agent in use, and one click goes back to Tandem's own.
+    await me.click(screen.getByRole("button", { name: /claude-test/ }));
+    expect(within(chooser()).getByRole("button", { name: /^Codex CLI/ }).textContent).toContain("in use");
+    await me.click(within(chooser()).getByRole("button", { name: "Back to Tandem's own agent" }));
+    expect(screen.queryByRole("dialog", { name: "Model" })).toBeNull();
+    await me.click(screen.getByRole("button", { name: /claude-test/ }));
+    expect(within(chooser()).getByRole("button", { name: /^Codex CLI/ }).textContent).toContain("installed");
+  });
   it("adds, tests and removes an agent of one's own", async () => {
-    const added = { id: "custom-aider", name: "Aider", installed: true, install: "check PATH", signIn: "", added: { line: "aider --acp", missing: [] as string[] } };
+    const added = { id: "custom-aider", name: "Aider", installed: true, install: "check PATH", installable: false, signIn: "", added: { line: "aider --acp", missing: [] as string[] } };
     const broken = { ...added, id: "custom-old", name: "Old", added: { line: "old --acp", missing: ["OLD_KEY"] } };
     let listed = [added, broken];
     const testAgent = vi.fn(async () => ({ ok: false, message: "old: not installed" }));

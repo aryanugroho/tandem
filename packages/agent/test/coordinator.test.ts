@@ -239,6 +239,18 @@ describe("runTurn", () => {
     rmSync(path.join(project, "ok.txt"));
   });
 
+  it("asks before changing what the user kept in the storage folder", async () => {
+    const mine = path.join(storageRoot, "Cowork");
+    mkdirSync(mine);
+    const file = path.join(mine, "notes.md");
+    const fake = fakeProvider([callTool("write_file", { path: file, content: "x" }, "1"), say("done")]);
+    const { events, options } = setup(fake.provider);
+    await runTurn({ ...options, approve: async () => "deny" });
+    expect(events.find((entry) => entry.event.type === "approval")!.event).toMatchObject({ reason: "this is something you keep in your storage folder" });
+    expect(existsSync(file)).toBe(false);
+    rmSync(mine, { recursive: true });
+  });
+
   it("asks for every new command, and remembers only the exact one", async () => {
     const run = (word: string, id: string) => callTool("run_command", { argv: ["echo", word] }, id);
     const fake = fakeProvider([run("a", "1"), run("a", "2"), run("b", "3"), say("done")]);

@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { ensureStorage, openStore, storageDirectories } from "../src/index.ts";
+import { ensureStorage, foreignEntries, openStore, storageDirectories } from "../src/index.ts";
 
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "tandem-store-")));
 symlinkSync(root, path.join(root, "alias"));
@@ -10,12 +10,24 @@ afterAll(() => rmSync(root, { recursive: true, force: true }));
 const folder = { path: path.join(root, "alias"), access: "rw" as const, trusted: true };
 
 describe("ensureStorage", () => {
-  it("creates the layout and keeps what is there", () => {
+  it("makes the folder only, and keeps what is there", () => {
     const storage = ensureStorage(path.join(root, "Tandem"));
+    expect(foreignEntries(storage)).toEqual([]);
+    mkdirSync(path.join(storage, "memory"));
     writeFileSync(path.join(storage, "memory", "AGENTS.md"), "x");
     ensureStorage(storage);
-    for (const directory of storageDirectories) expect(existsSync(path.join(storage, directory))).toBe(true);
+    // Nothing of Tandem's own is added until it is needed.
+    for (const directory of storageDirectories.filter((name) => name !== "memory")) expect(existsSync(path.join(storage, directory))).toBe(false);
     expect(existsSync(path.join(storage, "memory", "AGENTS.md"))).toBe(true);
+  });
+  it("tells what the user kept there from what is Tandem's own", () => {
+    const storage = ensureStorage(path.join(root, "Mixed"));
+    for (const name of [...storageDirectories, "attachments"]) mkdirSync(path.join(storage, name));
+    writeFileSync(path.join(storage, ".DS_Store"), "");
+    mkdirSync(path.join(storage, "Cowork"));
+    writeFileSync(path.join(storage, "AGENTS.md"), "mine");
+    expect(foreignEntries(storage).sort()).toEqual(["AGENTS.md", "Cowork"]);
+    expect(foreignEntries(path.join(root, "nowhere"))).toEqual([]);
   });
 });
 

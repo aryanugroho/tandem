@@ -7,7 +7,7 @@ import { type Attachment, type ImportMode, maxAttachmentBytes, maxAttachmentsPer
 import type { Roots } from "@tandem/importers";
 import { createImports } from "./imports.ts";
 import { holdsWork, storageUse } from "./storage.ts";
-import { type Contender, findInstructions, findProgram, type PreparedRuntime, type Runtime, runtimes as installable, type SteerKind, runAcp, signInCommand, runTurn, type TurnOptions } from "@tandem/agent";
+import { type Contender, findInstructions, findProgram, installPackage, type PreparedRuntime, type Runtime, runtimes as installable, type SteerKind, runAcp, signInCommand, runTurn, type TurnOptions } from "@tandem/agent";
 import { type AgentEvent, type Answer, cardOf, describeSchedule, type FixKind, fixRecords, goalMet, goalSettled, goalsOf, type GoalState, parseGoal, showCheck, type HatName, hatOf, isHat, lastRun, type ModelProvider, nextRun, parseSchedule, type ProjectSettings, replyLanguages, type UndoMode, type WatchEvent, type WatchKind, watchKinds } from "@tandem/core";
 import { isModelSpec, type KeyName, providerNames, voiceProviders } from "@tandem/providers";
 import { type PreviewError, readPreview } from "./preview.ts";
@@ -38,6 +38,7 @@ import { createMedia, MediaError } from "./media.ts";
 import { createBackground } from "./background.ts";
 import { createJobs } from "./jobs.ts";
 import { createAutofix, runGh } from "./autofix.ts";
+import { type Installer, runInstall } from "./install.ts";
 import { createWatches } from "./watches.ts";
 import { isEditor, openWith, reveal } from "./open.ts";
 import { search } from "./search.ts";
@@ -87,6 +88,8 @@ export type AppOptions = {
   importRoots: Roots;
   /** Reads GitHub for PR autofix, with the user's own `gh`. Only tests replace it. */
   gh?: (args: string[], cwd: string, signal: AbortSignal) => Promise<string>;
+  /** Runs an agent's install command once the user clicked Install; tests pass their own. */
+  install?: Installer;
 };
 
 const maxBodyBytes = 1024 * 1024;
@@ -155,7 +158,7 @@ function projectFolder(value: unknown, own: string[]): Folder {
   return { path: real, access: input["access"] === "ro" ? "ro" : "rw", trusted: input["trusted"] === true };
 }
 
-export function createApp({ store, storageRoot, chooseStorage, denied, provider, model, open = openWith, show = reveal, browse, runtimes: builtIn = installable, customFile, secret, agentHomes, mcp, agentsFile, providers, permissions, fetch: sendRequest, converter, bot, clock = Date.now, quota, importRoots, gh = runGh }: AppOptions): Handler & { stop(): Promise<void>; tick(): void } {
+export function createApp({ store, storageRoot, chooseStorage, denied, provider, model, open = openWith, show = reveal, browse, runtimes: builtIn = installable, customFile, secret, agentHomes, mcp, agentsFile, providers, permissions, fetch: sendRequest, converter, bot, clock = Date.now, quota, importRoots, gh = runGh, install = runInstall }: AppOptions): Handler & { stop(): Promise<void>; tick(): void } {
   const running = new Map<string, AbortController>();
   const ends = new Set<Promise<void>>();
   /** What was asked of the user, by approval, so that stopping one thread can turn its waiting questions into a no. */
@@ -165,6 +168,7 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
   /** What the threads of an ended plan reported while the conversation was busy; the coordinator gets it after. */
   const waitingReports = new Map<string, { planId: string; text: string }[]>();
   let stopping = false;
+  let installing = false;
   const background = createBackground({
     slots: () => loadAgentSettings(agentsFile).threads,
     idle(sessionId) {
@@ -689,6 +693,19 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
         saveCustomAgents(customFile, [...known, agent]);
         return sendJson(response, 200, { ok: true });
       }
+      // Only the install line of a built-in agent, and only when the user clicks it; no name or argument comes from the request.
+      case "POST runtimes/:id/install": {
+        const body = await readBody(request);
+        const wanted = Object.hasOwn(builtIn, id!) ? installPackage(builtIn[id!]!) : null;
+        if (!wanted) throw new HttpError(400, "this agent has no install command");
+        if (installing) throw new HttpError(409, "an install is already running");
+        installing = true;
+        try {
+          return sendJson(response, 200, await install(["npm", "install", "-g", body["update"] === true ? `${wanted}@latest` : wanted]));
+        } finally {
+          installing = false;
+        }
+      }
       case "GET runtimes":
         return sendJson(
           response,
@@ -699,6 +716,7 @@ export function createApp({ store, storageRoot, chooseStorage, denied, provider,
             name: runtime.name,
             installed: findProgram(runtime.command[0]!) !== null,
             install: runtime.install,
+            installable: Object.hasOwn(builtIn, name) && installPackage(runtime) !== null,
             signIn: runtime.signIn && signInCommand(runtime, path.join(agentHomes, name)),
           })),
         );

@@ -104,6 +104,11 @@ export const runtimes = {
 
 export type RuntimeName = keyof typeof runtimes;
 
+/** The npm package an agent's install line names; null where the line only says what to do by hand. */
+export function installPackage(runtime: Runtime): string | null {
+  return /^npm install -g (@?[\w.-]+(?:\/[\w.-]+)?)$/.exec(runtime.install)?.[1] ?? null;
+}
+
 /** Where a command is, on the PATH the agent would get. Null when it is not installed. */
 export function findProgram(command: string, env: NodeJS.ProcessEnv = process.env): string | null {
   const folders = [...commandEnvironment(env, tmpdir())["PATH"]!.split(":"), path.join(env["HOME"] ?? homedir(), ".local/bin")];

@@ -182,6 +182,12 @@ export function Composer({ client, model, coordinator, onModel, onManageProvider
                   onModel(chosen);
                   setChoosing(false);
                 }}
+                runtimes={where.runtimes}
+                runtime={where.runtime}
+                onRuntime={(id) => {
+                  where.onRuntime(id);
+                  setChoosing(false);
+                }}
                 runsOn={where.runtimes.find((runtime) => runtime.id === where.runtime)?.name ?? "Native"}
                 onRunsOn={() => setMenu("where")}
                 onManage={onManageProviders}

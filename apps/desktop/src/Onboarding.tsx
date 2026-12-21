@@ -213,13 +213,9 @@ function StorageStep({ client, shell, pickFolder, onBack, onNext }: Props & { on
             </button>
           )}
         </div>
-        <ul className="flex flex-wrap gap-space-2 font-mono text-ui-meta text-ink-2">
-          {["projects/", "memory/", "artifacts/", "threads/", "logs/"].map((folder) => (
-            <li key={folder} className="rounded-radius-md bg-bg px-space-2 py-space-1">
-              {folder}
-            </li>
-          ))}
-        </ul>
+        <p className="text-ui-meta text-ink-2">
+          Choose a folder you already use and Tandem reads it as it is. Its own folders (projects, memory, artifacts) are added only when first needed, and agents ask before changing anything you already keep there.
+        </p>
       </div>
       {failed && (
         <p role="alert" className="selectable rounded-radius-md bg-danger-bg p-space-3 text-danger">

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { type AgentEvent, type AgentSettings, type GoalCheck, type Answer, type PlanCard, type QuotaReading, type Attachment, defaultAgentSettings, defaultPermissions, heldBack, maxTasksPerThread, modelFamily, parseFindings, type Permissions, type ModelProvider, type PlanTask, type ThreadTask, type ThreadWorktree, type Tool, type Variant } from "@tandem/core";
-import { addMemory, listMemory, maxMemoryText, memoryFolder, memoryKinds, type Project, type Store } from "@tandem/store";
+import { addMemory, foreignEntries, listMemory, maxMemoryText, memoryFolder, memoryKinds, type Project, type Store } from "@tandem/store";
 import {
   addWorktree,
   commitWorktree,
@@ -1118,6 +1118,8 @@ export async function runTurn(asked: TurnOptions): Promise<void> {
   // Memory is read by every later conversation and thread, so saving to it is the user's call.
   // shortcut: this covers all of projects/, artifacts too; narrow it when artifacts are written there.
   const guarded = ["memory", "projects", "attachments", path.join("artifacts", "media")].map((name) => path.join(options.storageRoot, name));
+  // What the user kept in this folder before Tandem came is theirs: a write there asks.
+  const kept = foreignEntries(options.storageRoot).map((name) => path.join(options.storageRoot, name));
   const projectId = project?.id ?? null;
   // Every thread's checkout is under here. An agent sees its own, and this project's read-only.
   const worktrees = path.join(options.storageRoot, ".worktrees");
@@ -1137,6 +1139,7 @@ export async function runTurn(asked: TurnOptions): Promise<void> {
     denied: options.denied ?? [],
     asks: options.permissions ?? defaultPermissions,
     guarded,
+    kept,
     ...(options.bot ? { bot: options.bot } : {}),
     ...(options.autofix ? { noPush: true } : {}),
   };
