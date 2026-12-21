@@ -141,6 +141,8 @@ function fakeClient(overrides: Partial<Client> = {}) {
     runtimeUpdates: vi.fn(async (): Promise<Record<string, boolean>> => ({ codex: true })),
     speechModels: vi.fn(async (): Promise<{ models: { id: string; name: string }[] }> => ({ models: [] })),
     signInRuntime: vi.fn(async (_id: string) => ({ ok: true })),
+    runtimeAccount: vi.fn(async (_id: string): Promise<{ signedIn: boolean; email?: string; error?: string }> => ({ signedIn: false })),
+    signOutRuntime: vi.fn(async (_id: string): Promise<{ error?: string }> => ({})),
     refreshQuota: vi.fn(async (_id: string): Promise<{ error?: string }> => ({})),
     runtimeModels: vi.fn(async (id: string): Promise<{ models: { id: string; name: string }[]; error?: string }> => ({ models: id === "codex" ? [{ id: "gpt-9", name: "GPT 9" }, { id: "gpt-8", name: "GPT 8" }] : [] })),
     runtimes: vi.fn(async () => [
@@ -2556,6 +2558,52 @@ describe("providers and models", () => {
     await me.click(screen.getByRole("button", { name: "Refresh quota of Claude Code" }));
     await waitFor(() => expect((screen.getByRole("button", { name: "Refresh quota of Claude Code" }) as HTMLButtonElement).disabled).toBe(false));
     expect(await screen.findByText(/it is not installed/)).toBeTruthy();
+  });
+  it("shows who an agent is signed in as with Disconnect, and Sign in only while it is not", async () => {
+    const signed = new Set(["claude", "codex"]);
+    const runtimeAccount = vi.fn(async (id: string): Promise<{ signedIn: boolean; email?: string; error?: string }> =>
+      signed.has(id) ? (id === "claude" ? { signedIn: true, email: "me@example.com" } : { signedIn: true }) : id === "agy" ? { signedIn: false, error: "it stopped" } : { signedIn: false },
+    );
+    const signOutRuntime = vi.fn(async (_id: string): Promise<{ error?: string }> => ({}));
+    const { me } = await setup({ runtimeAccount, signOutRuntime, runtimes: vi.fn(async () => [
+      { id: "claude", name: "Claude Code", installed: true, install: "x", installable: true, signIn: "y" },
+      { id: "codex", name: "Codex CLI", installed: true, install: "x", installable: true, signIn: "y" },
+      { id: "agy", name: "Antigravity", installed: true, install: "x", installable: false, signIn: "y" },
+      { id: "aider", name: "Aider", installed: true, install: "x", installable: false, signIn: "z", added: { line: "aider --acp", missing: [] } },
+    ]) });
+    await openPage(me);
+    expect(await screen.findByText("Logged in as me@example.com")).toBeTruthy();
+    expect(screen.getByText("Logged in")).toBeTruthy();
+    // Signed in: no Sign in. Not signed in: Sign in, and why it could not be told if it could not. An added agent is not asked.
+    expect(screen.queryByRole("button", { name: "Sign in Claude Code" })).toBeNull();
+    expect((await screen.findByRole("button", { name: "Sign in Antigravity" })).title).toBe("It could not be checked: it stopped");
+    expect(runtimeAccount).not.toHaveBeenCalledWith("aider");
+    // Back from Terminal: only the agent that is not signed in yet is asked again.
+    runtimeAccount.mockClear();
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    expect(runtimeAccount.mock.calls.map(([id]) => id)).toEqual(["agy"]);
+    // Focus twice while one answer is still on its way: it is asked once. One that cannot be asked still offers Sign in.
+    let answer = (_: { signedIn: boolean }) => {};
+    runtimeAccount.mockClear();
+    runtimeAccount.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    await act(async () => void (window.dispatchEvent(new Event("focus")), window.dispatchEvent(new Event("focus"))));
+    expect(runtimeAccount.mock.calls.map(([id]) => id)).toEqual(["agy"]);
+    await act(async () => answer({ signedIn: false }));
+    runtimeAccount.mockRejectedValueOnce(new Error("could not look"));
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    expect(await screen.findByText(/could not look/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Sign in Antigravity" })).toBeTruthy();
+    // Disconnect signs it out and asks who is signed in again; a refusal is said.
+    signed.delete("claude");
+    await me.click(screen.getByRole("button", { name: "Disconnect Claude Code" }));
+    expect(signOutRuntime).toHaveBeenCalledWith("claude");
+    expect(await screen.findByRole("button", { name: "Sign in Claude Code" })).toBeTruthy();
+    signOutRuntime.mockResolvedValueOnce({ error: "it did not sign out" });
+    await me.click(screen.getByRole("button", { name: "Disconnect Codex CLI" }));
+    expect(await screen.findByText("Codex CLI could not sign out: it did not sign out")).toBeTruthy();
+    signOutRuntime.mockRejectedValueOnce(new Error("daemon went away"));
+    await me.click(screen.getByRole("button", { name: "Disconnect Codex CLI" }));
+    expect(await screen.findByText(/daemon went away/)).toBeTruthy();
   });
   it("reports an install the daemon refused, and keeps the buttons usable", async () => {
     const { me } = await setup({ installRuntime: vi.fn(async () => Promise.reject(new Error("an install is already running"))) });

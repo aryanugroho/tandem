@@ -1,8 +1,8 @@
 import type { ProviderCheck } from "@tandem/core";
 import { Cpu, Eye, EyeOff, KeyRound, Server, X } from "@wonderblok/icons/react";
-import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { AddAgent } from "./AddAgent.tsx";
-import type { Client, RuntimeChoice } from "./api.ts";
+import type { Client, RuntimeAccount, RuntimeChoice } from "./api.ts";
 import { BrandMark } from "./parts.tsx";
 import { type ProviderRow, usable, useProviders } from "./useProviders.ts";
 
@@ -160,6 +160,42 @@ export function Providers({ client, onError }: { client: Client; onError(cause: 
       },
     );
   };
+  /** Who each installed agent is signed in as, asked of the agent itself. */
+  const [accounts, setAccounts] = useState<Record<string, RuntimeAccount>>({});
+  const ownRuntimes = runtimes.filter((runtime) => runtime.installed && !runtime.added);
+  const asking = useRef(new Set<string>());
+  // One question at a time for each agent, unless the user just changed it; one that failed still shows Sign in.
+  const readAccount = useCallback(
+    (id: string, force = false) => {
+      if (asking.current.has(id) && !force) return;
+      asking.current.add(id);
+      void client
+        .runtimeAccount(id)
+        .then(
+          (account) => setAccounts((all) => ({ ...all, [id]: account })),
+          (cause: unknown) => {
+            setAccounts((all) => ({ ...all, [id]: { signedIn: false, error: String(cause) } }));
+            onError(cause);
+          },
+        )
+        .finally(() => asking.current.delete(id));
+    },
+    [client, onError],
+  );
+  useEffect(() => ownRuntimes.forEach((runtime) => readAccount(runtime.id)), [runtimes, readAccount]);
+  // Back from Terminal after signing in: ask again for each that is not signed in yet.
+  useEffect(() => {
+    const again = () => ownRuntimes.filter((runtime) => accounts[runtime.id]?.signedIn !== true).forEach((runtime) => readAccount(runtime.id));
+    window.addEventListener("focus", again);
+    return () => window.removeEventListener("focus", again);
+  }, [runtimes, accounts, readAccount]);
+  const disconnect = (runtime: RuntimeChoice) => {
+    setSaid(null);
+    client.signOutRuntime(runtime.id).then(({ error }) => {
+      if (error) setSaid({ id: runtime.id, text: `${runtime.name} could not sign out: ${error}` });
+      readAccount(runtime.id, true);
+    }, onError);
+  };
   const readRuntimes = useCallback(() => {
     void client.runtimes().then(setRuntimes, onError);
     void client.runtimeUpdates().then(setUpdates, onError);
@@ -237,18 +273,29 @@ export function Providers({ client, onError }: { client: Client; onError(cause: 
               {runtime.installed && <span className={`${chip} bg-ok-bg text-ok`}>Installed</span>}
               {runtime.installed && !runtime.added && (
                 <>
-                  <button
-                    type="button"
-                    aria-label={`Sign in ${runtime.name}`}
-                    title="Opens Terminal and signs it in once, for Tandem only"
-                    onClick={() => {
-                      setSaid(null);
-                      void client.signInRuntime(runtime.id).then(() => setSaid({ id: runtime.id, text: `Terminal is open: finish signing in ${runtime.name} there, then press Refresh quota.` }), onError);
-                    }}
-                    className={button}
-                  >
-                    Sign in
-                  </button>
+                  {accounts[runtime.id]?.signedIn ? (
+                    <>
+                      <span className="text-ui-meta text-ink-2">{accounts[runtime.id]!.email ? `Logged in as ${accounts[runtime.id]!.email}` : "Logged in"}</span>
+                      <button type="button" aria-label={`Disconnect ${runtime.name}`} title="Signs it out with its own command (Antigravity signs out on this whole Mac). Sign in again any time." onClick={() => disconnect(runtime)} className={button}>
+                        Disconnect
+                      </button>
+                    </>
+                  ) : (
+                    accounts[runtime.id] && (
+                      <button
+                        type="button"
+                        aria-label={`Sign in ${runtime.name}`}
+                        title={accounts[runtime.id]!.error ? `It could not be checked: ${accounts[runtime.id]!.error}` : "Opens Terminal and signs it in once, for Tandem only"}
+                        onClick={() => {
+                          setSaid(null);
+                          void client.signInRuntime(runtime.id).then(() => setSaid({ id: runtime.id, text: `Terminal is open: finish signing in ${runtime.name} there. This updates when you come back.` }), onError);
+                        }}
+                        className={button}
+                      >
+                        Sign in
+                      </button>
+                    )
+                  )}
                   <button
                     type="button"
                     disabled={refreshing !== null}

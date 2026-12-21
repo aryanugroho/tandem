@@ -1179,7 +1179,7 @@ describe("project settings", () => {
 describe("outside agents", () => {
   it("are installed or updated only by their own npm line, one at a time, when asked", async () => {
     const list = (await call("/runtimes")).body as { id: string; installable: boolean }[];
-    expect(list.map((entry) => [entry.id, entry.installable])).toEqual([["claude", true], ["codex", true], ["gemini", true], ["agy", false]]);
+    expect(list.map((entry) => [entry.id, entry.installable])).toEqual([["claude", true], ["codex", true], ["agy", false]]);
     const ran: string[][] = [];
     let finish = (_: { ok: boolean; message: string }) => {};
     const other = await start({
@@ -1197,7 +1197,7 @@ describe("outside agents", () => {
       expect(ran).toEqual([]);
       const first = call("/runtimes/codex/install", { body: { update: true, argv: ["rm", "-rf", "/"] } });
       await until(async () => ran.length === 1);
-      expect((await call("/runtimes/gemini/install", { body: {} })).status).toBe(409);
+      expect((await call("/runtimes/claude/install", { body: {} })).status).toBe(409);
       finish({ ok: true, message: "updated" });
       expect((await first).body).toEqual({ ok: true, message: "updated" });
       const second = call("/runtimes/claude/install", { body: { update: "yes" } });
@@ -1306,6 +1306,46 @@ describe("outside agents", () => {
     }
   });
 
+  it("say who a built-in agent is signed in as, sign it out, and read its plan windows with its own usage command", async () => {
+    const fake = fileURLToPath(new URL("../../../packages/agent/test/fake-acp.ts", import.meta.url));
+    const codex = fileURLToPath(new URL("../../../packages/agent/test/fake-codex.ts", import.meta.url));
+    const own = fileURLToPath(new URL("../../../packages/agent/test/fake-own.ts", import.meta.url));
+    const made = (over: object = {}) => ({ name: "Fake", command: [process.execPath, fake, "default default"], install: "add it", modes: ["default"], moveWith: { variable: "FAKE_HOME" }, signIn: "fake login", securityTool: false, locked: [], ...over });
+    const other = await start({
+      dataDirectory: path.join(root, "data-own"),
+      storageRoot: path.join(root, "Tandem-own"),
+      userHome: root,
+      provider,
+      runtimes: {
+        status: made({ status: [process.execPath, own, "json-in"], signOut: [process.execPath, own, "ok"] }),
+        codexy: made({ appServer: [process.execPath, codex, "limits"], signOut: [process.execPath, own, "fail"] }),
+        usage: made({ usage: [process.execPath, own, "usage"], bare: true }),
+        plain: made(),
+      },
+    });
+    const before = daemon;
+    daemon = other;
+    try {
+      // Each is asked in its own way; nothing comes from the request but the name.
+      expect((await call("/runtimes/status/account")).body).toEqual({ signedIn: true, email: "me@example.com" });
+      expect((await call("/runtimes/codexy/account")).body).toEqual({ signedIn: true, email: "me@example.com" });
+      expect((await call("/runtimes/plain/account")).body).toEqual({ signedIn: false, error: "Fake cannot do that" });
+      expect((await call("/runtimes/nope/account")).status).toBe(404);
+      expect((await call("/runtimes/status/sign-out", { body: { command: "rm -rf /" } })).body).toEqual({});
+      expect((await call("/runtimes/codexy/sign-out", { body: {} })).body).toEqual({ error: "boom" });
+      expect((await call("/runtimes/nope/sign-out", { body: {} })).status).toBe(404);
+      // An agent with a usage command of its own is read for nothing, and the list says so.
+      const read = (await call("/runtimes/usage/quota", { body: {} })).body as { error?: string; quota: { windows: { kind: string; used: number }[] } };
+      expect(read).not.toHaveProperty("error");
+      expect(read.quota.windows.map((each) => [each.kind, each.used])).toEqual([["five_hour", 0.5], ["seven_day", 0.25]]);
+      const list = (await call("/runtimes")).body as { id: string; freeQuota?: boolean }[];
+      expect(list.map((entry) => [entry.id, entry.freeQuota === true])).toEqual([["status", false], ["codexy", true], ["usage", true], ["plain", false]]);
+    } finally {
+      daemon = before;
+      await other.stop();
+    }
+  });
+
   it("say which installed agent has a newer release, once an hour, and again after an install", async () => {
     const asked: string[] = [];
     const made = (name: string, pkg: string, command: string) => ({ name, command: [command], install: `npm install -g ${pkg}`, modes: ["default"], moveWith: { variable: "X_HOME" }, signIn: "x login", securityTool: false, locked: [] });
@@ -1336,7 +1376,7 @@ describe("outside agents", () => {
 
   it("are listed, and run a turn's threads only when chosen by a known name", async () => {
     const list = (await call("/runtimes")).body as { id: string; installed: boolean }[];
-    expect(list.map((entry) => entry.id)).toEqual(["claude", "codex", "gemini", "agy"]);
+    expect(list.map((entry) => entry.id)).toEqual(["claude", "codex", "agy"]);
 
     const fake = fileURLToPath(new URL("../../../packages/agent/test/fake-acp.ts", import.meta.url));
     const runtime = {

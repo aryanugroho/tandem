@@ -29,6 +29,12 @@ export type Runtime = {
   signIn: string;
   /** A command that answers its plan windows over JSON-RPC, so they are known without a prompt. */
   appServer?: string[];
+  /** Commands of the agent's own, run in its profile: who is signed in, how to sign out, and its plan windows as JSON. */
+  status?: string[];
+  signOut?: string[];
+  usage?: string[];
+  /** Those commands take no profile, so they read the user's own folder, which the sandbox closes: they run without it. They are fixed words with nothing sent to a model. */
+  bare?: boolean;
   /** Whether it reads its sign-in from the Keychain. */
   securityTool: boolean;
   /** What in its profile configures or instructs it, so no thread may write it. */
@@ -63,9 +69,6 @@ export function signInCommand(runtime: Runtime, profile: string): string {
   return "variable" in moveWith ? `${env}${moveWith.variable}=${quote(profile)} ${runtime.signIn}` : `${env}${runtime.signIn} ${moveWith.flag} ${quote(profile)}`;
 }
 
-// Under GEMINI_CLI_HOME the files are one level down, in .gemini.
-const geminiLocked = [".env", "settings.json", "GEMINI.md", "commands", "extensions", "policies", "hooks", "skills", "agents", "trustedFolders.json"];
-
 export const runtimes = {
   claude: {
     name: "Claude Code",
@@ -79,6 +82,8 @@ export const runtimes = {
     locked: ["settings.json", "settings.local.json", "CLAUDE.md", "hooks", "agents", "commands", "skills", "plugins", "rules", "output-styles"],
     moveWith: { variable: "CLAUDE_CONFIG_DIR" },
     signIn: "claude auth login",
+    status: ["claude", "auth", "status", "--json"],
+    signOut: ["claude", "auth", "logout"],
     securityTool: true,
   },
   codex: {
@@ -87,25 +92,15 @@ export const runtimes = {
     install: "npm install -g @agentclientprotocol/codex-acp",
     // Every edit and command is asked for. Its wider modes skip that, and its own sandbox cannot nest.
     modes: ["read-only"],
-    env: { INITIAL_AGENT_MODE: "read-only" },
+    // Its HTTPS reads the system roots through the Security service, which the sandbox closes; the bundle file the system keeps does the same without it.
+    env: { INITIAL_AGENT_MODE: "read-only", SSL_CERT_FILE: "/etc/ssl/cert.pem" },
     cli: { variable: "CODEX_PATH", command: "codex" },
     moveWith: { variable: "CODEX_HOME" },
     signIn: "codex login",
+    signOut: ["codex", "logout"],
     appServer: ["codex", "-c", "approval_policy=on-request", "-c", "features.plugins=false", "app-server"],
     securityTool: false,
     locked: [".env", "config.toml", "AGENTS.md", "AGENTS.override.md", "hooks.json", "rules", "skills", "prompts"],
-  },
-  gemini: {
-    name: "Gemini CLI",
-    command: ["gemini", "--acp", "--approval-mode", "default"],
-    install: "npm install -g @google/gemini-cli",
-    modes: ["default"],
-    // A repository's own settings can add tools and allow them, so it is never trusted.
-    env: { GEMINI_CLI_TRUST_WORKSPACE: "false", GEMINI_FORCE_FILE_STORAGE: "true" },
-    moveWith: { variable: "GEMINI_CLI_HOME" },
-    signIn: "gemini",
-    securityTool: false,
-    locked: [".env", ...geminiLocked.map((name) => `.gemini/${name}`)],
   },
   agy: {
     name: "Antigravity",
@@ -114,7 +109,12 @@ export const runtimes = {
     modes: ["default", "ask"],
     moveWith: { flag: "--gemini-dir" },
     signIn: "agy acp --login",
-    securityTool: false,
+    status: ["agy", "login", "--status"],
+    signOut: ["agy", "logout"],
+    usage: ["agy", "usage", "--json"],
+    bare: true,
+    // Its sign-in sits in the Keychain: without it the agent asks to sign in again at every start.
+    securityTool: true,
     locked: [".env", "config", "antigravity-cli/settings.json", "antigravity-cli/bin", "GEMINI.md", "AGENTS.md"],
   },
 } satisfies Record<string, Runtime>;

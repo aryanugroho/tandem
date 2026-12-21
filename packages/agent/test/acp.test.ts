@@ -343,7 +343,6 @@ describe("runtimes", () => {
     expect(Object.entries(runtimes).map(([id, each]) => [id, installPackage(each)])).toEqual([
       ["claude", "@agentclientprotocol/claude-agent-acp"],
       ["codex", "@agentclientprotocol/codex-acp"],
-      ["gemini", "@google/gemini-cli"],
       ["agy", null],
     ]);
     expect(installPackage({ ...runtimes.claude, install: "npm install -g x; rm -rf ~" })).toBeNull();

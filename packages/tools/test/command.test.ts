@@ -94,7 +94,11 @@ describe("agentProfile", () => {
     const bare = { folders: [], rules: [], allowedHosts: [] };
     const profile = path.join(root, "agents", "codex");
     const closed = agentProfile(bare, root, { profile, securityTool: false, locked: [] });
-    const [denied, own] = closed.split("\n").slice(-3);
+    const lines = closed.split("\n");
+    const denied = lines.find((line) => line.startsWith("(deny file-read* file-write*"))!;
+    const own = lines.find((line) => line.startsWith("(allow file-read* file-write*"))!;
+    // Looking its folder up reads the ones above it, by name only.
+    expect(lines.at(-1)).toMatch(new RegExp(`^\\(allow file-read-metadata \\(literal "${path.join(realpathSync(root), "agents")}"\\).*\\(literal "/"\\)\\)$`));
     for (const name of [".claude", ".claude.json", ".codex", ".gemini", ".ssh", "Library/Keychains", "Library/Application Support/Tandem Agents"]) {
       expect(denied).toContain(`/${name}"`);
     }

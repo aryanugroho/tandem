@@ -19,7 +19,7 @@ export function setUpAgain() {
   location.reload();
 }
 /** Whose mark a built-in agent wears. */
-const vendors: Record<string, string> = { claude: "anthropic", codex: "openai", gemini: "google" };
+const vendors: Record<string, string> = { claude: "anthropic", codex: "openai" };
 
 /** Only a first run: never finished, and nothing made yet. */
 export async function needsOnboarding(client: Client): Promise<boolean> {
@@ -104,7 +104,7 @@ function Welcome({ onNext }: { onNext(): void }) {
       <p className="text-ui-meta text-ink-2">One companion works beside you. Pick it next.</p>
       <p className="mt-space-3 text-ui-label text-ink-2">Bring the agents and providers you already use</p>
       <ul className="flex flex-wrap justify-center gap-space-2">
-        {["Claude Code", "Codex", "Gemini CLI", "Anthropic", "OpenAI", "Google", "Ollama", "Any ACP agent"].map((name) => (
+        {["Claude Code", "Codex", "Antigravity", "Anthropic", "OpenAI", "Google", "Ollama", "Any ACP agent"].map((name) => (
           <li key={name} className="rounded-radius-full border border-line px-space-3 py-space-1">
             {name}
           </li>

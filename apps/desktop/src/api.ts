@@ -14,6 +14,8 @@ export type WatchView = Watch & { hat: HatName | null; checking: boolean; error:
 export type InboxCard = { id: number; at: number; label: TriageLabel; kind: WatchKind; hat: HatName | null; projectId: string; title: string; detail: string; url: string | null };
 
 export type AgentForm = { name: string; command: string; env: string[] };
+/** Who an agent is signed in as for Tandem; `error` says why that could not be told. */
+export type RuntimeAccount = { signedIn: boolean; email?: string; error?: string };
 export type RuntimeChoice = { id: string; name: string; installed: boolean; install: string; installable: boolean; signIn: string; freeQuota?: boolean; added?: { line: string; missing: string[] } };
 
 export type McpRule = { projectId: string; project: string; key: string; name: string; line: string; origin: string; at: number };
@@ -151,6 +153,8 @@ export function createClient(daemon: Connection, fetcher: typeof fetch = fetch) 
     /** The models ElevenLabs can speak with. */
     speechModels: () => json<{ models: { id: string; name: string }[] }>("/providers/elevenlabs/speech"),
     /** Opens Terminal on the command that signs a built-in agent in to Tandem's own profile of it. */
+    runtimeAccount: (id: string) => json<RuntimeAccount>(`/runtimes/${id}/account`),
+    signOutRuntime: (id: string) => json<{ error?: string }>(`/runtimes/${id}/sign-out`, {}),
     signInRuntime: (id: string) => json<{ ok: boolean }>(`/runtimes/${id}/sign-in`, {}),
     /** Reads the agent's plan windows now: Codex asks its app server, the others get one tiny prompt. */
     refreshQuota: (id: string) => json<{ error?: string }>(`/runtimes/${id}/quota`, {}),
