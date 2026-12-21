@@ -7,7 +7,7 @@ import type { AgentEvent, Tool } from "@tandem/core";
 import type { Policy } from "@tandem/tools";
 import { afterAll, describe, expect, it } from "vitest";
 import { serveTools } from "../src/mcp-proxy.ts";
-import { type AcpOptions, type AcpRequest, findProgram, installPackage, type PreparedRuntime, runAcp, runtimes, signInCommand } from "../src/acp.ts";
+import { type AcpOptions, type AcpRequest, findProgram, installPackage, modelChoices, type PreparedRuntime, runAcp, runtimes, signInCommand } from "../src/acp.ts";
 
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "tandem-acp-")));
 const at = (...parts: string[]) => path.join(root, ...parts);
@@ -291,6 +291,32 @@ describe("an added agent", () => {
   it("is refused everything when nobody can be asked", async () => {
     const { said } = await run([{ ask: { toolCallId: "1", title: "rm" } }], { runtime: added(), approve: undefined as never });
     expect(said).toContain("reject_once");
+  });
+
+  it("reads the model setting from what the agent lists, and says nothing when there is none", () => {
+    expect(modelChoices(null)).toEqual({ configId: "", models: [], current: null });
+    expect(modelChoices(undefined).models).toEqual([]);
+    expect(modelChoices([{ id: "effort", category: "thought_level", type: "select" }]).models).toEqual([]);
+    expect(modelChoices([{ id: "m", category: "model", type: "select" }])).toEqual({ configId: "m", models: [], current: null });
+    expect(modelChoices([{ id: "m", category: "model", type: "select", options: [{ value: "a", name: "A" }, { options: [{ value: "b", name: "B" }] }], currentValue: "b" } as never])).toEqual({ configId: "m", models: [{ id: "a", name: "A" }, { id: "b", name: "B" }], current: "b" });
+  });
+
+  it("says which models the agent offers, and runs on the one the user chose if it is offered", async () => {
+    const offered = (models: unknown) => ((models as { id: string }[]).map((model) => model.id));
+    let listed: unknown;
+    const probed = await run([], { runtime: runtime("default models", { command: [process.execPath, fake, "default,yolo yolo", "models"] }), probe: true, onModels: (models) => (listed = models) });
+    expect(offered(listed)).toEqual(["sonnet", "opus"]);
+    expect(probed.events).toEqual([{ type: "done", text: "default" }]);
+    const chosen = await run([{ model: true }], { runtime: runtime("", { command: [process.execPath, fake, "default,yolo yolo", "models"], model: "opus" }) });
+    expect(chosen.said).toBe("model=opus ");
+    // Already the one in use: nothing is changed. One it no longer offers is ignored: the agent runs on its own.
+    const same = await run([{ model: true }], { runtime: runtime("", { command: [process.execPath, fake, "default,yolo yolo", "models"], model: "sonnet" }) });
+    expect(same.said).toBe("model=sonnet ");
+    const unknown = await run([{ model: true }], { runtime: runtime("", { command: [process.execPath, fake, "default,yolo yolo", "models"], model: "gpt-9" }) });
+    expect(unknown.said).toBe("model=sonnet ");
+    // An agent that offers no model setting has nothing to choose from, and still runs.
+    const none = await run([{ model: true }], { runtime: runtime("default,yolo yolo", { model: "opus" }) });
+    expect(none.said).toBe("model=sonnet ");
   });
 
   it("can be checked without a prompt", async () => {

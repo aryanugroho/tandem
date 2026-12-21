@@ -37,8 +37,20 @@ export type Runtime = {
   secrets?: string[];
 };
 
-/** A runtime with the folder of Tandem's that holds its profile. */
-export type PreparedRuntime = Runtime & { profile: string };
+/** A runtime with the folder of Tandem's that holds its profile, and the model the user chose for it, if any. */
+export type PreparedRuntime = Runtime & { profile: string; model?: string };
+
+/** One model an agent offers. */
+export type AgentModel = { id: string; name: string };
+
+/** The models an agent says it can run, and the setting that picks one: from its own answer, never from a list of ours. */
+export function modelChoices(options: { id: string; category?: string | null; type: string; options?: unknown }[] | null | undefined): { configId: string; models: AgentModel[]; current: string | null } {
+  const found = (options ?? []).find((option) => option.category === "model" && option.type === "select");
+  if (!found) return { configId: "", models: [], current: null };
+  const offered = (found.options ?? []) as ({ value: string; name: string } | { options: { value: string; name: string }[] })[];
+  const models = offered.flatMap((entry) => ("options" in entry ? entry.options : [entry])).map(({ value, name }) => ({ id: value, name }));
+  return { configId: found.id, models, current: (found as { currentValue?: string }).currentValue ?? null };
+}
 
 /** What the user types in a terminal to sign an agent in to Tandem's own profile of it. */
 export function signInCommand(runtime: Runtime, profile: string): string {
@@ -150,6 +162,8 @@ export type AcpOptions = {
   sandbox?: string;
   /** Only checks that it starts and has a mode that asks; no prompt is sent. */
   probe?: boolean;
+  /** Told which models the agent offers, as soon as its session starts. */
+  onModels?(models: AgentModel[]): void;
 };
 
 // The user approves what they can read: longer is refused, not cut off.
@@ -269,9 +283,15 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
     const mode = runtime.modes.find((id) => offered.includes(id));
     if (!mode) throw new Error(`it has no mode that asks before acting (it offers ${offered.join(", ") || "none"})`);
     if (session.modes!.currentModeId !== mode) await agent.request("session/set_mode", { sessionId: session.sessionId, modeId: mode });
+    const choices = modelChoices(session.newSessionResponse.configOptions);
+    options.onModels?.(choices.models);
     if (options.probe) {
       yield { type: "done", text: mode };
       return;
+    }
+    // The model the user chose for this agent; one the agent no longer offers leaves it on its own default rather than stopping every run.
+    if (runtime.model !== undefined && runtime.model !== choices.current && choices.models.some((model) => model.id === runtime.model)) {
+      await agent.request("session/set_config_option", { sessionId: session.sessionId, configId: choices.configId, value: runtime.model });
     }
 
     let text = "";

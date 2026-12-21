@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { MediaItem, MediaKind, MediaSet } from "@tandem/core";
+import { type MediaItem, type MediaKind, type MediaSet, recommendedMedia } from "@tandem/core";
 import { type ImageRequest, MediaError, type MediaService, type VideoRequest, type VoiceRequest } from "@tandem/agent";
 import { apiHosts } from "@tandem/providers";
 import { canonicalPath, isInside, redact } from "@tandem/tools";
@@ -12,8 +12,8 @@ import { safeName } from "./attachments.ts";
 export { MediaError };
 
 /** The models that make pictures and speech. */
-export const imageModel = "gpt-image-2.6-flare";
-export const voiceModel = "eleven_multilingual_v2";
+export const imageModel: string = recommendedMedia.image;
+export const voiceModel: string = recommendedMedia.voice;
 const maxFileBytes = 25 * 1024 * 1024;
 const maxVideoBytes = 200 * 1024 * 1024;
 const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -93,16 +93,20 @@ export type MediaOptions = {
   converter?: string;
   /** How long it may take before it is stopped. */
   convertMs?: number;
+  /** The models the user chose for pictures and speech, asked for at each use; otherwise the recommended ones. */
+  models?(): { image?: string | undefined; voice?: string | undefined };
 };
 
 /** What Tandem made, kept as `<storage>/artifacts/media/<id>.<png|mp3>` with the words that made it beside each. */
-export function createMedia({ storageRoot, key, room, fetch: get = fetch, converter: binary = converter, convertMs = 10 * 60_000 }: MediaOptions) {
+export function createMedia({ storageRoot, key, room, fetch: get = fetch, converter: binary = converter, convertMs = 10 * 60_000, models = () => ({}) }: MediaOptions) {
+  const imageModelNow = () => models().image ?? imageModel;
+  const voiceModelNow = () => models().voice ?? voiceModel;
   const folder = path.join(storageRoot, "artifacts", "media");
   const idPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
   const estimate = (request: ImageRequest) => ({
     usd: request.count * ((outputTokens[request.quality][sizeIndex[request.size]] * perMillion.imageOut) / 1e6) + (request.prompt.length / 4) * (perMillion.textIn / 1e6),
-    model: imageModel,
+    model: imageModelNow(),
   });
   const costOf = (usage: Usage | undefined, request: ImageRequest) => {
     if (usage?.output_tokens === undefined) return estimate(request).usd;
@@ -174,7 +178,7 @@ export function createMedia({ storageRoot, key, room, fetch: get = fetch, conver
       return null;
     },
     estimateImages: estimate,
-    estimateVoice: (request) => ({ usd: speechCost(request), model: voiceModel }),
+    estimateVoice: (request) => ({ usd: speechCost(request), model: voiceModelNow() }),
     async images(request, signal): Promise<MediaSet> {
       const secret = key("openai");
       if (!secret) throw new MediaError("There is no OpenAI key yet.");
@@ -183,7 +187,7 @@ export function createMedia({ storageRoot, key, room, fetch: get = fetch, conver
         const response = await get(`${apiHosts.openai}/images/generations`, {
           method: "POST",
           headers: { authorization: `Bearer ${secret}`, "content-type": "application/json" },
-          body: JSON.stringify({ model: imageModel, prompt: request.prompt, n: request.count, size: request.size, quality: request.quality, output_format: "png" }),
+          body: JSON.stringify({ model: imageModelNow(), prompt: request.prompt, n: request.count, size: request.size, quality: request.quality, output_format: "png" }),
           redirect: "error",
           signal: aborts,
         });
@@ -200,10 +204,10 @@ export function createMedia({ storageRoot, key, room, fetch: get = fetch, conver
         const stem = stemOf(request.prompt);
         const items = made.map((bytes, index): MediaItem => {
           const name = `${stem}-${index + 1}.png`;
-          const { id, size } = keep(bytes, "png", { name, prompt: request.prompt, model: imageModel, size: request.size, quality: request.quality });
+          const { id, size } = keep(bytes, "png", { name, prompt: request.prompt, model: imageModelNow(), size: request.size, quality: request.quality });
           return { id, name, mime: "image/png", size };
         });
-        return { kind: "image", prompt: request.prompt, model: imageModel, size: request.size, costUsd, items };
+        return { kind: "image", prompt: request.prompt, model: imageModelNow(), size: request.size, costUsd, items };
       } catch (error) {
         throw error instanceof MediaError ? error : new MediaError("Could not keep the pictures.", costUsd);
       }
@@ -281,7 +285,7 @@ export function createMedia({ storageRoot, key, room, fetch: get = fetch, conver
         const response = await get(`${apiHosts.elevenlabs}/v1/text-to-speech/${encodeURIComponent(voice.id)}?output_format=mp3_44100_128`, {
           method: "POST",
           headers: { "xi-api-key": secret, "content-type": "application/json", accept: "audio/mpeg" },
-          body: JSON.stringify({ text: request.text, model_id: voiceModel }),
+          body: JSON.stringify({ text: request.text, model_id: voiceModelNow() }),
           redirect: "error",
           signal: aborts,
         });
@@ -297,8 +301,8 @@ export function createMedia({ storageRoot, key, room, fetch: get = fetch, conver
         const bytes = Buffer.from(await spoken!.arrayBuffer());
         if (bytes.length === 0 || bytes.length > maxFileBytes || !isMp3(bytes)) throw new MediaError("ElevenLabs did not send a recording this can play.", costUsd);
         const name = `${stemOf(request.text)}.mp3`;
-        const { id, size } = keep(bytes, "mp3", { name, prompt: request.text, model: voiceModel, voice: voice.name });
-        return { kind: "voice", prompt: request.text, model: voiceModel, size: "mp3 44.1 kHz 128 kbps", costUsd, voice: voice.name, items: [{ id, name, mime: "audio/mpeg", size }] };
+        const { id, size } = keep(bytes, "mp3", { name, prompt: request.text, model: voiceModelNow(), voice: voice.name });
+        return { kind: "voice", prompt: request.text, model: voiceModelNow(), size: "mp3 44.1 kHz 128 kbps", costUsd, voice: voice.name, items: [{ id, name, mime: "audio/mpeg", size }] };
       } catch (error) {
         throw error instanceof MediaError ? error : new MediaError("Could not keep the recording.", costUsd);
       }

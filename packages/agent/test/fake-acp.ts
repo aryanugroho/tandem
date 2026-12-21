@@ -23,12 +23,16 @@ type Step = {
   mcp?: { tool?: string; args?: Record<string, unknown>; token?: string; giveUp?: number };
   /** Leaves a process of its own group running and says its id; it may keep the pipes open. */
   orphan?: "ignore" | "inherit";
+  /** Says which model is set. */
+  model?: boolean;
 };
 
 const [modes, current] = (process.argv[2] ?? "default,yolo yolo").split(" ");
 let meta: unknown;
 let given: { url: string; headers: { name: string; value: string }[] }[] = [];
 const http = !process.argv.includes("no-mcp");
+const withModels = process.argv.includes("models");
+let chosen = "sonnet";
 
 async function viaMcp(server: (typeof given)[number], { tool, args, token, giveUp }: { tool?: string; args?: Record<string, unknown>; token?: string; giveUp?: number }) {
   const headers = Object.fromEntries(server.headers.map((header) => [header.name, token ?? header.value]));
@@ -54,9 +58,17 @@ agent({ name: "fake" })
     meta = params._meta;
     given = params.mcpServers as typeof given;
     const state = modes === "none" ? {} : { modes: { currentModeId: current!, availableModes: modes!.split(",").map((id) => ({ id, name: id })) } };
-    return { sessionId: "s1", ...state };
+    // Models as an agent offers them: one on its own, one inside a group, and a setting that is not a model.
+    const configOptions: unknown = withModels
+      ? [
+          { id: "effort", name: "Effort", category: "thought_level", type: "select", currentValue: "high", options: [{ value: "high", name: "High" }] },
+          { id: "model", name: "Model", category: "model", type: "select", currentValue: chosen, options: [{ value: "sonnet", name: "Sonnet" }, { group: "more", name: "More", options: [{ value: "opus", name: "Opus" }] }] },
+        ]
+      : undefined;
+    return { sessionId: "s1", ...state, ...(configOptions ? { configOptions: configOptions as never } : {}) };
   })
   .onRequest("session/set_mode", () => ({}))
+  .onRequest("session/set_config_option", ({ params }) => ((chosen = String(params.value)), { configOptions: [] }))
   .onRequest("session/prompt", async ({ params, client }) => {
     const prompt = params.prompt.map((block) => (block.type === "text" ? block.text : "")).join("");
     const line = prompt.split("\n").find((candidate) => candidate.startsWith("@@"));
@@ -74,6 +86,7 @@ agent({ name: "fake" })
         else await say(await viaMcp(server, step.mcp));
       }
       if (step.update) await send(step.update);
+      if (step.model) await say(`model=${chosen} `);
       if (step.env !== undefined) await say(`${step.env}=${process.env[step.env] ?? ""} meta=${JSON.stringify(meta)}`);
       if (step.write) {
         try {

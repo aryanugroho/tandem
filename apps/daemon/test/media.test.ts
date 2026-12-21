@@ -13,10 +13,10 @@ const request = { prompt: "A quiet harbour at dawn, no people", count: 2, size: 
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const done = (pictures: Buffer[], usage?: unknown) => reply({ data: pictures.map((each) => ({ b64_json: each.toString("base64") })), ...(usage ? { usage } : {}) });
 
-function setup(options: { key?: string | undefined; room?: boolean; fetch?: typeof fetch; converter?: string; convertMs?: number } = {}) {
+function setup(options: { key?: string | undefined; room?: boolean; fetch?: typeof fetch; converter?: string; convertMs?: number; models?: { image?: string; voice?: string } } = {}) {
   const storage = mkdtempSync(path.join(root, "s-"));
   const get = vi.fn(options.fetch ?? (async () => done([png("a"), png("b")], { input_tokens: 20, output_tokens: 3136, input_tokens_details: { text_tokens: 20, image_tokens: 0 } })));
-  const media = createMedia({ storageRoot: storage, key: () => ("key" in options ? options.key : secret), room: () => options.room ?? true, fetch: get as unknown as typeof fetch, ...(options.converter ? { converter: options.converter } : {}), ...(options.convertMs ? { convertMs: options.convertMs } : {}) });
+  const media = createMedia({ storageRoot: storage, key: () => ("key" in options ? options.key : secret), room: () => options.room ?? true, ...(options.models ? { models: () => options.models! } : {}), fetch: get as unknown as typeof fetch, ...(options.converter ? { converter: options.converter } : {}), ...(options.convertMs ? { convertMs: options.convertMs } : {}) });
   return { storage, get, media, folder: path.join(storage, "artifacts", "media") };
 }
 const signal = () => new AbortController().signal;
@@ -202,6 +202,21 @@ function speaker(over: { list?: () => Response; speak?: () => Response } = {}) {
   }) as unknown as typeof fetch;
   return { seen, ...setup({ fetch: get }) };
 }
+
+describe("the models the user chose", () => {
+  it("make the pictures and the speech instead of the recommended ones, and are said in what is kept", async () => {
+    const { media, get } = setup({ models: { image: "gpt-image-9", voice: "eleven_v9" } });
+    expect(media.service.estimateImages(request).model).toBe("gpt-image-9");
+    expect(media.service.estimateVoice({ text: "hi" }).model).toBe("eleven_v9");
+    const set = await media.service.images(request, signal());
+    expect(JSON.parse((get.mock.calls[0]![1] as RequestInit).body as string)).toMatchObject({ model: "gpt-image-9" });
+    expect(set.model).toBe("gpt-image-9");
+    const { media: speaking, seen } = speaker();
+    expect(speaking.service.estimateVoice({ text: "hi" }).model).toBe("eleven_multilingual_v2");
+    await speaking.service.voice(speech, signal());
+    expect(seen[1]!.body).toMatchObject({ model_id: "eleven_multilingual_v2" });
+  });
+});
 
 describe("recording speech", () => {
   it("prices a script by its characters, and needs an ElevenLabs key and room under the limit", () => {

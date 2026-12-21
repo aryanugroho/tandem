@@ -7,7 +7,7 @@ import { type Attachment, type ImportMode, maxAttachmentBytes, maxAttachmentsPer
 import type { Roots } from "@tandem/importers";
 import { createImports } from "./imports.ts";
 import { storageUse } from "./storage.ts";
-import { type Contender, findInstructions, findProgram, installPackage, type PreparedRuntime, type Runtime, runtimes as installable, type SteerKind, runAcp, signInCommand, runTurn, type TurnOptions } from "@tandem/agent";
+import { type AgentModel, type Contender, findInstructions, findProgram, installPackage, type PreparedRuntime, type Runtime, runtimes as installable, type SteerKind, runAcp, signInCommand, runTurn, type TurnOptions } from "@tandem/agent";
 import { type AgentEvent, type Answer, cardOf, describeSchedule, type FixKind, fixRecords, goalMet, goalSettled, goalsOf, type GoalState, parseGoal, showCheck, type HatName, hatOf, isHat, lastRun, type ModelProvider, nextRun, parseSchedule, type ProjectSettings, replyLanguages, type UndoMode, type WatchEvent, type WatchKind, watchKinds } from "@tandem/core";
 import { isModelSpec, type KeyName, providerNames, voiceProviders } from "@tandem/providers";
 import { type PreviewError, readPreview } from "./preview.ts";
@@ -38,7 +38,7 @@ import { createMedia, MediaError } from "./media.ts";
 import { createBackground } from "./background.ts";
 import { createJobs } from "./jobs.ts";
 import { createAutofix, runGh } from "./autofix.ts";
-import { type Installer, runInstall } from "./install.ts";
+import { type Installer, isNewer, runInstall, runVersions, type Versions } from "./install.ts";
 import { createWatches } from "./watches.ts";
 import { isEditor, openWith, reveal } from "./open.ts";
 import { search } from "./search.ts";
@@ -93,6 +93,8 @@ export type AppOptions = {
   gh?: (args: string[], cwd: string, signal: AbortSignal) => Promise<string>;
   /** Runs an agent's install command once the user clicked Install; tests pass their own. */
   install?: Installer;
+  /** What npm says is installed and published for an agent's package; tests pass their own. */
+  versions?: Versions;
 };
 
 const maxBodyBytes = 1024 * 1024;
@@ -161,7 +163,7 @@ function projectFolder(value: unknown, own: string[]): Folder {
   return { path: real, access: input["access"] === "ro" ? "ro" : "rw", trusted: input["trusted"] === true };
 }
 
-export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseStorage, denied, provider, model, open = openWith, show = reveal, browse, runtimes: builtIn = installable, customFile, secret, agentHomes, mcp, agentsFile, providers, permissions, fetch: sendRequest, converter, bot, clock = Date.now, quota, importRoots, gh = runGh, install = runInstall }: AppOptions): Handler & { stop(): Promise<void>; tick(): void } {
+export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseStorage, denied, provider, model, open = openWith, show = reveal, browse, runtimes: builtIn = installable, customFile, secret, agentHomes, mcp, agentsFile, providers, permissions, fetch: sendRequest, converter, bot, clock = Date.now, quota, importRoots, gh = runGh, install = runInstall, versions = runVersions }: AppOptions): Handler & { stop(): Promise<void>; tick(): void } {
   const running = new Map<string, AbortController>();
   const ends = new Set<Promise<void>>();
   /** What was asked of the user, by approval, so that stopping one thread can turn its waiting questions into a no. */
@@ -172,6 +174,8 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
   const waitingReports = new Map<string, { planId: string; text: string }[]>();
   let stopping = false;
   let installing = false;
+  let updates: Record<string, boolean> = {};
+  let updatesAt = 0;
   const background = createBackground({
     slots: () => loadAgentSettings(agentsFile).threads,
     idle(sessionId) {
@@ -345,7 +349,7 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
   }
 
   const attachments = createAttachments(storageRoot);
-  const media = createMedia({ storageRoot, key: (name) => providers.key(name), room: (usd) => permissions.room(usd), ...(sendRequest ? { fetch: sendRequest } : {}), ...(converter ? { converter } : {}) });
+  const media = createMedia({ storageRoot, models: () => loadAgentSettings(agentsFile).media ?? {}, key: (name) => providers.key(name), room: (usd) => permissions.room(usd), ...(sendRequest ? { fetch: sendRequest } : {}), ...(converter ? { converter } : {}) });
   attachments.sweep((id) => store.mentions(id), clock(), 24 * 60 * 60_000);
   const housekeeping = createHousekeeping(path.join(path.dirname(customFile), "housekeeping.json"));
   // Only when the user chose a time: the default keeps everything.
@@ -512,8 +516,48 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
   // The Keychain is read only for the agent about to run.
   const outsideAgent = (id: string) => {
     const added = loadCustomAgents(customFile).find((agent) => customId(agent.name) === id);
-    return { ...(added ? customRuntime(added, secret) : runtimes()[id]!), profile: path.join(agentHomes, id) };
+    const model = loadAgentSettings(agentsFile).models?.[id];
+    return { ...(added ? customRuntime(added, secret) : runtimes()[id]!), profile: path.join(agentHomes, id), ...(model === undefined ? {} : { model }) };
   };
+  // What each agent offers, asked of the agent itself in its own signed-in profile; cached, as starting one takes a moment.
+  const offers = new Map<string, { at: number; found: { models: AgentModel[]; error?: string } }>();
+  const asking = new Map<string, Promise<{ models: AgentModel[]; error?: string }>>();
+  /** One question at a time for each agent; visits to the settings share it. */
+  function modelsOf(id: string): Promise<{ models: AgentModel[]; error?: string }> {
+    const known = offers.get(id);
+    if (known && Date.now() - known.at < (known.found.error ? 60_000 : 600_000)) return Promise.resolve(known.found);
+    const now = asking.get(id) ?? askModels(id).finally(() => asking.delete(id));
+    asking.set(id, now);
+    return now;
+  }
+  async function askModels(id: string): Promise<{ models: AgentModel[]; error?: string }> {
+    const empty = mkdtempSync(path.join(tmpdir(), "tandem-models-"));
+    let models: AgentModel[] = [];
+    let error: string | undefined;
+    try {
+      const events = runAcp({
+        runtime: outsideAgent(id),
+        policy: { folders: [{ path: empty, access: "ro", trusted: false }], rules: [], allowedHosts: [], denied },
+        cwd: empty,
+        prompt: "",
+        edits: false,
+        probe: true,
+        onModels: (offered) => (models = offered),
+        signal: AbortSignal.timeout(20_000),
+      });
+      for await (const event of events) {
+        if (event.type === "failed") error = event.reason.split("\n")[0]!.slice(0, 300);
+        // shortcut: the 20 s timeout is not waited for in tests, when a faster way to stop an agent is needed.
+        /* v8 ignore next -- @preserve */
+        if (event.type === "cancelled") error = "it did not answer in time";
+      }
+    } finally {
+      rmSync(empty, { recursive: true, force: true });
+    }
+    const found = { models, ...(error === undefined ? {} : { error }) };
+    offers.set(id, { at: Date.now(), found });
+    return found;
+  }
 
   /** Whether the chosen model can run: it has a key, or it is local. Without, the provider says so. */
   const keyed = () => {
@@ -745,10 +789,29 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
         if (installing) throw new HttpError(409, "an install is already running");
         installing = true;
         try {
-          return sendJson(response, 200, await install(["npm", "install", "-g", body["update"] === true ? `${wanted}@latest` : wanted]));
+          const result = await install(["npm", "install", "-g", body["update"] === true ? `${wanted}@latest` : wanted]);
+          // What is installed has changed, so the next look asks again.
+          updatesAt = 0;
+          offers.delete(id!);
+          return sendJson(response, 200, result);
         } finally {
           installing = false;
         }
+      }
+      // Which installed agents have a newer release, for the Update button; cached, as npm is asked over the network.
+      case "GET runtimes/:id": {
+        if (id !== "updates") throw new HttpError(404, "not found");
+        if (Date.now() - updatesAt > 3_600_000) {
+          const found = await Promise.all(
+            Object.entries(builtIn).flatMap(([name, runtime]) => {
+              const wanted = installPackage(runtime);
+              return wanted && findProgram(runtime.command[0]!) !== null ? [versions(wanted).then(({ installed, latest }) => [name, isNewer(latest, installed)] as const)] : [];
+            }),
+          );
+          updates = Object.fromEntries(found);
+          updatesAt = Date.now();
+        }
+        return sendJson(response, 200, updates);
       }
       case "GET runtimes":
         return sendJson(
@@ -764,6 +827,10 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
             signIn: runtime.signIn && signInCommand(runtime, path.join(agentHomes, name)),
           })),
         );
+      case "GET runtimes/:id/models": {
+        if (!Object.hasOwn(runtimes(), id!)) throw new HttpError(404, "not found");
+        return sendJson(response, 200, findProgram(runtimes()[id!]!.command[0]!) === null ? { models: [], error: "it is not installed" } : await modelsOf(id!));
+      }
       case "GET projects/:id":
         projectNamed(id!);
         return sendJson(response, 200, described(id!));

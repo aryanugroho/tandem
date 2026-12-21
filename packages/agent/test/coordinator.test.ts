@@ -267,6 +267,105 @@ describe("runTurn", () => {
     rmSync(mine, { recursive: true });
   });
 
+  it("follows the instruction files of the folders around the work, as deep as they go, and says so before a change", async () => {
+    const mine = path.join(root, "workspace3");
+    mkdirSync(path.join(mine, "Cowork", "Projects", "app"), { recursive: true });
+    writeFileSync(path.join(mine, "AGENTS.md"), "root rules");
+    writeFileSync(path.join(mine, "Cowork", "AGENTS.md"), "cowork rules");
+    writeFileSync(path.join(mine, "Cowork", "Projects", "AGENTS.md"), "projects rules");
+    writeFileSync(path.join(mine, "Cowork", "Projects", "app", "AGENTS.md"), "app rules");
+    writeFileSync(path.join(mine, "Cowork", "Projects", "app", "notes.md"), "my notes");
+    const notes = path.join(mine, "Cowork", "Projects", "app", "notes.md");
+    const fresh = path.join(mine, "Cowork", "Projects", "app", "new.md");
+    const fake = fakeProvider([
+      callTool("read_file", { path: notes }, "1"),
+      callTool("read_file", { path: notes }, "2"),
+      callTool("write_file", { path: fresh, content: "x" }, "3"),
+      callTool("write_file", { path: fresh, content: "x" }, "4"),
+      callTool("read_file", { path: 7 }, "5"),
+      callTool("list_directory", { path: path.join(mine, "Cowork") }, "6"),
+      say("done"),
+    ]);
+    const { store, session, options } = setup(fake.provider);
+    await runTurn({ ...options, workspaceRoot: mine, approve: async () => "once" });
+    const outputs = toolOutputs(store, session.id);
+    expect(outputs[0]).toContain("cowork rules");
+    expect(outputs[0]).toContain("projects rules");
+    expect(outputs[0]).toContain("app rules");
+    expect(outputs[0]).not.toContain("root rules");
+    // Told once, not again.
+    expect(outputs[1]).not.toContain("app rules");
+    expect(readFileSync(fresh, "utf8")).toBe("x");
+    rmSync(mine, { recursive: true });
+  });
+
+  it("gives a project inside the user's folder the instructions of the folders around it", () => {
+    const mine = path.join(root, "workspace5");
+    const app = path.join(mine, "Cowork", "Projects", "app");
+    mkdirSync(app, { recursive: true });
+    writeFileSync(path.join(mine, "AGENTS.md"), "root rules");
+    writeFileSync(path.join(mine, "Cowork", "AGENTS.md"), "cowork rules");
+    writeFileSync(path.join(app, "AGENTS.md"), "app rules");
+    const folders = [{ path: app, access: "rw" as const, trusted: true }, { path: mine, access: "rw" as const, trusted: false }];
+    const built = buildContext({ folders, rules: [], allowedHosts: [] }, { apart: mine });
+    for (const text of ["root rules", "cowork rules", "app rules"]) expect(built.system).toContain(text);
+    expect(built.files.filter((file) => file.endsWith("AGENTS.md"))).toHaveLength(3);
+    // A folder outside it gets nothing more.
+    expect(buildContext({ folders: [{ path: app, access: "rw", trusted: true }], rules: [], allowedHosts: [] }, { apart: path.join(root, "elsewhere") }).files).toHaveLength(1);
+    rmSync(mine, { recursive: true });
+  });
+
+  it("makes a change wait until the instructions of its folder were seen", async () => {
+    const mine = path.join(root, "workspace4");
+    mkdirSync(path.join(mine, "sub"), { recursive: true });
+    writeFileSync(path.join(mine, "sub", "AGENTS.md"), "sub rules");
+    writeFileSync(path.join(mine, "sub", "CLAUDE.md"), "claude rules");
+    const file = path.join(mine, "sub", "new.md");
+    const fake = fakeProvider([callTool("write_file", { path: file, content: "x" }, "1"), callTool("write_file", { path: file, content: "x" }, "2"), say("done")]);
+    const { store, session, options } = setup(fake.provider);
+    await runTurn({ ...options, workspaceRoot: mine, approve: async () => "once" });
+    const outputs = toolOutputs(store, session.id);
+    expect(outputs[0]).toContain("Follow the instructions of this folder");
+    expect(outputs[0]).toContain("sub rules");
+    expect(existsSync(file)).toBe(true);
+    expect(outputs[1]).not.toContain("sub rules");
+    rmSync(mine, { recursive: true });
+  });
+
+  it("does not make a project wait for instructions its prompt already holds, and tells each agent on its own", async () => {
+    const rules = path.join(project, "AGENTS.md");
+    const made = path.join(project, "seen.md");
+    // Other tests share this folder: what was there stays as it was.
+    const before = existsSync(rules) ? readFileSync(rules, "utf8") : null;
+    writeFileSync(rules, "project rules");
+    try {
+      const fake = fakeProvider([callTool("write_file", { path: made, content: "x" }, "1"), say("done")]);
+      const { store, session, options } = setup(fake.provider);
+      await runTurn({ ...options, workspaceRoot: path.dirname(project) });
+      expect(toolOutputs(store, session.id)[0]).not.toContain("Follow the instructions");
+      expect(existsSync(made)).toBe(true);
+    } finally {
+      if (before === null) rmSync(rules, { force: true });
+      else writeFileSync(rules, before);
+      rmSync(made, { force: true });
+    }
+  });
+
+  it("does not bring along an instruction file that must not be read", async () => {
+    const mine = path.join(root, "workspace5");
+    mkdirSync(path.join(mine, "sub"), { recursive: true });
+    writeFileSync(path.join(mine, "sub", "AGENTS.md"), "locked rules");
+    chmodSync(path.join(mine, "sub", "AGENTS.md"), 0o000);
+    writeFileSync(path.join(mine, "sub", "note.md"), "hello");
+    const fake = fakeProvider([callTool("read_file", { path: path.join(mine, "sub", "note.md") }, "1"), say("done")]);
+    const { store, session, options } = setup(fake.provider);
+    await runTurn({ ...options, workspaceRoot: mine });
+    expect(toolOutputs(store, session.id)[0]).toContain("hello");
+    expect(toolOutputs(store, session.id)[0]).not.toContain("locked rules");
+    expect(toolOutputs(store, session.id)[0]).not.toContain("has instructions to follow");
+    rmSync(mine, { recursive: true });
+  });
+
   it("keeps remembering in Tandem's own folder only when there is no folder of the user's", async () => {
     const mine = path.join(root, "workspace2");
     mkdirSync(mine);

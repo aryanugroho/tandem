@@ -142,7 +142,11 @@ export function Providers({ client, onError }: { client: Client; onError(cause: 
   const [asked, setAsked] = useState<{ id: string; update: boolean } | null>(null);
   const [installing, setInstalling] = useState<string | null>(null);
   const [told, setTold] = useState<{ id: string; ok: boolean; message: string } | null>(null);
-  const readRuntimes = useCallback(() => void client.runtimes().then(setRuntimes, onError), [client, onError]);
+  const [updates, setUpdates] = useState<Record<string, boolean>>({});
+  const readRuntimes = useCallback(() => {
+    void client.runtimes().then(setRuntimes, onError);
+    void client.runtimeUpdates().then(setUpdates, onError);
+  }, [client, onError]);
   useEffect(readRuntimes, [readRuntimes]);
   const edited = providers.find((provider) => provider.id === editing);
   // The user said yes on the line above the button; the daemon runs only that agent's own npm line.
@@ -214,7 +218,7 @@ export function Providers({ client, onError }: { client: Client; onError(cause: 
                 </span>
               </div>
               {runtime.installed && <span className={`${chip} bg-ok-bg text-ok`}>Installed</span>}
-              {runtime.installable && (
+              {runtime.installable && (!runtime.installed || updates[runtime.id]) && (
                 <button type="button" disabled={installing !== null} aria-label={`${runtime.installed ? "Update" : "Install"} ${runtime.name}`} onClick={() => setAsked({ id: runtime.id, update: runtime.installed })} className={`${button} disabled:opacity-40`}>
                   {installing === runtime.id ? "Working…" : runtime.installed ? "Update" : "Install"}
                 </button>

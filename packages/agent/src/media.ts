@@ -55,12 +55,12 @@ function parseVoice(input: unknown): VoiceRequest {
   return { text: words, ...(named ? { voice: named } : {}) };
 }
 
-function parseVideo(input: unknown): { path: string; start: number; duration: number; preset: VideoRequest["preset"] } {
+function parseVideo(input: unknown, standard: VideoRequest["preset"]): { path: string; start: number; duration: number; preset: VideoRequest["preset"] } {
   const { path, start, duration, preset } = (input ?? {}) as Record<string, unknown>;
   const seconds = (value: unknown, least: number) => (typeof value === "number" && Number.isFinite(value) && value >= least && value <= 86_400 ? Math.round(value * 100) / 100 : null);
   const from = seconds(start ?? 0, 0);
   const length = seconds(duration, 0.1);
-  const size = preset === undefined ? "1080p" : videoPresets.find((each) => each === preset);
+  const size = preset === undefined ? standard : videoPresets.find((each) => each === preset);
   if (typeof path !== "string" || path === "" || from === null || length === null || length > maxClipSeconds || !size) {
     throw new Error(`give the video's path, a start in seconds, a length from 0.1 to ${maxClipSeconds} seconds and optionally a size (${videoPresets.join(", ")})`);
   }
@@ -146,7 +146,7 @@ export function voiceTool(options: Paid): Tool {
 }
 
 /** Cuts a clip out of a video the user has in the project, with the converter that comes with macOS. It costs nothing, and still asks. */
-export function videoTool(options: Paid & { resolve(path: string): string }): Tool {
+export function videoTool(options: Paid & { resolve(path: string): string; /** The size the user prefers when the request names none. */ preset?: VideoRequest["preset"] | undefined }): Tool {
   return {
     name: "trim_video",
     description:
@@ -157,7 +157,7 @@ export function videoTool(options: Paid & { resolve(path: string): string }): To
       required: ["path", "duration"],
     },
     async run(input, signal) {
-      const parsed = parseVideo(input);
+      const parsed = parseVideo(input, options.preset ?? "1080p");
       // Which file it may be is the policy's to say, the same as for reading.
       const source = options.resolve(parsed.path);
       const request: VideoRequest = { source, start: parsed.start, duration: parsed.duration, preset: parsed.preset };
