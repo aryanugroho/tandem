@@ -42,6 +42,7 @@ describe("who an agent is signed in as", () => {
     // It can say so on a clean exit, or by exiting with an error.
     expect(await readAccount(options("json-out"))).toEqual({ signedIn: false });
     expect(await readAccount(options("text-out"))).toEqual({ signedIn: false });
+    expect(await readAccount(options("text-out-clean"))).toEqual({ signedIn: false });
     // What it complains of is kept, redacted, for the one who cannot tell why.
     expect(await readAccount(options("noisy"))).toEqual({ signedIn: true, error: "W1 admin_settings.go: could not read settings" });
     expect(await readAccount(options("fail"))).toEqual({ signedIn: false, error: "boom" });

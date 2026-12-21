@@ -2582,6 +2582,17 @@ describe("providers and models", () => {
     runtimeAccount.mockClear();
     await act(async () => void window.dispatchEvent(new Event("focus")));
     expect(runtimeAccount.mock.calls.map(([id]) => id)).toEqual(["agy"]);
+    // Focus twice while one answer is still on its way: it is asked once. One that cannot be asked still offers Sign in.
+    let answer = (_: { signedIn: boolean }) => {};
+    runtimeAccount.mockClear();
+    runtimeAccount.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    await act(async () => void (window.dispatchEvent(new Event("focus")), window.dispatchEvent(new Event("focus"))));
+    expect(runtimeAccount.mock.calls.map(([id]) => id)).toEqual(["agy"]);
+    await act(async () => answer({ signedIn: false }));
+    runtimeAccount.mockRejectedValueOnce(new Error("could not look"));
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    expect(await screen.findByText(/could not look/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Sign in Antigravity" })).toBeTruthy();
     // Disconnect signs it out and asks who is signed in again; a refusal is said.
     signed.delete("claude");
     await me.click(screen.getByRole("button", { name: "Disconnect Claude Code" }));

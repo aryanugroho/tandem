@@ -8,6 +8,7 @@ const prints: Record<string, [string, string, number]> = {
   "json-out": ['{"loggedIn": false}', "", 0],
   "text-in": ["Signed in as me@example.com (Google OAuth).", "", 0],
   "text-out": ["Not signed in.", "", 1],
+  "text-out-clean": ["Not logged in.", "", 0],
   noisy: ["Signed in.", "W1 admin_settings.go: could not read settings\n", 0],
   fail: ["", "boom\n", 2],
   silent: ["", "", 1],

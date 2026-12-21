@@ -33,13 +33,21 @@ async function runOwn(command: string[] | undefined, options: OwnOptions): Promi
     return await new Promise((resolve) => {
       let out = "";
       let errors = "";
-      signal.addEventListener("abort", () => (killTree(child), resolve({ code: null, out, error: "it did not answer in time" })), { once: true });
-      child.on("error", () => resolve({ code: null, out, error: "it could not be started" }));
+      let done = false;
+      const finish = (answer: { code: number | null; out: string; error?: string }) => {
+        if (done) return;
+        done = true;
+        signal.removeEventListener("abort", onAbort);
+        resolve(answer);
+      };
+      const onAbort = () => (killTree(child), finish({ code: null, out, error: "it did not answer in time" }));
+      signal.addEventListener("abort", onAbort, { once: true });
+      child.on("error", () => finish({ code: null, out, error: "it could not be started" }));
       child.stdout.on("data", (chunk: Buffer) => (out = (out + chunk.toString()).slice(0, 20_000)));
       child.stderr.on("data", (chunk: Buffer) => (errors = (errors + chunk.toString()).slice(-2000)));
       child.on("close", (code) => {
         const last = redact(errors.trim().split("\n").at(-1)!, []);
-        resolve({ code, out, ...(last ? { error: last } : {}) });
+        finish({ code, out, ...(last ? { error: last } : {}) });
       });
     });
   } finally {
@@ -53,7 +61,7 @@ const anEmail = /[^\s"'<>(),;:]+@[^\s"'<>(),;:]+\.[^\s"'<>(),;:]+/;
 export async function readAccount(options: OwnOptions): Promise<Account> {
   const run = await runOwn(options.runtime.status, options);
   const email = anEmail.exec(run.out)?.[0];
-  return { signedIn: run.code === 0 && !/"loggedIn"\s*:\s*false/.test(run.out), ...(email ? { email } : {}), ...(run.error ? { error: run.error } : {}) };
+  return { signedIn: run.code === 0 && !/"loggedIn"\s*:\s*false|not (signed|logged) in/i.test(run.out), ...(email ? { email } : {}), ...(run.error ? { error: run.error } : {}) };
 }
 
 /** Has the agent sign out of Tandem's profile of it, with its own command. */

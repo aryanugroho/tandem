@@ -1,6 +1,6 @@
 import type { ProviderCheck } from "@tandem/core";
 import { Cpu, Eye, EyeOff, KeyRound, Server, X } from "@wonderblok/icons/react";
-import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { AddAgent } from "./AddAgent.tsx";
 import type { Client, RuntimeAccount, RuntimeChoice } from "./api.ts";
 import { BrandMark } from "./parts.tsx";
@@ -163,7 +163,25 @@ export function Providers({ client, onError }: { client: Client; onError(cause: 
   /** Who each installed agent is signed in as, asked of the agent itself. */
   const [accounts, setAccounts] = useState<Record<string, RuntimeAccount>>({});
   const ownRuntimes = runtimes.filter((runtime) => runtime.installed && !runtime.added);
-  const readAccount = useCallback((id: string) => void client.runtimeAccount(id).then((account) => setAccounts((all) => ({ ...all, [id]: account })), onError), [client, onError]);
+  const asking = useRef(new Set<string>());
+  // One question at a time for each agent, unless the user just changed it; one that failed still shows Sign in.
+  const readAccount = useCallback(
+    (id: string, force = false) => {
+      if (asking.current.has(id) && !force) return;
+      asking.current.add(id);
+      void client
+        .runtimeAccount(id)
+        .then(
+          (account) => setAccounts((all) => ({ ...all, [id]: account })),
+          (cause: unknown) => {
+            setAccounts((all) => ({ ...all, [id]: { signedIn: false, error: String(cause) } }));
+            onError(cause);
+          },
+        )
+        .finally(() => asking.current.delete(id));
+    },
+    [client, onError],
+  );
   useEffect(() => ownRuntimes.forEach((runtime) => readAccount(runtime.id)), [runtimes, readAccount]);
   // Back from Terminal after signing in: ask again for each that is not signed in yet.
   useEffect(() => {
@@ -175,7 +193,7 @@ export function Providers({ client, onError }: { client: Client; onError(cause: 
     setSaid(null);
     client.signOutRuntime(runtime.id).then(({ error }) => {
       if (error) setSaid({ id: runtime.id, text: `${runtime.name} could not sign out: ${error}` });
-      readAccount(runtime.id);
+      readAccount(runtime.id, true);
     }, onError);
   };
   const readRuntimes = useCallback(() => {
@@ -258,7 +276,7 @@ export function Providers({ client, onError }: { client: Client; onError(cause: 
                   {accounts[runtime.id]?.signedIn ? (
                     <>
                       <span className="text-ui-meta text-ink-2">{accounts[runtime.id]!.email ? `Logged in as ${accounts[runtime.id]!.email}` : "Logged in"}</span>
-                      <button type="button" aria-label={`Disconnect ${runtime.name}`} title="Signs it out, with its own command. Sign in again any time." onClick={() => disconnect(runtime)} className={button}>
+                      <button type="button" aria-label={`Disconnect ${runtime.name}`} title="Signs it out with its own command (Antigravity signs out on this whole Mac). Sign in again any time." onClick={() => disconnect(runtime)} className={button}>
                         Disconnect
                       </button>
                     </>
