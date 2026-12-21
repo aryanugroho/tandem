@@ -808,8 +808,10 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
       // Opens Terminal on the one command that signs a built-in agent in to Tandem's own profile of it. Nothing comes from the request but the name.
       case "POST runtimes/:id/sign-in": {
         if (!Object.hasOwn(builtIn, id!)) throw new HttpError(404, "not found");
-        const folder = mkdtempSync(path.join(tmpdir(), "tandem-sign-in-"));
         mkdirSync(path.join(agentHomes, id!), { recursive: true, mode: 0o700 });
+        // One private script for each agent, written again at each click.
+        const folder = path.join(agentHomes, ".sign-in");
+        mkdirSync(folder, { recursive: true, mode: 0o700 });
         const file = path.join(folder, `${id}.command`);
         writeFileSync(file, `#!/bin/zsh\n${signInCommand(builtIn[id!]!, path.join(agentHomes, id!))}\necho\necho "Done. You can close this window."\n`, { mode: 0o700 });
         await open("terminal", file);

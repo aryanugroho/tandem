@@ -56,9 +56,11 @@ export function modelChoices(options: { id: string; category?: string | null; ty
 
 /** What the user types in a terminal to sign an agent in to Tandem's own profile of it. */
 export function signInCommand(runtime: Runtime, profile: string): string {
-  const quoted = `'${profile.replaceAll("'", `'\\''`)}'`;
+  const quote = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;
   const { moveWith } = runtime;
-  return "variable" in moveWith ? `${moveWith.variable}=${quoted} ${runtime.signIn}` : `${runtime.signIn} ${moveWith.flag} ${quoted}`;
+  // The agent's own settings go with it (where it keeps its sign-in, for one), as they do when it runs.
+  const env = Object.entries(runtime.env ?? {}).map(([name, value]) => `${name}=${quote(value)} `).join("");
+  return "variable" in moveWith ? `${env}${moveWith.variable}=${quote(profile)} ${runtime.signIn}` : `${env}${runtime.signIn} ${moveWith.flag} ${quote(profile)}`;
 }
 
 // Under GEMINI_CLI_HOME the files are one level down, in .gemini.

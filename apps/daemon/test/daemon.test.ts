@@ -1083,6 +1083,9 @@ describe("coordinator settings", () => {
     // What is not known is left out, and an empty model says there is none.
     expect((await call("/agents", { body: wrong[2]! })).body).not.toHaveProperty("models");
     expect((await call("/agents", { body: { coordinatorModel: "" } })).body).not.toHaveProperty("coordinatorModel");
+    // The one model kept for each agent before every place had its own is taken for the coordinator's.
+    await call("/agents", { body: { coordinator: "" } });
+    expect((await call("/agents", { body: { coordinator: "claude", models: { claude: "legacy-1" } } })).body).toMatchObject({ coordinator: "claude", coordinatorModel: "legacy-1" });
     // The model of an agent that is not the coordinator means nothing.
     await call("/agents", { body: { coordinatorModel: "opus" } });
     expect((await call("/agents", { body: { coordinator: "" } })).body).not.toHaveProperty("coordinatorModel");
@@ -1259,7 +1262,7 @@ describe("outside agents", () => {
       provider,
       open: async (app: string, directory: string) => void terminals.push([app, directory]),
       runtimes: {
-        free: made([process.execPath, fake, "default default"], { appServer: [process.execPath, codex, "limits"] }),
+        free: made([process.execPath, fake, "default default"], { appServer: [process.execPath, codex, "limits"], env: { KEEP: "kept" } }),
         refused: made([process.execPath, fake, "default default"], { appServer: [process.execPath, codex, "error"] }),
         prompted: made([process.execPath, fake, "default default"]),
         quoted: made([process.execPath, fake, "default default", "quota"]),
@@ -1277,9 +1280,10 @@ describe("outside agents", () => {
       expect(statSync(script!).mode & 0o777).toBe(0o700);
       const text = readFileSync(script!, "utf8");
       expect(text).toContain("FAKE_HOME='");
+      expect(text).toContain("KEEP='kept' FAKE_HOME");
       expect(text).toContain(" fake login");
       expect(text).not.toContain("rm -rf");
-      rmSync(path.dirname(script!), { recursive: true, force: true });
+      expect(script).toBe(path.join(root, "data-quota Agents", ".sign-in", "free.command"));
       expect((await call("/runtimes/nope/sign-in", { body: {} })).status).toBe(404);
 
       // Codex answers its plan windows over its app server, with no prompt.

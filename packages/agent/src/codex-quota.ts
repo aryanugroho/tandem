@@ -68,13 +68,15 @@ export async function readCodexQuota(options: { runtime: PreparedRuntime; policy
         for (let end = buffer.indexOf("\n"); end !== -1; end = buffer.indexOf("\n")) {
           const line = buffer.slice(0, end).trim();
           buffer = buffer.slice(end + 1);
-          let message: { id?: number; error?: { message?: string }; result?: unknown };
+          let message: { id?: number; method?: string; error?: { message?: string }; result?: unknown };
           try {
             message = JSON.parse(line) as typeof message;
           } catch {
             continue;
           }
-          if (message.error) finish({ windows: [], error: String(message.error.message ?? "it refused").slice(0, 300) });
+          // What the server asks of us itself is not an answer.
+          if (message.method !== undefined) continue;
+          if (message.error) finish({ windows: [], error: redact(String(message.error.message ?? "it refused"), []).slice(0, 300) });
           else if (message.id === 1) {
             send({ jsonrpc: "2.0", method: "initialized", params: {} });
             send({ jsonrpc: "2.0", id: 2, method: "account/rateLimits/read", params: {} });

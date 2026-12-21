@@ -18,7 +18,10 @@ const isMedia = (value: unknown) =>
 
 /** The known settings, or null when a value is not allowed. */
 function checked(value: Record<string, unknown>): AgentSettings | null {
-  const { showPlan, threads, model, coordinator, routing, useFallback, verify, coordinatorModel, media } = value;
+  const { showPlan, threads, model, coordinator, routing, useFallback, verify, media } = value;
+  // Settings saved before each place had its own model kept one model for each agent.
+  const old = isObject(value["models"]) && typeof coordinator === "string" ? value["models"][coordinator] : undefined;
+  const coordinatorModel = value["coordinatorModel"] ?? old;
   if (typeof showPlan !== "boolean" || !Number.isInteger(threads) || (threads as number) < 1 || (threads as number) > maxThreadsAtOnce) return null;
   if (model !== undefined && !isModelSpec(model)) return null;
   // "" says there is none.

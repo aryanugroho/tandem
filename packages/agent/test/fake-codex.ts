@@ -11,7 +11,7 @@ const answers: Record<string, unknown> = {
 
 createInterface({ input: process.stdin }).on("line", (line) => {
   // Some builds print log lines that are not part of the protocol.
-  process.stdout.write('starting up\n{"jsonrpc":"2.0","id":99,"result":{}}\n');
+  process.stdout.write('starting up\n{"jsonrpc":"2.0","id":99,"result":{}}\n{"jsonrpc":"2.0","id":1,"method":"ping"}\n');
   const message = JSON.parse(line) as { id?: number; method?: string };
   if (message.id === undefined) return;
   if (mode === "hang" && message.method !== "initialize") return;

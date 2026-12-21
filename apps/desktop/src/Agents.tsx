@@ -68,7 +68,7 @@ export function Agents({ client, onError }: { client: Client; onError(cause: unk
       if (saved.model) setModel(saved.model);
     }, onError);
   // What OpenAI says can make pictures, and what ElevenLabs says can speak: only what the maker lists is offered, besides the recommended one.
-  const imageGroups: ComboGroup[] = [{ key: "openai", label: "OpenAI", mark: "openai", options: (providers.find((each) => each.id === "openai")?.check?.models ?? []).filter((each) => /image/i.test(each.id)).map((each) => ({ value: each.id, label: each.name })) }];
+  const imageGroups: ComboGroup[] = [{ key: "openai", label: "OpenAI", mark: "openai", options: (providers.find((each) => each.id === "openai")?.check?.models ?? []).filter((each) => /image|dall-e/i.test(each.id)).map((each) => ({ value: each.id, label: each.name })) }];
   const voiceGroups: ComboGroup[] = [{ key: "elevenlabs", label: "ElevenLabs", mark: "elevenlabs", options: speech.map((each) => ({ value: each.id, label: each.name })) }];
   if (!settings) return null;
   return (
@@ -85,7 +85,7 @@ export function Agents({ client, onError }: { client: Client; onError(cause: unk
             className="ml-auto w-[260px] shrink-0"
             value={settings.coordinator ? `agent:${settings.coordinator}${settings.coordinatorModel ? `:${settings.coordinatorModel}` : ""}` : model}
             // One that was set stays listed after it is taken out, so the choice does not show another.
-            first={settings.coordinator && !installed.some((each) => each.id === settings.coordinator) ? [{ value: `agent:${settings.coordinator}${settings.coordinatorModel ? `:${settings.coordinatorModel}` : ""}`, label: `${settings.coordinator} (not installed)` }] : []}
+            first={settings.coordinator && !installed.some((each) => each.id === settings.coordinator) ? [{ value: `agent:${settings.coordinator}${settings.coordinatorModel ? `:${settings.coordinatorModel}` : ""}`, label: `${settings.coordinator} (not installed)` }] : settings.coordinator && settings.coordinatorModel && !(offers[settings.coordinator] ?? []).some((each) => each.id === settings.coordinatorModel) ? [{ value: `agent:${settings.coordinator}:${settings.coordinatorModel}`, label: `${installed.find((each) => each.id === settings.coordinator)!.name} · ${settings.coordinatorModel}` }] : []}
             groups={groups((id, _name, offered) => `agent:${id}${offered ? `:${offered}` : ""}`, "Its own default model")}
             onChange={(next) => {
               const [kind, id, ...rest] = next.split(":");

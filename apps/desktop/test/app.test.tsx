@@ -2813,7 +2813,7 @@ describe("providers and models", () => {
     await me.click(screen.getByRole("button", { name: "Agents" }));
     expect((await screen.findByRole("note")).textContent).toBe("Gemini CLI did not list its models: sign in first. Sign it in once for Tandem, in Terminal: x");
     // What is in use stays shown while the list cannot be read.
-    expect(shown("Model")).toBe("agent:gemini:gemini-9");
+    expect(shown("Model")).toBe("Gemini CLI · gemini-9");
     await waitFor(() => expect(shown("Code")).toBe("GPT 8"));
     // Changing the model of one place leaves the others as they were.
     await choose(me, "Code", "GPT 9", "Codex CLI");
