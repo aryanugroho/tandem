@@ -20,7 +20,7 @@ import { createPermissions } from "./permissions.ts";
 import { createQuota } from "./quota.ts";
 import { createProviderService, localURL } from "./providers.ts";
 import { createApiServer } from "./server.ts";
-import { chooseStorage, chosenStorage, openStorage } from "./storage.ts";
+import { adoptSettings, chooseStorage, chosenStorage, openStorage } from "./storage.ts";
 
 export const defaultModel = "anthropic:claude-sonnet-5-5";
 
@@ -79,7 +79,10 @@ export async function start(options: StartOptions) {
   mkdirSync(dataDirectory, { recursive: true, mode: 0o700 });
   chmodSync(dataDirectory, 0o700);
   const store = openStore(path.join(dataDirectory, "tandem.db"));
-  const agentsFile = path.join(dataDirectory, "agents.json");
+  // What belongs to the user rather than to this Mac goes in a hidden folder inside the folder they keep their work in, so a
+  // backup or a new laptop starts as before. Secrets are not among it: those stay in the Keychain.
+  const settings = workspaceRoot ? adoptSettings(dataDirectory, path.join(workspaceRoot, ".tandem")) : dataDirectory;
+  const agentsFile = path.join(settings, "agents.json");
   const model = () => loadAgentSettings(agentsFile).model ?? process.env["TANDEM_MODEL"] ?? defaultModel;
   const baseURL = process.env["TANDEM_BASE_URL"] ?? localURL;
   const providers = createProviderService({
@@ -90,22 +93,23 @@ export async function start(options: StartOptions) {
   });
   const provider = options.provider ?? ((chosen = model()) => resolveModel(chosen, { baseURL, key: options.key ?? providers.key, ...(options.fetch ? { fetch: options.fetch } : {}) }));
   const permissions = createPermissions({
-    file: path.join(dataDirectory, "permissions.json"),
+    file: path.join(settings, "permissions.json"),
     store,
   });
   const token = randomBytes(32).toString("hex");
   const open = { ...(options.open ? { open: options.open } : {}), ...(options.show ? { show: options.show } : {}) };
   const agents = options.runtimes ? { runtimes: options.runtimes } : {};
   const agentHomes = options.agentHomes ?? `${dataDirectory} Agents`;
-  const denied = [dataDirectory, agentHomes];
+  // Agents cannot read or change the settings, or they could widen their own permissions.
+  const denied = [dataDirectory, agentHomes, ...(settings === dataDirectory ? [] : [settings])];
   const storage = openStorage(storageRoot);
   const env = options.userHome ? { PATH: process.env["PATH"], HOME: options.userHome } : process.env;
   // A test that stands in for the Keychain never reaches the real one, sign-ins included.
   const vault = options.keychain ?? (options.secret ? undefined : runFile);
   const signIns = vault ? { oauth: (server: McpServer) => keychainKeep(vault, serverKey(server)) } : {};
   const host = { home: path.join(agentHomes, "mcp"), denied, secret: options.secret ?? keychain, env, ...signIns };
-  const mcp = createMcpService({ file: path.join(dataDirectory, "mcp.json"), host, store, storageRoot: storage, browse: options.browse ?? openPage });
-  const handle = createApp({ store, storageRoot: storage, workspaceRoot, chooseStorage: (folder) => chooseStorage(dataDirectory, folder, [...denied, storage]), browse: options.browse ?? openPage, importRoots: defaultRoots(options.userHome ?? homedir()), denied, agentHomes, provider, model, mcp, agentsFile, providers, permissions, ...(options.fetch ? { fetch: options.fetch } : {}), ...(options.converter ? { converter: options.converter } : {}), bot: createBot(path.join(dataDirectory, "bot.json")), ...(options.clock ? { clock: options.clock } : {}), ...(options.gh ? { gh: options.gh } : {}), ...(options.install ? { install: options.install } : {}), quota: createQuota(store, permissions), customFile: path.join(dataDirectory, "custom-agents.json"), secret: host.secret, ...open, ...agents });
+  const mcp = createMcpService({ file: path.join(settings, "mcp.json"), host, store, storageRoot: storage, browse: options.browse ?? openPage });
+  const handle = createApp({ store, storageRoot: storage, workspaceRoot, chooseStorage: (folder) => chooseStorage(dataDirectory, folder, [dataDirectory, agentHomes]), browse: options.browse ?? openPage, importRoots: defaultRoots(options.userHome ?? homedir()), denied, agentHomes, provider, model, mcp, agentsFile, providers, permissions, ...(options.fetch ? { fetch: options.fetch } : {}), ...(options.converter ? { converter: options.converter } : {}), bot: createBot(path.join(dataDirectory, "bot.json")), ...(options.clock ? { clock: options.clock } : {}), ...(options.gh ? { gh: options.gh } : {}), ...(options.install ? { install: options.install } : {}), quota: createQuota(store, permissions), customFile: path.join(settings, "custom-agents.json"), secret: host.secret, ...open, ...agents });
   // Unref'd: only the server keeps the daemon alive.
   const timer = setInterval(() => {
     try {

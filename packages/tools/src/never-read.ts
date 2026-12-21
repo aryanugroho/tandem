@@ -1,5 +1,5 @@
 // Compared in lower case: macOS volumes are case-insensitive, so `.ENV` opens `.env`.
-const secretDirectories = new Set(["keys", ".ssh", ".aws", ".gnupg"]);
+const secretDirectories = new Set(["keys", ".ssh", ".aws", ".gnupg", ".tandem"]);
 const secretNames = new Set([".env", ".netrc", ".npmrc", ".git-credentials", ".pgpass", ".dev.vars", "credentials.json"]);
 const templates = new Set([".env.example", ".env.sample", ".env.template"]);
 const secretExtensions = [".pem", ".key", ".p12", ".pfx", ".tfstate"];

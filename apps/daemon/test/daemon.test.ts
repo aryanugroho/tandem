@@ -1881,8 +1881,8 @@ describe("choosing the storage folder", () => {
     expect(await shown()).toBeNull();
     expect(await ask({ path: picked })).toEqual({ status: 200, body: { root: picked } });
     expect(await shown()).toBe(picked);
-    // Tandem's own folder cannot be the one the user keeps their work in.
-    expect((await ask({ path: path.join(own, "Tandem") })).status).toBe(400);
+    // Tandem's data folder cannot be the one the user keeps their work in.
+    expect((await ask({ path: path.join(own, "data") })).status).toBe(400);
     expect((await ask({ path: "relative" })).status).toBe(400);
     expect((await ask({})).status).toBe(400);
     await daemon.stop();

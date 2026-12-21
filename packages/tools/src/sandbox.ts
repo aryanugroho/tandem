@@ -32,7 +32,7 @@ const matching = (folder: string, pattern: string) => `(require-all ${under(fold
 /** Never read inside a project, the same files the read tools refuse. */
 const secretFiles = [
   `/${anyCase("\\.env")}(\\.[^/]*)?$`,
-  `/(${anyCase("keys")}|\\.${anyCase("ssh")}|\\.${anyCase("aws")}|\\.${anyCase("gnupg")})(/|$)`,
+  `/(${anyCase("keys")}|\\.${anyCase("ssh")}|\\.${anyCase("aws")}|\\.${anyCase("gnupg")}|\\.${anyCase("tandem")})(/|$)`,
   `/(${anyCase("\\.netrc")}|${anyCase("\\.npmrc")}|${anyCase("\\.git-credentials")}|${anyCase("\\.pgpass")}|${anyCase("\\.dev\\.vars")}|${anyCase("credentials\\.json")}|${anyCase("service-account")}[^/]*\\.${anyCase("json")}|${anyCase("id_")}[^/]*)$`,
   `\\.(${anyCase("pem")}|${anyCase("key")}|${anyCase("p12")}|${anyCase("pfx")}|${anyCase("tfstate")})$`,
 ];

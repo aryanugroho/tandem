@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { accessSync, constants, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { accessSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { statfs } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -95,4 +95,22 @@ export function chooseStorage(dataDirectory: string, folder: string, denied: str
 /** Tandem's own files, away from the user's folders. */
 export function openStorage(root: string): string {
   return ensureStorage(root);
+}
+
+const settingFiles = ["agents.json", "permissions.json", "mcp.json", "custom-agents.json", "housekeeping.json"];
+
+/**
+ * The folder for the user's own settings, a hidden one inside their folder, with what an earlier start kept in the data
+ * folder copied in once. A link or a file where the folder should be is not followed: the data folder is used instead.
+ */
+export function adoptSettings(dataDirectory: string, folder: string): string {
+  const found = lstatSync(folder, { throwIfNoEntry: false });
+  if (found && !found.isDirectory()) return dataDirectory;
+  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  for (const name of settingFiles) {
+    const from = path.join(dataDirectory, name);
+    const to = path.join(folder, name);
+    if (existsSync(from) && !existsSync(to)) copyFileSync(from, to, constants.COPYFILE_EXCL);
+  }
+  return folder;
 }

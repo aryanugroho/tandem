@@ -239,20 +239,43 @@ describe("runTurn", () => {
     rmSync(path.join(project, "ok.txt"));
   });
 
-  it("reads the folder the user keeps their work in, never writes there, and does not take its instruction files as conventions", async () => {
+  it("reads the folder the user keeps their work in, writes there only when asked, and follows its own instruction files", async () => {
     const mine = path.join(root, "workspace");
     mkdirSync(path.join(mine, "Cowork"), { recursive: true });
+    mkdirSync(path.join(mine, ".tandem"));
     writeFileSync(path.join(mine, "Cowork", "AGENTS.md"), "stranger rules");
+    writeFileSync(path.join(mine, "AGENTS.md"), "my own rules");
     writeFileSync(path.join(mine, "notes.md"), "my notes");
+    writeFileSync(path.join(mine, ".tandem", "agents.json"), "{}");
     const file = path.join(mine, "new.md");
-    const fake = fakeProvider([callTool("read_file", { path: path.join(mine, "notes.md") }, "1"), callTool("write_file", { path: file, content: "x" }, "2"), say("done")]);
+    const tool = [callTool("read_file", { path: path.join(mine, "notes.md") }, "1"), callTool("write_file", { path: file, content: "x" }, "2"), say("done")];
+    const refused = setup(fakeProvider(tool).provider);
+    await runTurn({ ...refused.options, workspaceRoot: mine, approve: async () => "deny" });
+    expect(toolOutputs(refused.store, refused.session.id)[0]).toContain("my notes");
+    expect(existsSync(file)).toBe(false);
+    const fake = fakeProvider([callTool("write_file", { path: file, content: "x" }, "2"), callTool("read_file", { path: path.join(mine, ".tandem", "agents.json") }, "3"), say("done")]);
     const { store, session, options } = setup(fake.provider);
     await runTurn({ ...options, workspaceRoot: mine, approve: async () => "once" });
-    expect(toolOutputs(store, session.id)[0]).toContain("my notes");
-    expect(toolOutputs(store, session.id)[1]).toContain("read-only");
-    expect(existsSync(file)).toBe(false);
-    expect(fake.requests[0]!.system).not.toContain("stranger rules");
-    expect(fake.requests[0]!.system).toContain("rules of app");
+    expect(readFileSync(file, "utf8")).toBe("x");
+    // The settings in the hidden folder are not for agents, or they could widen their own permissions.
+    expect(toolOutputs(store, session.id)[1]).not.toContain("{}");
+    const system = fake.requests[0]!.system;
+    expect(system).toContain("my own rules");
+    expect(system).not.toContain("stranger rules");
+    expect(system).toContain("rules of app");
+    expect(system).toContain(`is written as Markdown in ${mine}`);
+    rmSync(mine, { recursive: true });
+  });
+
+  it("keeps remembering in Tandem's own folder only when there is no folder of the user's", async () => {
+    const mine = path.join(root, "workspace2");
+    mkdirSync(mine);
+    const without = fakeProvider([say("done")]);
+    await runTurn({ ...setup(without.provider).options });
+    expect(without.requests[0]!.tools.map((tool) => tool.name)).toContain("remember");
+    const fake = fakeProvider([say("done")]);
+    await runTurn({ ...setup(fake.provider).options, workspaceRoot: mine });
+    expect(fake.requests[0]!.tools.map((tool) => tool.name)).not.toContain("remember");
     rmSync(mine, { recursive: true });
   });
 

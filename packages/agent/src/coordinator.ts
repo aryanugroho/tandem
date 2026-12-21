@@ -404,7 +404,7 @@ function threadTool(
   instructed: Policy,
 ) {
   // Read when each thread starts, so it includes what was saved earlier in this turn.
-  const known = () => ({ documents: documentsOf(options.storageRoot, project), ...(options.workspaceRoot ? { apart: options.workspaceRoot } : {}), ...(project ? { memory: listMemory(options.storageRoot, project.name), settings: store.projectSettings(project.id), brought: broughtInto(store, project.id) } : {}) });
+  const known = () => ({ ...(options.workspaceRoot ? { apart: options.workspaceRoot } : { documents: documentsOf(options.storageRoot, project) }), ...(project ? { memory: listMemory(options.storageRoot, project.name), settings: store.projectSettings(project.id), brought: broughtInto(store, project.id) } : {}) });
   const { store, provider, sessionId, runtime, mcp } = options;
   const servers = mcp?.session.servers ?? [];
 
@@ -674,7 +674,7 @@ function threadTool(
         // Threads get no thread tool, so they cannot delegate further.
         tools: [
           ...(edits ? tools("executor", thread.id, isolated?.policy) : readTools("researcher", own, own.folders[0]!.path)),
-          ...(project && edits && !options.bot ? [rememberTool(options, project, thread.id, task.title)] : []),
+          ...(project && edits && !options.bot && !options.workspaceRoot ? [rememberTool(options, project, thread.id, task.title)] : []),
           ...served[edits ? "write" : "read"],
           ...talk,
         ],
@@ -1120,7 +1120,7 @@ export async function runTurn(asked: TurnOptions): Promise<void> {
   const seen: Folder[] =
     options.bot && !project ? store.projects().flatMap((each) => each.folders.map((folder): Folder => ({ ...folder, access: "ro" }))) : [];
   // Read-only: what the user keeps there changes only through a project they made of it.
-  const workspace: Folder[] = options.workspaceRoot ? [{ path: options.workspaceRoot, access: "ro", trusted: false }] : [];
+  const workspace: Folder[] = options.workspaceRoot ? [{ path: options.workspaceRoot, access: "rw", trusted: false }] : [];
   const folders = [...(project?.folders ?? []), storage, ...workspace, ...seen];
   // Memory is read by every later conversation and thread, so saving to it is the user's call.
   // shortcut: this covers all of projects/, artifacts too; narrow it when artifacts are written there.
@@ -1228,7 +1228,7 @@ export async function runTurn(asked: TurnOptions): Promise<void> {
   };
 
   const memory = project ? listMemory(options.storageRoot, project.name) : [];
-  const { system: built, files } = buildContext(instructed, { memory, ...(options.workspaceRoot ? { apart: options.workspaceRoot } : {}), documents: documentsOf(options.storageRoot, project), ...(project ? { settings: store.projectSettings(project.id), brought: broughtInto(store, project.id) } : {}) });
+  const { system: built, files } = buildContext(instructed, { memory, ...(options.workspaceRoot ? { apart: options.workspaceRoot } : { documents: documentsOf(options.storageRoot, project) }), ...(project ? { settings: store.projectSettings(project.id), brought: broughtInto(store, project.id) } : {}) });
   if (project && memory.length) files.push(memoryFolder(options.storageRoot, project.name));
   emit(null, { type: "context", files });
   const system = options.bot ? [built, botBrief, ...(seen.length ? [`Their projects, to read:\n${seen.map((folder) => `- ${JSON.stringify(folder.path)}`).join("\n")}`] : [])].join("\n\n") : built;
@@ -1240,7 +1240,7 @@ export async function runTurn(asked: TurnOptions): Promise<void> {
       ...tools("coordinator", null),
       ...threads.tools,
       ...(mcp?.coordinator ? mcp.session.tools(asker(null), gated(options, project)) : []),
-      ...(project && !options.bot ? [rememberTool(options, project, null, "a chat")] : []),
+      ...(project && !options.bot && !options.workspaceRoot ? [rememberTool(options, project, null, "a chat")] : []),
       ...(options.media && !options.bot ? [imageTool({ media: options.media, emit, approve: options.approve }), voiceTool({ media: options.media, emit, approve: options.approve }),
         videoTool({ media: options.media, emit, approve: options.approve, resolve: (file) => {
           // Starting the converter is running a program, which the Settings switch can turn off.

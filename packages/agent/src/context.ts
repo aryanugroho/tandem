@@ -8,7 +8,7 @@ const instructionNames = new Set(["AGENTS.md", "CLAUDE.md"]);
 const skipped = new Set([".git", "node_modules", "target", "dist", ".worktrees"]);
 const maxDepth = 3;
 
-export function findInstructions(directory: string, depth = 0): string[] {
+export function findInstructions(directory: string, depth = 0, reach = maxDepth): string[] {
   const found: string[] = [];
   // A folder deeper down that cannot be read is left out, not a reason to fail the turn.
   let entries;
@@ -21,8 +21,8 @@ export function findInstructions(directory: string, depth = 0): string[] {
   for (const entry of entries) {
     const full = path.join(directory, entry.name);
     if (entry.isFile() && instructionNames.has(entry.name) && !isNeverRead(full)) found.push(full);
-    if (entry.isDirectory() && depth < maxDepth && !skipped.has(entry.name) && !isNeverRead(full)) {
-      found.push(...findInstructions(full, depth + 1));
+    if (entry.isDirectory() && depth < reach && !skipped.has(entry.name) && !isNeverRead(full)) {
+      found.push(...findInstructions(full, depth + 1, reach));
     }
   }
   return found.sort();
@@ -94,7 +94,7 @@ export type ProjectContext = {
   documents?: string;
   /** A folder whose instruction files another checkout already gives. */
   replaced?: string;
-  /** A folder that is only read for reference: the instruction files in it are not this project's. */
+  /** The folder the user keeps their work in: only its own instruction files count, and durable notes are written there. */
   apart?: string;
 };
 
@@ -104,8 +104,9 @@ export function projectSections(policy: Policy, { memory = [], settings, brought
   const instructions: string[] = [];
   // A closed folder holds other threads' checkouts, whose instruction files are not this project's.
   const closed = (policy.closed ?? []).map(canonicalPath);
-  for (const folder of policy.folders.filter(({ path, access }) => path !== replaced && !(path === apart && access === "ro") && !closed.some((outer) => isInside(outer, canonicalPath(path))))) {
-    for (const file of findInstructions(folder.path)) {
+  for (const folder of policy.folders.filter(({ path }) => path !== replaced && !closed.some((outer) => isInside(outer, canonicalPath(path))))) {
+    // The folder the user keeps their work in has many others' instruction files below it; its own are the ones that apply.
+    for (const file of findInstructions(folder.path, 0, folder.path === apart ? 0 : maxDepth)) {
       instructions.push(wrapInstructions(file, readAllowed("coordinator", policy, file)));
       files.push(file);
     }
@@ -115,6 +116,7 @@ export function projectSections(policy: Policy, { memory = [], settings, brought
     ...pinnedSections(policy, settings, files),
     ...rememberedSection(memory),
     ...broughtSection(brought),
+    ...(apart ? [`Anything durable that the work teaches, such as decisions, lessons and documents worth keeping, is written as Markdown in ${apart}, in the places its instruction files name, with write_file. Do not make new top-level folders there; when nothing says where, ask the user.`] : []),
     ...(documents ? [`When you write a document worth keeping, such as a plan or a report, save it as Markdown in ${documents}.`] : []),
     ...(settings?.language ? [`Reply in ${settings.language}.`] : []),
   ];

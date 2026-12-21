@@ -1,9 +1,9 @@
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { ensureStorage } from "@tandem/store";
 import { describe, expect, it } from "vitest";
-import { chooseStorage, chosenStorage, storageUse } from "../src/storage.ts";
+import { adoptSettings, chooseStorage, chosenStorage, storageUse } from "../src/storage.ts";
 
 describe("storage use", () => {
   it("measures the folders that are there, once at a time, and says where Tandem's own files are", async () => {
@@ -62,7 +62,7 @@ describe("choosing where storage goes", () => {
     const unreadable = make("unreadable");
     chmodSync(unreadable, 0o000);
 
-    for (const refused of ["relative", path.join(root, "missing"), path.join(used, "notes.txt"), "/", data, make("data", "inner"), make(".ssh"), "/usr", "/Library", locked, unreadable]) {
+    for (const refused of ["relative", path.join(root, "missing"), path.join(used, "notes.txt"), "/", data, make("data", "inner"), make(".ssh"), make(".tandem"), make("kept", ".tandem", "inner"), "/usr", "/Library", locked, unreadable]) {
       expect(chooseStorage(data, refused, denied)).toBeUndefined();
     }
     expect(chosenStorage(data)).toBe(ours);
@@ -74,6 +74,34 @@ describe("choosing where storage goes", () => {
     expect(chosenStorage(data)).toBeUndefined();
     writeFileSync(path.join(data, "storage-folder"), "\n");
     expect(chosenStorage(data)).toBeUndefined();
+    rmSync(root, { recursive: true, force: true });
+  });
+});
+
+describe("settings of the user", () => {
+  it("are kept in a hidden folder inside theirs, with the earlier ones copied in once, and never in a link", () => {
+    const root = realpathSync(mkdtempSync(path.join(tmpdir(), "tandem-settings-")));
+    const data = path.join(root, "data");
+    const mine = path.join(root, "mine");
+    mkdirSync(data);
+    mkdirSync(mine);
+    writeFileSync(path.join(data, "agents.json"), "old");
+    writeFileSync(path.join(data, "mcp.json"), "old mcp");
+    // What is there already is not replaced; what is missing is copied.
+    mkdirSync(path.join(mine, ".tandem"));
+    writeFileSync(path.join(mine, ".tandem", "mcp.json"), "kept mcp");
+    expect(adoptSettings(data, path.join(mine, ".tandem"))).toBe(path.join(mine, ".tandem"));
+    expect(readFileSync(path.join(mine, ".tandem", "agents.json"), "utf8")).toBe("old");
+    expect(readFileSync(path.join(mine, ".tandem", "mcp.json"), "utf8")).toBe("kept mcp");
+    expect(existsSync(path.join(mine, ".tandem", "permissions.json"))).toBe(false);
+    // A link or a file where the folder should be is not followed.
+    const away = path.join(root, "away");
+    mkdirSync(away);
+    const other = path.join(root, "other");
+    mkdirSync(other);
+    symlinkSync(away, path.join(other, ".tandem"));
+    expect(adoptSettings(data, path.join(other, ".tandem"))).toBe(data);
+    expect(readdirSync(away)).toEqual([]);
     rmSync(root, { recursive: true, force: true });
   });
 });
