@@ -289,9 +289,8 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
       yield { type: "done", text: mode };
       return;
     }
-    // The model the user chose for this agent, only if the agent offers it.
-    if (runtime.model !== undefined && runtime.model !== choices.current) {
-      if (!choices.models.some((model) => model.id === runtime.model)) throw new Error(`it does not offer the model "${runtime.model}"`);
+    // The model the user chose for this agent; one the agent no longer offers leaves it on its own default rather than stopping every run.
+    if (runtime.model !== undefined && runtime.model !== choices.current && choices.models.some((model) => model.id === runtime.model)) {
       await agent.request("session/set_config_option", { sessionId: session.sessionId, configId: choices.configId, value: runtime.model });
     }
 

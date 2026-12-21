@@ -193,12 +193,12 @@ function fileTools(options: TurnOptions, policy: Policy, cwd: string, checkpoint
   // A command approval lasts only until something changes, since the same command then runs other code.
   const files = new Set<string>();
   const commands = new Set<string>();
-  // The instruction files of the folders under the user's own folder that a tool has already been told about.
-  const told = new Set<string>();
-  /** What a folder inside the user's own folder says applies to the work in it: a read brings it along, and a change waits until it was seen. */
+  /** What a folder inside the user's own folder says applies to the work in it: a read brings it along, and a change waits until it was seen by whoever makes it. */
   function inFolders(tools: Tool[], scope: Policy, root: string): Tool[] {
     const { workspaceRoot } = options;
     if (!workspaceRoot) return tools;
+    // What this agent was told: in its prompt (the folders around its project and its own) and by what it read since.
+    const told = new Set(scope.folders.flatMap((folder) => (folder.path === workspaceRoot ? [] : instructionsBetween(workspaceRoot, folder.path))));
     return tools.map((tool) => {
       const reads = ["read_file", "list_directory"].includes(tool.name);
       if (!reads && !["write_file", "edit_file"].includes(tool.name)) return tool;

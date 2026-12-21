@@ -309,15 +309,14 @@ describe("an added agent", () => {
     expect(probed.events).toEqual([{ type: "done", text: "default" }]);
     const chosen = await run([{ model: true }], { runtime: runtime("", { command: [process.execPath, fake, "default,yolo yolo", "models"], model: "opus" }) });
     expect(chosen.said).toBe("model=opus ");
-    // Already the one in use: nothing is changed. One it does not offer fails, and says so.
+    // Already the one in use: nothing is changed. One it no longer offers is ignored: the agent runs on its own.
     const same = await run([{ model: true }], { runtime: runtime("", { command: [process.execPath, fake, "default,yolo yolo", "models"], model: "sonnet" }) });
     expect(same.said).toBe("model=sonnet ");
     const unknown = await run([{ model: true }], { runtime: runtime("", { command: [process.execPath, fake, "default,yolo yolo", "models"], model: "gpt-9" }) });
-    expect(unknown.last).toMatchObject({ type: "failed" });
-    expect((unknown.last as { reason: string }).reason).toContain('does not offer the model "gpt-9"');
-    // An agent that offers no model setting has nothing to choose from.
-    const none = await run([], { runtime: runtime("", { model: "opus" }) });
-    expect(none.last).toMatchObject({ type: "failed" });
+    expect(unknown.said).toBe("model=sonnet ");
+    // An agent that offers no model setting has nothing to choose from, and still runs.
+    const none = await run([{ model: true }], { runtime: runtime("default,yolo yolo", { model: "opus" }) });
+    expect(none.said).toBe("model=sonnet ");
   });
 
   it("can be checked without a prompt", async () => {

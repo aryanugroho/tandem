@@ -1222,7 +1222,9 @@ describe("outside agents", () => {
     const before = daemon;
     daemon = other;
     try {
-      const found = (await call("/runtimes/offers/models")).body as { models: { id: string }[]; error?: string };
+      // Two visits at once share one question.
+      const [first] = await Promise.all([call("/runtimes/offers/models"), call("/runtimes/offers/models")]);
+      const found = first!.body as { models: { id: string }[]; error?: string };
       expect(found.models.map((model) => model.id)).toEqual(["sonnet", "opus"]);
       expect(found).not.toHaveProperty("error");
       expect((await call("/runtimes/offers/models")).body).toEqual(found);

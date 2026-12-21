@@ -332,6 +332,25 @@ describe("runTurn", () => {
     rmSync(mine, { recursive: true });
   });
 
+  it("does not make a project wait for instructions its prompt already holds, and tells each agent on its own", async () => {
+    const rules = path.join(project, "AGENTS.md");
+    const made = path.join(project, "seen.md");
+    // Other tests share this folder: what was there stays as it was.
+    const before = existsSync(rules) ? readFileSync(rules, "utf8") : null;
+    writeFileSync(rules, "project rules");
+    try {
+      const fake = fakeProvider([callTool("write_file", { path: made, content: "x" }, "1"), say("done")]);
+      const { store, session, options } = setup(fake.provider);
+      await runTurn({ ...options, workspaceRoot: path.dirname(project) });
+      expect(toolOutputs(store, session.id)[0]).not.toContain("Follow the instructions");
+      expect(existsSync(made)).toBe(true);
+    } finally {
+      if (before === null) rmSync(rules, { force: true });
+      else writeFileSync(rules, before);
+      rmSync(made, { force: true });
+    }
+  });
+
   it("does not bring along an instruction file that must not be read", async () => {
     const mine = path.join(root, "workspace5");
     mkdirSync(path.join(mine, "sub"), { recursive: true });

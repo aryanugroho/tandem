@@ -521,9 +521,16 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
   };
   // What each agent offers, asked of the agent itself in its own signed-in profile; cached, as starting one takes a moment.
   const offers = new Map<string, { at: number; found: { models: AgentModel[]; error?: string } }>();
-  async function modelsOf(id: string): Promise<{ models: AgentModel[]; error?: string }> {
+  const asking = new Map<string, Promise<{ models: AgentModel[]; error?: string }>>();
+  /** One question at a time for each agent; visits to the settings share it. */
+  function modelsOf(id: string): Promise<{ models: AgentModel[]; error?: string }> {
     const known = offers.get(id);
-    if (known && Date.now() - known.at < (known.found.error ? 60_000 : 600_000)) return known.found;
+    if (known && Date.now() - known.at < (known.found.error ? 60_000 : 600_000)) return Promise.resolve(known.found);
+    const now = asking.get(id) ?? askModels(id).finally(() => asking.delete(id));
+    asking.set(id, now);
+    return now;
+  }
+  async function askModels(id: string): Promise<{ models: AgentModel[]; error?: string }> {
     const empty = mkdtempSync(path.join(tmpdir(), "tandem-models-"));
     let models: AgentModel[] = [];
     let error: string | undefined;
@@ -538,7 +545,12 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
         onModels: (offered) => (models = offered),
         signal: AbortSignal.timeout(20_000),
       });
-      for await (const event of events) if (event.type === "failed") error = event.reason.split("\n")[0]!.slice(0, 300);
+      for await (const event of events) {
+        if (event.type === "failed") error = event.reason.split("\n")[0]!.slice(0, 300);
+        // shortcut: the 20 s timeout is not waited for in tests, when a faster way to stop an agent is needed.
+        /* v8 ignore next -- @preserve */
+        if (event.type === "cancelled") error = "it did not answer in time";
+      }
     } finally {
       rmSync(empty, { recursive: true, force: true });
     }
@@ -780,6 +792,7 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
           const result = await install(["npm", "install", "-g", body["update"] === true ? `${wanted}@latest` : wanted]);
           // What is installed has changed, so the next look asks again.
           updatesAt = 0;
+          offers.delete(id!);
           return sendJson(response, 200, result);
         } finally {
           installing = false;

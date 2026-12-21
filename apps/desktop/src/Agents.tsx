@@ -77,7 +77,7 @@ export function Agents({ client, onError }: { client: Client; onError(cause: unk
             >
               {/* One that was set stays listed after it is taken out, so the select does not show another. */}
               {settings.coordinator && !installed.some((each) => each.id === settings.coordinator) && (
-                <option value={`agent:${settings.coordinator}`}>{settings.coordinator} (not installed)</option>
+                <option value={`agent:${settings.coordinator}${settings.models?.[settings.coordinator] ? `:${settings.models[settings.coordinator]}` : ""}`}>{settings.coordinator} (not installed)</option>
               )}
               {installed.map((each) => (
                 <optgroup key={each.id} label={each.name}>
