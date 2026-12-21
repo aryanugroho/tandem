@@ -1,4 +1,4 @@
-import type { ProviderCheck } from "@tandem/core";
+import type { ModelInfo, ProviderCheck } from "@tandem/core";
 import { redact } from "@tandem/tools";
 import { apiHosts, apiKey, type KeyName, keychainService, type ProviderName, type Run, runFile } from "./models.ts";
 
@@ -59,6 +59,19 @@ export async function listModels(
     return { status: "ok", models };
   } catch {
     return { status: "unreachable", message: "could not reach it", models: [] };
+  }
+}
+
+/** Asks ElevenLabs which models can turn text into speech. It costs nothing; the list is what the maker says, not ours. */
+export async function listSpeechModels(options: { key: string; fetch?: typeof fetch }): Promise<ModelInfo[]> {
+  const { key, fetch: get = fetch } = options;
+  try {
+    const response = await get(`${apiHosts.elevenlabs}/v1/models`, { headers: { "xi-api-key": key }, redirect: "error", signal: AbortSignal.timeout(10_000) });
+    if (!response.ok) return [];
+    const body = (await response.json().catch(() => [])) as { model_id?: string; name?: string; can_do_text_to_speech?: boolean }[];
+    return Array.isArray(body) ? body.flatMap((model) => (model.can_do_text_to_speech && model.model_id && model.name ? [{ id: model.model_id, name: model.name }] : [])) : [];
+  } catch {
+    return [];
   }
 }
 

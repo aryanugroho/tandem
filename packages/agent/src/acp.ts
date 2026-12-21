@@ -27,6 +27,8 @@ export type Runtime = {
   moveWith: { variable: string } | { flag: string };
   /** The command that signs it in there, once. */
   signIn: string;
+  /** A command that answers its plan windows over JSON-RPC, so they are known without a prompt. */
+  appServer?: string[];
   /** Whether it reads its sign-in from the Keychain. */
   securityTool: boolean;
   /** What in its profile configures or instructs it, so no thread may write it. */
@@ -54,9 +56,11 @@ export function modelChoices(options: { id: string; category?: string | null; ty
 
 /** What the user types in a terminal to sign an agent in to Tandem's own profile of it. */
 export function signInCommand(runtime: Runtime, profile: string): string {
-  const quoted = `'${profile.replaceAll("'", `'\\''`)}'`;
+  const quote = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;
   const { moveWith } = runtime;
-  return "variable" in moveWith ? `${moveWith.variable}=${quoted} ${runtime.signIn}` : `${runtime.signIn} ${moveWith.flag} ${quoted}`;
+  // The agent's own settings go with it (where it keeps its sign-in, for one), as they do when it runs.
+  const env = Object.entries(runtime.env ?? {}).map(([name, value]) => `${name}=${quote(value)} `).join("");
+  return "variable" in moveWith ? `${env}${moveWith.variable}=${quote(profile)} ${runtime.signIn}` : `${env}${runtime.signIn} ${moveWith.flag} ${quote(profile)}`;
 }
 
 // Under GEMINI_CLI_HOME the files are one level down, in .gemini.
@@ -87,6 +91,7 @@ export const runtimes = {
     cli: { variable: "CODEX_PATH", command: "codex" },
     moveWith: { variable: "CODEX_HOME" },
     signIn: "codex login",
+    appServer: ["codex", "-c", "approval_policy=on-request", "-c", "features.plugins=false", "app-server"],
     securityTool: false,
     locked: [".env", "config.toml", "AGENTS.md", "AGENTS.override.md", "hooks.json", "rules", "skills", "prompts"],
   },

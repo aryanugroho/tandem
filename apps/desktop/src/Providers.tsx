@@ -143,6 +143,23 @@ export function Providers({ client, onError }: { client: Client; onError(cause: 
   const [installing, setInstalling] = useState<string | null>(null);
   const [told, setTold] = useState<{ id: string; ok: boolean; message: string } | null>(null);
   const [updates, setUpdates] = useState<Record<string, boolean>>({});
+  /** What the last Sign in or Refresh quota said, for one agent. */
+  const [said, setSaid] = useState<{ id: string; text: string } | null>(null);
+  const [refreshing, setRefreshing] = useState<string | null>(null);
+  const refresh = (runtime: RuntimeChoice) => {
+    setSaid(null);
+    setRefreshing(runtime.id);
+    client.refreshQuota(runtime.id).then(
+      ({ error }) => {
+        setRefreshing(null);
+        setSaid({ id: runtime.id, text: error ? `${runtime.name} could not say its quota: ${error}` : `${runtime.name}: quota updated.` });
+      },
+      (cause: unknown) => {
+        setRefreshing(null);
+        onError(cause);
+      },
+    );
+  };
   const readRuntimes = useCallback(() => {
     void client.runtimes().then(setRuntimes, onError);
     void client.runtimeUpdates().then(setUpdates, onError);
@@ -218,6 +235,32 @@ export function Providers({ client, onError }: { client: Client; onError(cause: 
                 </span>
               </div>
               {runtime.installed && <span className={`${chip} bg-ok-bg text-ok`}>Installed</span>}
+              {runtime.installed && !runtime.added && (
+                <>
+                  <button
+                    type="button"
+                    aria-label={`Sign in ${runtime.name}`}
+                    title="Opens Terminal and signs it in once, for Tandem only"
+                    onClick={() => {
+                      setSaid(null);
+                      void client.signInRuntime(runtime.id).then(() => setSaid({ id: runtime.id, text: `Terminal is open: finish signing in ${runtime.name} there, then press Refresh quota.` }), onError);
+                    }}
+                    className={button}
+                  >
+                    Sign in
+                  </button>
+                  <button
+                    type="button"
+                    disabled={refreshing !== null}
+                    aria-label={`Refresh quota of ${runtime.name}`}
+                    title={runtime.freeQuota ? "Asks the agent for its plan windows. Costs nothing." : "Sends one short prompt, which costs a few tokens."}
+                    onClick={() => refresh(runtime)}
+                    className={button}
+                  >
+                    {refreshing === runtime.id ? "Asking…" : "Refresh quota"}
+                  </button>
+                </>
+              )}
               {runtime.installable && (!runtime.installed || updates[runtime.id]) && (
                 <button type="button" disabled={installing !== null} aria-label={`${runtime.installed ? "Update" : "Install"} ${runtime.name}`} onClick={() => setAsked({ id: runtime.id, update: runtime.installed })} className={`${button} disabled:opacity-40`}>
                   {installing === runtime.id ? "Working…" : runtime.installed ? "Update" : "Install"}
@@ -243,6 +286,11 @@ export function Providers({ client, onError }: { client: Client; onError(cause: 
               Run it
             </button>
           </div>
+        )}
+        {said && (
+          <p role="status" className="selectable rounded-radius-md bg-bg p-space-3 text-ui-small break-all">
+            {said.text}
+          </p>
         )}
         {told && (
           <p role={told.ok ? "status" : "alert"} className={`selectable rounded-radius-md p-space-3 text-ui-small break-all ${told.ok ? "bg-ok-bg text-ok" : "bg-danger-bg text-danger"}`}>

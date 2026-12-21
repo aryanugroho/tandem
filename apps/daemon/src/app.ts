@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
-import { type Attachment, type ImportMode, maxAttachmentBytes, maxAttachmentsPerMessage, mediaKeepDays } from "@tandem/core";
+import { type Attachment, type ImportMode, maxAttachmentBytes, maxAttachmentsPerMessage, mediaKeepDays, type QuotaWindow } from "@tandem/core";
 import type { Roots } from "@tandem/importers";
 import { createImports } from "./imports.ts";
 import { storageUse } from "./storage.ts";
-import { type AgentModel, type Contender, findInstructions, findProgram, installPackage, type PreparedRuntime, type Runtime, runtimes as installable, type SteerKind, runAcp, signInCommand, runTurn, type TurnOptions } from "@tandem/agent";
+import { type AgentModel, type Contender, findInstructions, readCodexQuota, findProgram, installPackage, type PreparedRuntime, type Runtime, runtimes as installable, type SteerKind, runAcp, signInCommand, runTurn, type TurnOptions } from "@tandem/agent";
 import { type AgentEvent, type Answer, cardOf, describeSchedule, type FixKind, fixRecords, goalMet, goalSettled, goalsOf, type GoalState, parseGoal, showCheck, type HatName, hatOf, isHat, lastRun, type ModelProvider, nextRun, parseSchedule, type ProjectSettings, replyLanguages, type UndoMode, type WatchEvent, type WatchKind, watchKinds } from "@tandem/core";
 import { isModelSpec, type KeyName, providerNames, voiceProviders } from "@tandem/providers";
 import { type PreviewError, readPreview } from "./preview.ts";
@@ -29,7 +29,7 @@ import {
   whyNoRule,
   wrapUntrusted,
 } from "@tandem/tools";
-import { loadAgentSettings, saveAgentSettings } from "./agents.ts";
+import { loadAgentSettings, modelName, saveAgentSettings } from "./agents.ts";
 import type { McpService } from "./mcp.ts";
 import { createActivity, firstName } from "./home.ts";
 import { AttachmentError, createAttachments } from "./attachments.ts";
@@ -514,9 +514,8 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
     ...Object.fromEntries(loadCustomAgents(customFile).map((agent) => [customId(agent.name), customRuntime(agent, () => undefined)])),
   });
   // The Keychain is read only for the agent about to run.
-  const outsideAgent = (id: string) => {
+  const outsideAgent = (id: string, model?: string) => {
     const added = loadCustomAgents(customFile).find((agent) => customId(agent.name) === id);
-    const model = loadAgentSettings(agentsFile).models?.[id];
     return { ...(added ? customRuntime(added, secret) : runtimes()[id]!), profile: path.join(agentHomes, id), ...(model === undefined ? {} : { model }) };
   };
   // What each agent offers, asked of the agent itself in its own signed-in profile; cached, as starting one takes a moment.
@@ -576,7 +575,7 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
     if (picked !== undefined) return undefined;
     const set = loadAgentSettings(agentsFile).coordinator;
     // One that has since been taken out is passed over.
-    if (set && Object.hasOwn(runtimes(), set)) return outsideAgent(set);
+    if (set && Object.hasOwn(runtimes(), set)) return outsideAgent(set, loadAgentSettings(agentsFile).coordinatorModel);
     if (modelReady) return undefined;
     if (asked) return asked;
     const first = Object.entries(runtimes()).find(([, runtime]) => !runtime.fresh && findProgram(runtime.command[0]!) !== null);
@@ -594,9 +593,14 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
 
   /** Who one brief can go to side by side: installed outside agents, and the models of providers that are set up. */
   async function contenders(only?: string[]): Promise<Contender[]> {
-    const agents = Object.entries(runtimes()).flatMap(([id, runtime]) =>
-      findProgram(runtime.command[0]!) === null ? [] : [{ name: runtime.name, runtime: () => outsideAgent(id) }],
-    );
+    const installed = Object.entries(runtimes()).filter(([, runtime]) => findProgram(runtime.command[0]!) !== null);
+    const agents: Contender[] = installed.map(([id, runtime]) => ({ name: runtime.name, runtime: () => outsideAgent(id) }));
+    // "Agent|model": the agent on one of its models, as the routing names it. The model is checked against what the agent offers when it runs.
+    for (const entry of only ?? []) {
+      const [name, model] = [entry.slice(0, Math.max(0, entry.indexOf("|"))), entry.slice(entry.indexOf("|") + 1)];
+      const found = entry.includes("|") ? installed.find(([, runtime]) => runtime.name === name) : undefined;
+      if (found && modelName.test(model)) agents.push({ name: `${name} · ${model}`, key: entry, agent: name, runtime: () => outsideAgent(found[0], model) });
+    }
     const wanted = (id: string) => !only || only.some((name) => name.startsWith(`${id}:`));
     const ready = providers.list().filter((each) => !each.voice && (each.key !== null || each.local) && wanted(each.id));
     const models = await Promise.all(
@@ -733,6 +737,9 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
         return sendJson(response, 200, permissions.allow());
       case "GET providers":
         return sendJson(response, 200, providers.list());
+      case "GET providers/:id/speech":
+        if (id !== "elevenlabs") throw new HttpError(404, "not found");
+        return sendJson(response, 200, { models: await providers.speech() });
       case "GET providers/:id/check":
         return sendJson(response, 200, await providers.check(providerNamed(id!)));
       case "POST providers/:id/key": {
@@ -798,6 +805,46 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
           installing = false;
         }
       }
+      // Opens Terminal on the one command that signs a built-in agent in to Tandem's own profile of it. Nothing comes from the request but the name.
+      case "POST runtimes/:id/sign-in": {
+        if (!Object.hasOwn(builtIn, id!)) throw new HttpError(404, "not found");
+        mkdirSync(path.join(agentHomes, id!), { recursive: true, mode: 0o700 });
+        // One private script for each agent, written again at each click.
+        const folder = path.join(agentHomes, ".sign-in");
+        mkdirSync(folder, { recursive: true, mode: 0o700 });
+        const file = path.join(folder, `${id}.command`);
+        writeFileSync(file, `#!/bin/zsh\n${signInCommand(builtIn[id!]!, path.join(agentHomes, id!))}\necho\necho "Done. You can close this window."\n`, { mode: 0o700 });
+        await open("terminal", file);
+        return sendJson(response, 200, { ok: true });
+      }
+      // The agent's plan windows, read now: Codex answers them over its app server at no cost; the others get one tiny prompt, which costs a few tokens.
+      case "POST runtimes/:id/quota": {
+        if (!Object.hasOwn(builtIn, id!)) throw new HttpError(404, "not found");
+        const agent = outsideAgent(id!);
+        if (findProgram(agent.command[0]!) === null) throw new HttpError(400, "it is not installed");
+        const empty = mkdtempSync(path.join(tmpdir(), "tandem-quota-"));
+        const windows: QuotaWindow[] = [];
+        let error: string | undefined;
+        try {
+          const policy = { folders: [{ path: empty, access: "ro" as const, trusted: false }], rules: [], allowedHosts: [], denied };
+          if (agent.appServer) {
+            const read = await readCodexQuota({ runtime: agent, policy, signal: AbortSignal.timeout(20_000) });
+            windows.push(...read.windows);
+            error = read.error;
+          } else {
+            const events = runAcp({ runtime: agent, policy, cwd: empty, prompt: "Reply with the single word ok. Do not use any tool.", edits: false, signal: AbortSignal.timeout(60_000) });
+            for await (const event of events) {
+              if (event.type === "quota") windows.push(...event.windows);
+              if (event.type === "failed") error = event.reason.split("\n")[0]!.slice(0, 300);
+            }
+          }
+        } finally {
+          rmSync(empty, { recursive: true, force: true });
+        }
+        if (windows.length) store.recordQuota(agent.name, windows);
+        else error ??= "it reported no plan window";
+        return sendJson(response, 200, { ...(error === undefined ? {} : { error }), quota: quota.read() });
+      }
       // Which installed agents have a newer release, for the Update button; cached, as npm is asked over the network.
       case "GET runtimes/:id": {
         if (id !== "updates") throw new HttpError(404, "not found");
@@ -825,6 +872,7 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
             install: runtime.install,
             installable: Object.hasOwn(builtIn, name) && installPackage(runtime) !== null,
             signIn: runtime.signIn && signInCommand(runtime, path.join(agentHomes, name)),
+            ...(runtime.appServer ? { freeQuota: true } : {}),
           })),
         );
       case "GET runtimes/:id/models": {

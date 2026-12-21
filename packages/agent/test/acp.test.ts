@@ -222,6 +222,9 @@ describe("runAcp", () => {
     expect((await run([{ env: "FAKE_HOME" }], { runtime: flagged })).said).toContain("FAKE_HOME= ");
     expect(signInCommand(runtime(), "/a b/it's")).toBe(`FAKE_HOME='/a b/it'\\''s' fake login`);
     expect(signInCommand(flagged, "/p")).toBe("fake login --dir '/p'");
+    // The agent's own settings come first, quoted.
+    expect(signInCommand({ ...runtime(), env: { KEEP: "a'b" } }, "/p")).toBe(`KEEP='a'\\''b' FAKE_HOME='/p' fake login`);
+    expect(signInCommand({ ...flagged, env: { KEEP: "x" } }, "/p")).toBe("KEEP='x' fake login --dir '/p'");
     const { last } = await run([{ crash: "Authentication required" }]);
     expect((last as Extract<AgentEvent, { type: "failed" }>).reason).toContain(`in Terminal: FAKE_HOME='${at("agents", "fake")}' fake login`);
 

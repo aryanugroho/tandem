@@ -1075,12 +1075,21 @@ describe("coordinator settings", () => {
     for (const coordinator of [3, "not a name", "../x"]) expect((await call("/agents", { body: { coordinator } })).status).toBe(400);
     // An empty one says there is none.
     expect((await call("/agents", { body: { coordinator: "" } })).body).not.toHaveProperty("coordinator");
-    // The model of each agent and the makers of pictures, speech and clips.
-    const chosen = { models: { claude: "claude-opus-4-8[1m]" }, media: { image: "gpt-image-2.6-flare", voice: "eleven_v3", video: "720p" } };
+    // The coordinator's own model, and the makers of pictures, speech and clips.
+    const chosen = { coordinator: "claude", coordinatorModel: "claude-opus-4-8[1m]", media: { image: "gpt-image-2.6-flare", voice: "eleven_v3", video: "720p" } };
     expect((await call("/agents", { body: chosen })).body).toMatchObject(chosen);
-    const wrong = [{ models: { "not a name": "x" } }, { models: { claude: "" } }, { models: { claude: 3 } }, { models: [] }, { media: { image: "" } }, { media: { video: "4k" } }, { media: { audio: "x" } }, { media: { voice: "a;b" } }, { media: [] }];
-    for (const body of wrong) expect((await call("/agents", { body })).status).toBe(400);
-    await call("/agents", { body: { models: {}, media: {} } });
+    const wrong = [{ coordinatorModel: "not;a name" }, { coordinatorModel: 3 }, { models: { claude: "x" } }, { media: { image: "" } }, { media: { video: "4k" } }, { media: { audio: "x" } }, { media: { voice: "a;b" } }, { media: [] }];
+    for (const body of wrong.slice(0, 2).concat(wrong.slice(3))) expect((await call("/agents", { body })).status).toBe(400);
+    // What is not known is left out, and an empty model says there is none.
+    expect((await call("/agents", { body: wrong[2]! })).body).not.toHaveProperty("models");
+    expect((await call("/agents", { body: { coordinatorModel: "" } })).body).not.toHaveProperty("coordinatorModel");
+    // The one model kept for each agent before every place had its own is taken for the coordinator's.
+    await call("/agents", { body: { coordinator: "" } });
+    expect((await call("/agents", { body: { coordinator: "claude", models: { claude: "legacy-1" } } })).body).toMatchObject({ coordinator: "claude", coordinatorModel: "legacy-1" });
+    // The model of an agent that is not the coordinator means nothing.
+    await call("/agents", { body: { coordinatorModel: "opus" } });
+    expect((await call("/agents", { body: { coordinator: "" } })).body).not.toHaveProperty("coordinatorModel");
+    await call("/agents", { body: { media: {} } });
   });
 });
 
@@ -1228,14 +1237,69 @@ describe("outside agents", () => {
       expect(found.models.map((model) => model.id)).toEqual(["sonnet", "opus"]);
       expect(found).not.toHaveProperty("error");
       expect((await call("/runtimes/offers/models")).body).toEqual(found);
-      // One that cannot be asked says why, and has the model the user chose for it noted.
-      await call("/agents", { body: { models: { mute: "opus" } } });
+      // One that cannot be asked says why.
       const mute = (await call("/runtimes/mute/models")).body as { models: unknown[]; error: string };
       expect(mute.models).toEqual([]);
       expect(mute.error).toContain("no mode that asks");
       expect((await call("/runtimes/mute/models")).body).toEqual(mute);
       expect((await call("/runtimes/missing/models")).body).toEqual({ models: [], error: "it is not installed" });
       expect((await call("/runtimes/nope/models")).status).toBe(404);
+    } finally {
+      daemon = before;
+      await other.stop();
+    }
+  });
+
+  it("open Terminal on the sign-in of a built-in agent, and read the plan windows of one when asked", async () => {
+    const fake = fileURLToPath(new URL("../../../packages/agent/test/fake-acp.ts", import.meta.url));
+    const codex = fileURLToPath(new URL("../../../packages/agent/test/fake-codex.ts", import.meta.url));
+    const made = (command: string[], over: object = {}) => ({ name: "Fake", command, install: "add it", modes: ["default"], moveWith: { variable: "FAKE_HOME" }, signIn: "fake login", securityTool: false, locked: [], ...over });
+    const terminals: string[][] = [];
+    const other = await start({
+      dataDirectory: path.join(root, "data-quota"),
+      storageRoot: path.join(root, "Tandem-quota"),
+      userHome: root,
+      provider,
+      open: async (app: string, directory: string) => void terminals.push([app, directory]),
+      runtimes: {
+        free: made([process.execPath, fake, "default default"], { appServer: [process.execPath, codex, "limits"], env: { KEEP: "kept" } }),
+        refused: made([process.execPath, fake, "default default"], { appServer: [process.execPath, codex, "error"] }),
+        prompted: made([process.execPath, fake, "default default"]),
+        quoted: made([process.execPath, fake, "default default", "quota"]),
+        signedout: made([process.execPath, fake, "default default", "signed-out"]),
+        missing: made(["no-such-program"]),
+      },
+    });
+    const before = daemon;
+    daemon = other;
+    try {
+      // Terminal gets one script that holds the agent's own sign-in line, and nothing from the request.
+      expect((await call("/runtimes/free/sign-in", { body: { command: "rm -rf /" } })).body).toEqual({ ok: true });
+      const [app, script] = terminals.at(-1)!;
+      expect(app).toBe("terminal");
+      expect(statSync(script!).mode & 0o777).toBe(0o700);
+      const text = readFileSync(script!, "utf8");
+      expect(text).toContain("FAKE_HOME='");
+      expect(text).toContain("KEEP='kept' FAKE_HOME");
+      expect(text).toContain(" fake login");
+      expect(text).not.toContain("rm -rf");
+      expect(script).toBe(path.join(root, "data-quota Agents", ".sign-in", "free.command"));
+      expect((await call("/runtimes/nope/sign-in", { body: {} })).status).toBe(404);
+
+      // Codex answers its plan windows over its app server, with no prompt.
+      const read = (await call("/runtimes/free/quota", { body: {} })).body as { error?: string; quota: { windows: { agent: string; kind: string; used: number }[] } };
+      expect(read).not.toHaveProperty("error");
+      expect(read.quota.windows.map((each) => [each.agent, each.kind, each.used])).toEqual([["Fake", "five_hour", 0.4], ["Fake", "seven_day", 0.125]]);
+      expect((await call("/runtimes/refused/quota", { body: {} })).body).toMatchObject({ error: "not signed in" });
+      // The others get one small prompt; this stand-in reports nothing.
+      expect((await call("/runtimes/prompted/quota", { body: {} })).body).toMatchObject({ error: "it reported no plan window" });
+      // One that reports its window while it answers is read; one that is signed out says so.
+      const quoted = (await call("/runtimes/quoted/quota", { body: {} })).body as { error?: string; quota: { windows: { kind: string; used: number }[] } };
+      expect(quoted).not.toHaveProperty("error");
+      expect(quoted.quota.windows.find((each) => each.kind === "five_hour")!.used).toBe(0.5);
+      expect(typeof (await call("/runtimes/signedout/quota", { body: {} })).body.error).toBe("string");
+      expect((await call("/runtimes/missing/quota", { body: {} })).status).toBe(400);
+      expect((await call("/runtimes/nope/quota", { body: {} })).status).toBe(404);
     } finally {
       daemon = before;
       await other.stop();
@@ -1509,6 +1573,18 @@ describe("comparing", () => {
       reply([{ type: "tool-call", call: { id: "3", name: "start_threads", input: { tasks: [{ title: "Read", brief: "b" }] } } }]);
       const routed = (await call(`/sessions/${id}/messages`, { body: { text: "read" } })).body as { event: { type: string; model?: string } }[];
       expect(routed.find((line) => line.event.type === "thread-start")!.event.model).toBe("anthropic:claude-test");
+
+      // An agent on one of its models is named "Agent|model"; a name that is not an installed agent and a model, or has a model that cannot be one, is not available.
+      const start = (title: string) => [{ type: "tool-call" as const, call: { id: title, name: "start_threads", input: { tasks: [{ title, brief: "b" }] } } }];
+      const startOf = (lines: unknown) => (lines as { event: { type: string; runtime?: string; model?: string } }[]).find((line) => line.event.type === "thread-start")!.event;
+      await call("/agents", { body: { routing: { research: { to: "Fake|opus", then: "Gone|x" } } } });
+      reply(start("Model of an agent"));
+      expect(startOf((await call(`/sessions/${id}/messages`, { body: { text: "read" } })).body)).toMatchObject({ runtime: "Fake" });
+      for (const to of ["Fake|bad;name", "Gone|x"]) {
+        await call("/agents", { body: { routing: { research: { to } } } });
+        reply(start(`Not available ${to}`));
+        expect(startOf((await call(`/sessions/${id}/messages`, { body: { text: "read" } })).body)).not.toHaveProperty("runtime");
+      }
     } finally {
       await daemon.stop();
       daemon = before;
@@ -1880,6 +1956,21 @@ describe("providers", () => {
     expect(JSON.stringify((await call("/providers")).body)).not.toContain("xi-test-0123456789abcdef");
     expect((await call("/providers/elevenlabs/remove", { body: {} })).status).toBe(200);
     expect(keychain.items).toEqual({});
+  });
+  it("lists the speech models ElevenLabs offers once its key is saved, and none before", async () => {
+    const speech = (async (url: string) => (String(url).endsWith("/v1/models") ? Response.json([{ model_id: "eleven_x", name: "X", can_do_text_to_speech: true }]) : Response.json({ voices: [] }))) as unknown as typeof fetch;
+    const own = await start({ dataDirectory: path.join(root, "data-speech"), storageRoot: path.join(root, "Tandem-speech"), userHome: root, provider, runtimes: {}, env: {}, keychain: fakeKeychain().run, fetch: speech });
+    const before = daemon;
+    daemon = own;
+    try {
+      expect((await call("/providers/elevenlabs/speech")).body).toEqual({ models: [] });
+      await call("/providers/elevenlabs/key", { body: { key: "xi-test-0123456789abcdef" } });
+      expect((await call("/providers/elevenlabs/speech")).body).toEqual({ models: [{ id: "eleven_x", name: "X" }] });
+      expect((await call("/providers/anthropic/speech")).status).toBe(404);
+    } finally {
+      daemon = before;
+      await own.stop();
+    }
   });
   it("says when a key comes from the environment", async () => {
     const data = path.join(root, "env-providers");

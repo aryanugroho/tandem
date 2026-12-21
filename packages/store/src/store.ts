@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
-import { type AgentEvent, type Message, parseSchedule, type ProjectSettings, type QuotaReading, type Schedule, type TriageLabel, type WatchKind } from "@tandem/core";
+import { type AgentEvent, type Message, parseSchedule, type ProjectSettings, type QuotaReading, type QuotaWindow, type Schedule, type TriageLabel, type WatchKind } from "@tandem/core";
 import { type Worktree, canonicalPath, type Change, type Folder } from "@tandem/tools";
 
 export type Project = { id: string; name: string; folders: Folder[] };
@@ -178,6 +178,26 @@ export function openStore(file: string) {
 
   const run = (sql: string, ...values: SQLInputValue[]) => database.prepare(sql).run(...values);
   const all = <T>(sql: string, ...values: SQLInputValue[]) => database.prepare(sql).all(...values) as T[];
+
+  /** The last reading of each plan window of an agent. An update without a figure keeps the one known for the same window. */
+  const recordQuota = (agent: string, windows: QuotaWindow[], at = Date.now()) => {
+    for (const window of windows) {
+      run(
+        `INSERT INTO quota (agent, kind, used, resets_at, blocked, at) VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT (agent, kind) DO UPDATE SET
+           used = COALESCE(excluded.used, CASE WHEN resets_at IS excluded.resets_at THEN used END),
+           -- A new window, or a new refusal, asks the user again.
+           passed = CASE WHEN resets_at IS excluded.resets_at AND excluded.blocked <= blocked THEN passed ELSE 0 END,
+           resets_at = excluded.resets_at, blocked = excluded.blocked, at = excluded.at`,
+        agent,
+        window.kind,
+        window.used,
+        window.resetsAt,
+        window.blocked ? 1 : 0,
+        at,
+      );
+    }
+  };
 
   const foldersOf = (projectId: string): Folder[] =>
     all<{ path: string; access: "rw" | "ro"; trusted: number }>(
@@ -566,6 +586,7 @@ export function openStore(file: string) {
         "SELECT COALESCE(SUM(json_extract(body, '$.cost')), 0) AS usd FROM events WHERE at >= ? AND json_extract(body, '$.type') = 'usage'",
         at,
       )[0]!.usd,
+    recordQuota,
     addEvent(sessionId: string, threadId: string | null, event: AgentEvent): StoredEvent {
       const at = Date.now();
       const result = run(
@@ -575,23 +596,7 @@ export function openStore(file: string) {
         JSON.stringify(event),
         at,
       );
-      // An update without a figure keeps the one known for the same window.
-      for (const window of event.type === "quota" ? event.windows : []) {
-        run(
-          `INSERT INTO quota (agent, kind, used, resets_at, blocked, at) VALUES (?, ?, ?, ?, ?, ?)
-           ON CONFLICT (agent, kind) DO UPDATE SET
-             used = COALESCE(excluded.used, CASE WHEN resets_at IS excluded.resets_at THEN used END),
-             -- A new window, or a new refusal, asks the user again.
-             passed = CASE WHEN resets_at IS excluded.resets_at AND excluded.blocked <= blocked THEN passed ELSE 0 END,
-             resets_at = excluded.resets_at, blocked = excluded.blocked, at = excluded.at`,
-          (event as { agent: string }).agent,
-          window.kind,
-          window.used,
-          window.resetsAt,
-          window.blocked ? 1 : 0,
-          at,
-        );
-      }
+      if (event.type === "quota") recordQuota(event.agent, event.windows, at);
       return { seq: Number(result.lastInsertRowid), sessionId, threadId, at, event };
     },
     events: (sessionId: string, after = 0): StoredEvent[] =>

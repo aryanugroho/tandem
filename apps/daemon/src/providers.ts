@@ -1,5 +1,5 @@
 import type { ProviderCheck, ProviderInfo } from "@tandem/core";
-import { apiKey, envKey, type KeyName, listModels, listVoices, maskKey, providerNames, removeKey, type Run, setKey, voiceProviders } from "@tandem/providers";
+import { apiKey, envKey, type KeyName, listModels, listSpeechModels, listVoices, maskKey, providerNames, removeKey, type Run, setKey, voiceProviders } from "@tandem/providers";
 
 /** Ollama. */
 // shortcut: one local server, chosen by TANDEM_BASE_URL; make it a setting when someone runs another.
@@ -24,10 +24,16 @@ export function createProviderService({ env, run, baseURL, fetch }: ProviderOpti
     if (provider === "elevenlabs") return listVoices({ key: found!, fetch });
     return listModels(provider, { baseURL, ...(found ? { key: found } : {}), fetch });
   };
+  /** The models ElevenLabs offers for speech; none without a key. */
+  const speech = async () => {
+    const found = key("elevenlabs");
+    return found ? listSpeechModels({ key: found, fetch }) : [];
+  };
   return {
     key,
     list,
     check,
+    speech,
     save: (provider: KeyName, value: string) => setKey(provider, value, run),
     remove: (provider: KeyName) => removeKey(provider, run),
   };

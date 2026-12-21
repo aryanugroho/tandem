@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { apiHosts, envKey, isModelSpec, listModels, listVoices, maskKey, removeKey, runFile, setKey, toModelMessages, voiceProviders } from "../src/index.ts";
+import { apiHosts, envKey, isModelSpec, listModels, listSpeechModels, listVoices, maskKey, removeKey, runFile, setKey, toModelMessages, voiceProviders } from "../src/index.ts";
 import { fakeKeychain } from "./fake-keychain.ts";
 
 const key = "sk-test-0123456789abcdef";
@@ -90,6 +90,23 @@ describe("listModels", () => {
       throw new Error("ECONNREFUSED");
     }) as typeof fetch;
     expect((await listModels("openai-compatible", { baseURL: "http://127.0.0.1:1/v1", fetch: down })).message).toBe("could not reach it");
+  });
+});
+
+describe("listSpeechModels", () => {
+  const key = "xi-secret-0123456789";
+  it("lists only what ElevenLabs says can speak, with the key in its one header, and nothing when it cannot be asked", async () => {
+    const asked: { url: string; headers: unknown }[] = [];
+    const fake = (async (url: string, init: RequestInit) => {
+      asked.push({ url, headers: init.headers });
+      return Response.json([{ model_id: "eleven_a", name: "A", can_do_text_to_speech: true }, { model_id: "eleven_b", name: "B", can_do_text_to_speech: false }, { name: "No id", can_do_text_to_speech: true }]);
+    }) as unknown as typeof fetch;
+    expect(await listSpeechModels({ key, fetch: fake })).toEqual([{ id: "eleven_a", name: "A" }]);
+    expect(asked).toEqual([{ url: `${apiHosts.elevenlabs}/v1/models`, headers: { "xi-api-key": key } }]);
+    expect(await listSpeechModels({ key, fetch: (async () => Response.json({ not: "a list" })) as unknown as typeof fetch })).toEqual([]);
+    expect(await listSpeechModels({ key, fetch: (async () => new Response("<html>")) as unknown as typeof fetch })).toEqual([]);
+    expect(await listSpeechModels({ key, fetch: (async () => new Response("no", { status: 401 })) as unknown as typeof fetch })).toEqual([]);
+    expect(await listSpeechModels({ key, fetch: (async () => { throw new Error("offline"); }) as unknown as typeof fetch })).toEqual([]);
   });
 });
 
