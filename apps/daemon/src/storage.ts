@@ -59,11 +59,17 @@ export function chosenStorage(dataDirectory: string): string | undefined {
   return existsSync(file) ? readFileSync(file, "utf8").trim() || undefined : undefined;
 }
 
+/** Where programs live: a folder agents may write must not be one of these, or a command could replace a tool the daemon runs. */
+const systemFolders = ["/usr", "/opt", "/bin", "/sbin", "/etc", "/System", "/Library", "/Applications"];
+
 const within = (folder: string, other: string) => folder === other || folder.startsWith(other + path.sep);
 
 const contents = (folder: string) => readdirSync(folder).filter((name) => name !== ".DS_Store");
 
-/** Whether anything was put into storage yet, imports and memory included. */
+/**
+ * Whether anything was put into storage yet, imports and memory included.
+ * shortcut: a user folder that already has projects/, memory/ and the like counts as work, so it cannot be moved away from; narrow it when someone hits that.
+ */
 export function holdsWork(root: string): boolean {
   return storageDirectories.some((name) => existsSync(path.join(root, name)) && contents(path.join(root, name)).length > 0);
 }
@@ -78,7 +84,7 @@ export function chooseStorage(dataDirectory: string, folder: string, denied: str
   try {
     // Followed through links, so what is checked is what agents would get.
     const root = canonicalPath(folder);
-    if (within(canonicalPath(homedir()), root) || isNeverRead(root)) return undefined;
+    if (within(canonicalPath(homedir()), root) || isNeverRead(root) || systemFolders.some((each) => within(root, each))) return undefined;
     if (denied.map((each) => canonicalPath(each)).some((each) => within(root, each) || within(each, root))) return undefined;
     // Readable and writable, and a folder: a file or a locked folder throws here and is refused.
     readdirSync(root);

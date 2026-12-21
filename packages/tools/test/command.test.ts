@@ -69,6 +69,14 @@ describe("sandboxProfile", () => {
   });
 });
 
+describe("sandboxProfile and what the user kept", () => {
+  it("keeps commands from writing what the user kept in their storage folder", () => {
+    const kept = { folders: [{ path: at("project"), access: "rw" as const, trusted: true }], rules: [], allowedHosts: [], kept: [at("project", "Cowork")] };
+    expect(sandboxProfile(kept, root, false)).toMatch(/\(deny file-write\* \(subpath "[^"]*Cowork"\)\)/);
+    expect(sandboxProfile({ ...kept, kept: [] }, root, false)).not.toContain("Cowork");
+  });
+});
+
 describe("agentProfile", () => {
   it("closes the user's own agent profiles and secrets, and opens only the one Tandem made", () => {
     const bare = { folders: [], rules: [], allowedHosts: [] };
