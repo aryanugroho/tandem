@@ -387,6 +387,8 @@ function worktreePolicy(policy: Policy, project: Project, storageRoot: string, w
       { ...main!, access: "ro" },
       ...others,
       { path: storageRoot, access: "rw", trusted: true },
+      // The folder the user keeps their work in, for the notes a thread's work teaches.
+      ...policy.folders.filter((folder) => policy.fileToolsOnly!.includes(folder.path)),
     ],
     // Saved rules are about the user's checkout, not this one.
     rules: [],
@@ -1119,7 +1121,7 @@ export async function runTurn(asked: TurnOptions): Promise<void> {
   // With no project of its own, the bot reads every project.
   const seen: Folder[] =
     options.bot && !project ? store.projects().flatMap((each) => each.folders.map((folder): Folder => ({ ...folder, access: "ro" }))) : [];
-  // Read-only: what the user keeps there changes only through a project they made of it.
+  // Not trusted, so every write asks, and only the file tools write: commands and outside agents get it read-only.
   const workspace: Folder[] = options.workspaceRoot ? [{ path: options.workspaceRoot, access: "rw", trusted: false }] : [];
   const folders = [...(project?.folders ?? []), storage, ...workspace, ...seen];
   // Memory is read by every later conversation and thread, so saving to it is the user's call.
@@ -1144,6 +1146,7 @@ export async function runTurn(asked: TurnOptions): Promise<void> {
     denied: options.denied ?? [],
     asks: options.permissions ?? defaultPermissions,
     guarded,
+    fileToolsOnly: workspace.map((folder) => folder.path),
     ...(options.bot ? { bot: options.bot } : {}),
     ...(options.autofix ? { noPush: true } : {}),
   };

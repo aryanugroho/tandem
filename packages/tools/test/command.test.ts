@@ -79,6 +79,16 @@ describe("sandboxProfile folders", () => {
   });
 });
 
+describe("sandboxProfile files-only folders", () => {
+  it("lets no command write in a folder only the file tools may change, while a project inside it stays writable", () => {
+    const folders = [{ path: at("work"), access: "rw" as const, trusted: false }, { path: at("work", "app"), access: "rw" as const, trusted: true }];
+    const profile = sandboxProfile({ folders, rules: [], allowedHosts: [], fileToolsOnly: [at("work")] }, root, false);
+    expect(profile).toContain(`(deny file-write* (subpath "${at("work")}"))`);
+    expect(profile.split("\n").filter((line) => line === `(allow file-write* (subpath "${at("work")}"))`)).toEqual([]);
+    expect(profile).toContain(`(allow file-write* (subpath "${at("work", "app")}"))`);
+  });
+});
+
 describe("agentProfile", () => {
   it("closes the user's own agent profiles and secrets, and opens only the one Tandem made", () => {
     const bare = { folders: [], rules: [], allowedHosts: [] };

@@ -83,8 +83,9 @@ const fullNetwork = [
 /** Who may write what inside the project: the rules commands and agent processes share. */
 function folderRules(policy: Policy, extra: string[]): string[] {
   const folders = policy.folders.map((folder) => folder.path);
-  const writable = policy.folders.filter((folder) => folder.access === "rw").map((folder) => folder.path);
-  const readOnly = policy.folders.filter((folder) => folder.access === "ro").map((folder) => folder.path);
+  const filesOnly = policy.fileToolsOnly ?? [];
+  const writable = policy.folders.filter((folder) => folder.access === "rw" && !filesOnly.includes(folder.path)).map((folder) => folder.path);
+  const readOnly = policy.folders.filter((folder) => folder.access === "ro" || filesOnly.includes(folder.path)).map((folder) => folder.path);
   const closed = (policy.closed ?? []).map(resolved);
   const open = (list: string[]) => list.filter((folder) => closed.some((outer) => isInside(outer, resolved(folder))));
   return [
