@@ -138,6 +138,7 @@ function fakeClient(overrides: Partial<Client> = {}) {
     agents: vi.fn(async (): Promise<AgentSettings> => ({ showPlan: true, threads: 3 })),
     saveAgents: vi.fn(async (change: Partial<AgentSettings>): Promise<AgentSettings> => ({ showPlan: true, threads: 3, ...change })),
     installRuntime: vi.fn(async () => ({ ok: true, message: "added 1 package" })),
+    runtimeUpdates: vi.fn(async (): Promise<Record<string, boolean>> => ({ codex: true })),
     runtimes: vi.fn(async () => [
       { id: "codex", name: "Codex CLI", installed: true, install: "npm install -g codex-acp", installable: true, signIn: "CODEX_HOME='/p' codex login" },
       { id: "gemini", name: "Gemini CLI", installed: false, install: "npm install -g gemini", installable: true, signIn: "gemini" },
@@ -2499,6 +2500,12 @@ describe("providers and models", () => {
     await me.click(screen.getByRole("button", { name: "Run it" }));
     expect(installRuntime).toHaveBeenLastCalledWith("codex", true);
     expect((await screen.findByRole("alert")).textContent).toBe("Codex CLI: it did not work. EACCES: permission denied");
+  });
+  it("offers Update only for an agent with a newer release", async () => {
+    const { me } = await setup({ runtimeUpdates: vi.fn(async () => ({ codex: false })) });
+    await openPage(me);
+    await screen.findByRole("button", { name: "Install Gemini CLI" });
+    expect(screen.queryByRole("button", { name: "Update Codex CLI" })).toBeNull();
   });
   it("reports an install the daemon refused, and keeps the buttons usable", async () => {
     const { me } = await setup({ installRuntime: vi.fn(async () => Promise.reject(new Error("an install is already running"))) });

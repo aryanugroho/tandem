@@ -38,7 +38,7 @@ import { createMedia, MediaError } from "./media.ts";
 import { createBackground } from "./background.ts";
 import { createJobs } from "./jobs.ts";
 import { createAutofix, runGh } from "./autofix.ts";
-import { type Installer, runInstall } from "./install.ts";
+import { type Installer, isNewer, runInstall, runVersions, type Versions } from "./install.ts";
 import { createWatches } from "./watches.ts";
 import { isEditor, openWith, reveal } from "./open.ts";
 import { search } from "./search.ts";
@@ -93,6 +93,8 @@ export type AppOptions = {
   gh?: (args: string[], cwd: string, signal: AbortSignal) => Promise<string>;
   /** Runs an agent's install command once the user clicked Install; tests pass their own. */
   install?: Installer;
+  /** What npm says is installed and published for an agent's package; tests pass their own. */
+  versions?: Versions;
 };
 
 const maxBodyBytes = 1024 * 1024;
@@ -161,7 +163,7 @@ function projectFolder(value: unknown, own: string[]): Folder {
   return { path: real, access: input["access"] === "ro" ? "ro" : "rw", trusted: input["trusted"] === true };
 }
 
-export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseStorage, denied, provider, model, open = openWith, show = reveal, browse, runtimes: builtIn = installable, customFile, secret, agentHomes, mcp, agentsFile, providers, permissions, fetch: sendRequest, converter, bot, clock = Date.now, quota, importRoots, gh = runGh, install = runInstall }: AppOptions): Handler & { stop(): Promise<void>; tick(): void } {
+export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseStorage, denied, provider, model, open = openWith, show = reveal, browse, runtimes: builtIn = installable, customFile, secret, agentHomes, mcp, agentsFile, providers, permissions, fetch: sendRequest, converter, bot, clock = Date.now, quota, importRoots, gh = runGh, install = runInstall, versions = runVersions }: AppOptions): Handler & { stop(): Promise<void>; tick(): void } {
   const running = new Map<string, AbortController>();
   const ends = new Set<Promise<void>>();
   /** What was asked of the user, by approval, so that stopping one thread can turn its waiting questions into a no. */
@@ -172,6 +174,8 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
   const waitingReports = new Map<string, { planId: string; text: string }[]>();
   let stopping = false;
   let installing = false;
+  let updates: Record<string, boolean> = {};
+  let updatesAt = 0;
   const background = createBackground({
     slots: () => loadAgentSettings(agentsFile).threads,
     idle(sessionId) {
@@ -745,10 +749,28 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
         if (installing) throw new HttpError(409, "an install is already running");
         installing = true;
         try {
-          return sendJson(response, 200, await install(["npm", "install", "-g", body["update"] === true ? `${wanted}@latest` : wanted]));
+          const result = await install(["npm", "install", "-g", body["update"] === true ? `${wanted}@latest` : wanted]);
+          // What is installed has changed, so the next look asks again.
+          updatesAt = 0;
+          return sendJson(response, 200, result);
         } finally {
           installing = false;
         }
+      }
+      // Which installed agents have a newer release, for the Update button; cached, as npm is asked over the network.
+      case "GET runtimes/:id": {
+        if (id !== "updates") throw new HttpError(404, "not found");
+        if (Date.now() - updatesAt > 3_600_000) {
+          const found = await Promise.all(
+            Object.entries(builtIn).flatMap(([name, runtime]) => {
+              const wanted = installPackage(runtime);
+              return wanted && findProgram(runtime.command[0]!) !== null ? [versions(wanted).then(({ installed, latest }) => [name, isNewer(latest, installed)] as const)] : [];
+            }),
+          );
+          updates = Object.fromEntries(found);
+          updatesAt = Date.now();
+        }
+        return sendJson(response, 200, updates);
       }
       case "GET runtimes":
         return sendJson(

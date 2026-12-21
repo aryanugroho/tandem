@@ -1199,6 +1199,34 @@ describe("outside agents", () => {
     }
   });
 
+  it("say which installed agent has a newer release, once an hour, and again after an install", async () => {
+    const asked: string[] = [];
+    const made = (name: string, pkg: string, command: string) => ({ name, command: [command], install: `npm install -g ${pkg}`, modes: ["default"], moveWith: { variable: "X_HOME" }, signIn: "x login", securityTool: false, locked: [] });
+    const other = await start({
+      dataDirectory: path.join(root, "data4"),
+      storageRoot: path.join(root, "Tandem4"),
+      userHome: root,
+      provider,
+      runtimes: { newer: made("Newer", "@x/newer", "node"), current: made("Current", "@x/current", "node"), missing: made("Missing", "@x/missing", "no-such-program"), by_hand: { ...made("Hand", "x", "node"), install: "install it by hand" } },
+      install: async () => ({ ok: true, message: "done" }),
+      versions: async (pkg) => (asked.push(pkg), pkg === "@x/newer" ? { installed: "1.2.0", latest: "1.10.0" } : { installed: "2.0.0", latest: "2.0.0" }),
+    });
+    const before = daemon;
+    daemon = other;
+    try {
+      expect((await call("/runtimes/updates")).body).toEqual({ newer: true, current: false });
+      expect((await call("/runtimes/updates")).body).toEqual({ newer: true, current: false });
+      expect(asked).toEqual(["@x/newer", "@x/current"]);
+      expect((await call("/runtimes/other")).status).toBe(404);
+      await call("/runtimes/newer/install", { body: { update: true } });
+      await call("/runtimes/updates");
+      expect(asked).toHaveLength(4);
+    } finally {
+      daemon = before;
+      await other.stop();
+    }
+  });
+
   it("are listed, and run a turn's threads only when chosen by a known name", async () => {
     const list = (await call("/runtimes")).body as { id: string; installed: boolean }[];
     expect(list.map((entry) => entry.id)).toEqual(["claude", "codex", "gemini", "agy"]);

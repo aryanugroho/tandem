@@ -11,8 +11,10 @@ import {
   decide,
   type Folder,
   type Policy,
+  readAllowed,
   readTools,
   redact,
+  wrapInstructions,
   commitPatch,
   commitSummary,
   type Role,
@@ -30,7 +32,7 @@ import { agentPrompt } from "./agent-prompt.ts";
 import { history } from "./compact.ts";
 import { runChecks } from "./goal.ts";
 import { imageTool, type MediaService, videoTool, voiceTool } from "./media.ts";
-import { buildContext, projectSections } from "./context.ts";
+import { buildContext, instructionsBetween, projectSections } from "./context.ts";
 import { slug } from "./mcp-config.ts";
 import type { McpRequest, McpSession } from "./mcp.ts";
 import { runAgent } from "./loop.ts";
@@ -191,6 +193,37 @@ function fileTools(options: TurnOptions, policy: Policy, cwd: string, checkpoint
   // A command approval lasts only until something changes, since the same command then runs other code.
   const files = new Set<string>();
   const commands = new Set<string>();
+  // The instruction files of the folders under the user's own folder that a tool has already been told about.
+  const told = new Set<string>();
+  /** What a folder inside the user's own folder says applies to the work in it: a read brings it along, and a change waits until it was seen. */
+  function inFolders(tools: Tool[], scope: Policy, root: string): Tool[] {
+    const { workspaceRoot } = options;
+    if (!workspaceRoot) return tools;
+    return tools.map((tool) => {
+      const reads = ["read_file", "list_directory"].includes(tool.name);
+      if (!reads && !["write_file", "edit_file"].includes(tool.name)) return tool;
+      return {
+        ...tool,
+        async run(input, signal) {
+          const asked = (input as { path?: unknown } | null)?.path;
+          const target = typeof asked === "string" ? path.resolve(root, asked) : undefined;
+          const news = (target === undefined ? [] : instructionsBetween(workspaceRoot, tool.name === "list_directory" ? target : path.dirname(target))).filter((file) => !told.has(file));
+          const texts = news.flatMap((file) => {
+            try {
+              return [wrapInstructions(file, readAllowed("coordinator", scope, file))];
+            } catch {
+              // Not to be read: it is not told either.
+              return [];
+            }
+          });
+          for (const file of news) told.add(file);
+          const rules = texts.length ? `\n\nThe folder these are in has instructions to follow:\n${texts.join("\n")}` : "";
+          if (!reads && texts.length) throw new Error(`Follow the instructions of this folder, then try again.${rules}`);
+          return (await tool.run(input, signal)) + rules;
+        },
+      };
+    });
+  }
   return (role, threadId, own) => {
     const scope = own ?? policy;
     const root = own ? own.folders[0]!.path : cwd;
@@ -223,7 +256,7 @@ function fileTools(options: TurnOptions, policy: Policy, cwd: string, checkpoint
       if (answer === "turn") allowed.add(key);
       return true;
     }
-    return [
+    return inFolders([
       ...readTools(role, scope, root),
       ...writeTools(role, scope, root, {
         approve,
@@ -238,7 +271,7 @@ function fileTools(options: TurnOptions, policy: Policy, cwd: string, checkpoint
         },
       }),
       commandTool(role, scope, root, { approve, used: (argv) => projectId && store.ruleUsed(projectId, argv) }),
-    ];
+    ], scope, root);
   };
 }
 

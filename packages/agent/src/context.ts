@@ -28,6 +28,35 @@ export function findInstructions(directory: string, depth = 0, reach = maxDepth)
   return found.sort();
 }
 
+/**
+ * The instruction files of the folders from `workspace` (not itself) down to and including `directory`, outermost first, so
+ * what a folder says applies on top of what the ones around it say, as deep as it goes.
+ */
+export function instructionsBetween(workspace: string, directory: string): string[] {
+  const base = canonicalPath(workspace);
+  let current = canonicalPath(directory);
+  if (!isInside(base, current)) return [];
+  const folders: string[] = [];
+  while (current !== base) {
+    folders.unshift(current);
+    current = path.dirname(current);
+  }
+  return folders.flatMap((folder) =>
+    [...instructionNames].sort().flatMap((name) => {
+      const file = path.join(folder, name);
+      return statSyncFile(file) && !isNeverRead(file) ? [file] : [];
+    }),
+  );
+}
+
+function statSyncFile(file: string): boolean {
+  try {
+    return statSync(file).isFile();
+  } catch {
+    return false;
+  }
+}
+
 const maxMemoryChars = 16_000;
 
 /**
@@ -104,6 +133,12 @@ export function projectSections(policy: Policy, { memory = [], settings, brought
   const instructions: string[] = [];
   // A closed folder holds other threads' checkouts, whose instruction files are not this project's.
   const closed = (policy.closed ?? []).map(canonicalPath);
+  // A project folder inside the workspace also follows the folders between it and the workspace.
+  const around = apart ? policy.folders.filter(({ path: folder }) => folder !== apart).flatMap(({ path: folder }) => instructionsBetween(apart, path.dirname(folder))) : [];
+  for (const file of new Set(around)) {
+    instructions.push(wrapInstructions(file, readAllowed("coordinator", policy, file)));
+    files.push(file);
+  }
   for (const folder of policy.folders.filter(({ path }) => path !== replaced && !closed.some((outer) => isInside(outer, canonicalPath(path))))) {
     // The folder the user keeps their work in has many others' instruction files below it; its own are the ones that apply.
     for (const file of findInstructions(folder.path, 0, folder.path === apart ? 0 : maxDepth)) {
