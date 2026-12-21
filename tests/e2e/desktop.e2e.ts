@@ -149,7 +149,6 @@ beforeAll(async () => {
     }) as unknown as typeof fetch,
     dataDirectory: path.join(root, "data"),
     storageRoot: path.join(root, "Tandem"),
-    workspaceRoot: mkdirSync(path.join(root, "Work"), { recursive: true }) ?? path.join(root, "Work"),
     origins: [address],
     runtimes: {
       fake: {
@@ -499,7 +498,7 @@ describe("the desktop UI, end to end", () => {
 
     await page.getByRole("button", { name: "Settings" }).click();
     await page.getByRole("button", { name: "Storage" }).click();
-    await page.getByText(/used · .* free on this disk/).waitFor();
+    await page.getByText("No folder chosen yet").waitFor();
     await shot("storage");
     await page.getByRole("button", { name: "Import…" }).click();
     await page.getByText(/1 session · 1 project matched/).waitFor();

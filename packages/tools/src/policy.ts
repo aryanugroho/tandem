@@ -21,6 +21,8 @@ export type Policy = {
   asks?: { trustedWrites: "allow" | "ask"; outsideWrites: "ask" | "never"; commands: "ask" | "never"; network: "ask" | "never" };
   /** Folders where every write asks, such as saved memory. */
   guarded?: string[];
+  /** Writable folders that only Tandem's file tools may change, one asked write at a time: commands and outside agents may not. */
+  fileToolsOnly?: string[];
   /** Folders nobody reaches except through a project folder listed inside them: threads' worktrees. */
   closed?: string[];
   /** Set for a thread that works in a git worktree, so its commands can commit there. */

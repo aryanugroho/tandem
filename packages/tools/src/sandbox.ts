@@ -32,7 +32,7 @@ const matching = (folder: string, pattern: string) => `(require-all ${under(fold
 /** Never read inside a project, the same files the read tools refuse. */
 const secretFiles = [
   `/${anyCase("\\.env")}(\\.[^/]*)?$`,
-  `/(${anyCase("keys")}|\\.${anyCase("ssh")}|\\.${anyCase("aws")}|\\.${anyCase("gnupg")})(/|$)`,
+  `/(${anyCase("keys")}|\\.${anyCase("ssh")}|\\.${anyCase("aws")}|\\.${anyCase("gnupg")}|\\.${anyCase("tandem")})(/|$)`,
   `/(${anyCase("\\.netrc")}|${anyCase("\\.npmrc")}|${anyCase("\\.git-credentials")}|${anyCase("\\.pgpass")}|${anyCase("\\.dev\\.vars")}|${anyCase("credentials\\.json")}|${anyCase("service-account")}[^/]*\\.${anyCase("json")}|${anyCase("id_")}[^/]*)$`,
   `\\.(${anyCase("pem")}|${anyCase("key")}|${anyCase("p12")}|${anyCase("pfx")}|${anyCase("tfstate")})$`,
 ];
@@ -83,8 +83,9 @@ const fullNetwork = [
 /** Who may write what inside the project: the rules commands and agent processes share. */
 function folderRules(policy: Policy, extra: string[]): string[] {
   const folders = policy.folders.map((folder) => folder.path);
-  const writable = policy.folders.filter((folder) => folder.access === "rw").map((folder) => folder.path);
-  const readOnly = policy.folders.filter((folder) => folder.access === "ro").map((folder) => folder.path);
+  const filesOnly = policy.fileToolsOnly ?? [];
+  const writable = policy.folders.filter((folder) => folder.access === "rw" && !filesOnly.includes(folder.path)).map((folder) => folder.path);
+  const readOnly = policy.folders.filter((folder) => folder.access === "ro" || filesOnly.includes(folder.path)).map((folder) => folder.path);
   const closed = (policy.closed ?? []).map(resolved);
   const open = (list: string[]) => list.filter((folder) => closed.some((outer) => isInside(outer, resolved(folder))));
   return [

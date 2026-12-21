@@ -3454,6 +3454,19 @@ describe("storage", () => {
     expect(fake.client.chooseStorage).toHaveBeenCalledTimes(1);
   });
 
+  it("restarts Tandem after another folder is chosen, so its settings open from that folder", async () => {
+    const fake = fakeClient();
+    const restart = vi.fn(async () => {});
+    const shell = { reconnect: async () => {}, restart, alive: async () => true, log: async () => "", openLog: async () => {} };
+    const me = userEvent.setup();
+    render(<App client={fake.client} shell={shell} pickFolder={async () => "/Users/me/Agent"} />);
+    await me.click(await screen.findByRole("button", { name: "Settings" }));
+    await me.click(screen.getByRole("button", { name: "Storage" }));
+    await me.click(await screen.findByRole("button", { name: "Choose…" }));
+    await waitFor(() => expect(restart).toHaveBeenCalledTimes(1));
+    expect(fake.client.chooseStorage).toHaveBeenCalledWith("/Users/me/Agent");
+  });
+
   it("keeps media for ever until a time is chosen, and says how many files went", async () => {
     const fake = fakeClient();
     const me = userEvent.setup();

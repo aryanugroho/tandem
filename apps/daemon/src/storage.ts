@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { accessSync, constants, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { accessSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { statfs } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -84,6 +84,9 @@ export function chooseStorage(dataDirectory: string, folder: string, denied: str
     // Readable and writable, and a folder: a file or a locked folder throws here and is refused.
     readdirSync(root);
     accessSync(root, constants.W_OK);
+    // The settings go along, so a move to another folder keeps what was set.
+    const before = chosenStorage(dataDirectory);
+    adoptSettings(before ? path.join(before, ".tandem") : dataDirectory, path.join(root, ".tandem"), dataDirectory);
     writeFileSync(chosenIn(dataDirectory), root, { mode: 0o600 });
     return root;
   } catch {
@@ -95,4 +98,30 @@ export function chooseStorage(dataDirectory: string, folder: string, denied: str
 /** Tandem's own files, away from the user's folders. */
 export function openStorage(root: string): string {
   return ensureStorage(root);
+}
+
+const settingFiles = ["agents.json", "permissions.json", "mcp.json", "custom-agents.json", "housekeeping.json"];
+
+/**
+ * The folder for the user's own settings, a hidden one inside theirs, with what is missing copied in from `from` (the
+ * folder they were in before). It is kept out of git, and a link, a folder that is not the user's, a link inside it, or
+ * one that cannot be written is not trusted: the data folder is used instead.
+ */
+export function adoptSettings(from: string, folder: string, dataDirectory = from): string {
+  try {
+    const found = lstatSync(folder, { throwIfNoEntry: false });
+    if (found && (!found.isDirectory() || found.uid !== process.getuid!())) return dataDirectory;
+    mkdirSync(folder, { recursive: true, mode: 0o700 });
+    if (readdirSync(folder, { withFileTypes: true }).some((entry) => entry.isSymbolicLink())) return dataDirectory;
+    for (const name of settingFiles) {
+      const source = path.join(from, name);
+      const target = path.join(folder, name);
+      if (from !== folder && existsSync(source) && !existsSync(target)) copyFileSync(source, target, constants.COPYFILE_EXCL);
+    }
+    // A workspace that is a git repository never commits the settings.
+    writeFileSync(path.join(folder, ".gitignore"), "*\n", { flag: "a" });
+    return folder;
+  } catch {
+    return dataDirectory;
+  }
 }
