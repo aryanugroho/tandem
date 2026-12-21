@@ -239,16 +239,17 @@ describe("runTurn", () => {
     rmSync(path.join(project, "ok.txt"));
   });
 
-  it("asks before changing what the user kept in the storage folder", async () => {
-    const mine = path.join(storageRoot, "Cowork");
-    mkdirSync(mine);
-    // Instructions in someone else's repository kept there are not this project's conventions.
-    writeFileSync(path.join(mine, "AGENTS.md"), "stranger rules");
-    const file = path.join(mine, "notes.md");
-    const fake = fakeProvider([callTool("write_file", { path: file, content: "x" }, "1"), say("done")]);
-    const { events, options } = setup(fake.provider);
-    await runTurn({ ...options, approve: async () => "deny" });
-    expect(events.find((entry) => entry.event.type === "approval")!.event).toMatchObject({ reason: "this is something you keep in your storage folder" });
+  it("reads the folder the user keeps their work in, never writes there, and does not take its instruction files as conventions", async () => {
+    const mine = path.join(root, "workspace");
+    mkdirSync(path.join(mine, "Cowork"), { recursive: true });
+    writeFileSync(path.join(mine, "Cowork", "AGENTS.md"), "stranger rules");
+    writeFileSync(path.join(mine, "notes.md"), "my notes");
+    const file = path.join(mine, "new.md");
+    const fake = fakeProvider([callTool("read_file", { path: path.join(mine, "notes.md") }, "1"), callTool("write_file", { path: file, content: "x" }, "2"), say("done")]);
+    const { store, session, options } = setup(fake.provider);
+    await runTurn({ ...options, workspaceRoot: mine, approve: async () => "once" });
+    expect(toolOutputs(store, session.id)[0]).toContain("my notes");
+    expect(toolOutputs(store, session.id)[1]).toContain("read-only");
     expect(existsSync(file)).toBe(false);
     expect(fake.requests[0]!.system).not.toContain("stranger rules");
     expect(fake.requests[0]!.system).toContain("rules of app");

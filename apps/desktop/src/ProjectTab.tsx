@@ -81,7 +81,7 @@ export function ProjectTab({ tab, client, projectId, pickFolder, onChanged, onEr
             </button>
           }
         >
-          <Row icon={<Folder size={14} aria-hidden="true" />} title="~/Tandem" note={`Your storage folder. Always included. This project keeps its files in projects/${project.name}.`} />
+          <Row icon={<Folder size={14} aria-hidden="true" />} title="Tandem's own folder" note="Always included. This project's memory and files are kept here, apart from your folders." />
           {folders.map((folder, index) => (
             <Row key={folder.path} icon={<Folder size={14} aria-hidden="true" />} title={tilde(folder.path)} note={index === 0 && project.git ? "Git" : undefined}>
               <select aria-label={`Access to ${tilde(folder.path)}`} value={folder.access} onChange={(event) => void change(index, { access: event.target.value as "rw" | "ro" })} className={select}>

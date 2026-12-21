@@ -3,25 +3,26 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { ensureStorage } from "@tandem/store";
 import { describe, expect, it } from "vitest";
-import { chooseStorage, chosenStorage, openStorage, storageUse } from "../src/storage.ts";
+import { chooseStorage, chosenStorage, storageUse } from "../src/storage.ts";
 
 describe("storage use", () => {
-  it("measures the folders that are there, Tandem's first, once at a time", async () => {
+  it("measures the folders that are there, once at a time, and says where Tandem's own files are", async () => {
     const root = ensureStorage(mkdtempSync(path.join(tmpdir(), "tandem-use-")));
-    expect((await storageUse(root)).folders).toEqual([]);
+    expect((await storageUse(root, "/own")).folders).toEqual([]);
+    expect(await storageUse(undefined, "/own")).toEqual({ root: null, own: "/own", folders: [], used: 0, free: 0 });
     for (const name of ["notes", "Cowork", "threads", ".worktrees", "projects", "memory", ".git"]) mkdirSync(path.join(root, name));
     writeFileSync(path.join(root, "projects", "a"), "x".repeat(10_000));
     writeFileSync(path.join(root, "loose.txt"), "not a folder");
     symlinkSync(root, path.join(root, "alias"));
     mkdirSync(path.join(root, "threads", "closed"));
     chmodSync(path.join(root, "threads", "closed"), 0o000);
-    const first = storageUse(root);
-    expect(storageUse(root)).toBe(first);
+    const first = storageUse(root, "/own");
+    expect(storageUse(root, "/own")).toBe(first);
     const use = await first;
-    // Their own are as they are, hidden ones are left out, and nothing is added to the folder.
-    expect(use.folders.map((folder) => folder.name)).toEqual(["projects", "memory", "threads", ".worktrees", "Cowork", "notes"]);
+    // Real folders as they are, hidden ones left out, and nothing is added to the folder.
+    expect(use.folders.map((folder) => folder.name)).toEqual(["Cowork", "memory", "notes", "projects", "threads"]);
     expect(use.used).toBeGreaterThanOrEqual(10_000);
-    const again = storageUse(root);
+    const again = storageUse(root, "/own");
     expect(again).not.toBe(first);
     await again;
     chmodSync(path.join(root, "threads", "closed"), 0o700);
@@ -66,11 +67,9 @@ describe("choosing where storage goes", () => {
     chmodSync(locked, 0o700);
     chmodSync(unreadable, 0o700);
 
-    // A picked folder that cannot be opened any more is named, and no other one is used instead.
-    const blocked = path.join(used, "notes.txt", "gone");
-    writeFileSync(path.join(data, "storage-folder"), blocked);
-    expect(() => openStorage(data, blocked)).toThrow(`delete ${path.join(data, "storage-folder")}`);
-    expect(() => openStorage(make("other"), blocked)).toThrow("ENOTDIR");
+    // A picked folder that has gone is not used, and a blank file means none.
+    writeFileSync(path.join(data, "storage-folder"), path.join(root, "gone"));
+    expect(chosenStorage(data)).toBeUndefined();
     writeFileSync(path.join(data, "storage-folder"), "\n");
     expect(chosenStorage(data)).toBeUndefined();
     rmSync(root, { recursive: true, force: true });

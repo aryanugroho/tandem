@@ -44,13 +44,6 @@ describe("files", () => {
     expect(decide("executor", { type: "write", path: at("project", "projects", "x", "out.md") }, projects).kind).toBe("ask");
     expect(decide("executor", { type: "write", path: at("project", "a.md") }, guarded).kind).toBe("allow");
   });
-  it("asks before changing what the user kept in their own folder, and still reads it", () => {
-    const kept = { ...policy, kept: [at("project", "Cowork")] };
-    expect(decide("executor", { type: "write", path: at("project", "cowork", "new", "a.md") }, kept)).toEqual({ kind: "ask", reason: "this is something you keep in your storage folder", path: at("project", "cowork", "new", "a.md") });
-    expect(decide("executor", { type: "read", path: at("project", "Cowork", "a.md") }, kept).kind).toBe("allow");
-    expect(decide("executor", { type: "write", path: at("project", "other.md") }, kept).kind).toBe("allow");
-    expect(decide("executor", { type: "write", path: at("project", "other.md") }, policy).kind).toBe("allow");
-  });
   it("asks before changing a file that tells agents how to behave", () => {
     for (const name of ["AGENTS.md", "pkg/claude.md", "GEMINI.md"]) {
       expect(kind({ type: "write", path: at("project", name) })).toBe("ask");

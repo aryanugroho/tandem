@@ -173,7 +173,7 @@ function Says({ mood, children }: { mood: "ok" | "idle"; children: ReactNode }) 
 
 function StorageStep({ client, shell, pickFolder, onBack, onNext }: Props & { onBack(): void; onNext(): void }) {
   const { name } = useCompanion();
-  const [root, setRoot] = useState<string>();
+  const [root, setRoot] = useState<string | null>();
   const [failed, setFailed] = useState("");
   const [moving, setMoving] = useState(false);
   const fail = (cause: unknown) => setFailed((cause as Error).message);
@@ -199,13 +199,13 @@ function StorageStep({ client, shell, pickFolder, onBack, onNext }: Props & { on
     <>
       <Says mood="ok">Nice to meet you! I'm {name}. Where should I keep our work?</Says>
       <h1 className="text-ui-heading">Where should we keep your work?</h1>
-      <p className="text-ink-2">Projects, memory, artifacts and thread logs all live in one folder on this Mac.</p>
+      <p className="text-ink-2">Pick the folder you already use for your work. Tandem reads it, and everything inside it, as it is.</p>
       <div className={`${card} flex flex-col gap-space-3`}>
         <div className="flex items-center gap-space-3">
           <Folder size={24} className="shrink-0 text-accent" aria-hidden="true" />
           <div className="flex min-w-0 flex-1 flex-col">
-            <span className="selectable font-mono break-all">{root?.replace(/^\/Users\/[^/]+/, "~") ?? "…"}</span>
-            <span className="text-ui-meta text-ink-2">Plain files you own. Move or back it up like any folder.</span>
+            <span className="selectable font-mono break-all">{root === undefined ? "…" : root === null ? "No folder chosen yet" : root.replace(/^\/Users\/[^/]+/, "~")}</span>
+            <span className="text-ui-meta text-ink-2">Plain files you own. Tandem never moves or renames them.</span>
           </div>
           {shell && (
             <button type="button" disabled={moving} onClick={() => void choose(shell.restart)} className={secondary}>
@@ -214,7 +214,7 @@ function StorageStep({ client, shell, pickFolder, onBack, onNext }: Props & { on
           )}
         </div>
         <p className="text-ui-meta text-ink-2">
-          Choose a folder you already use and Tandem reads it as it is. Its own folders (projects, memory, artifacts) are added only when first needed, and agents ask before changing anything you already keep there.
+          Nothing is added to this folder, no projects, memory or logs folders. Agents only read it, and write in a project's own folders. Tandem keeps its own notes and checkouts elsewhere on this Mac.
         </p>
       </div>
       {failed && (

@@ -311,8 +311,8 @@ export type ImportResult = {
   problems: string[];
 };
 
-/** What the storage folder holds. */
-export type StorageUse = { root: string; used: number; free: number; folders: { name: string; bytes: number }[] };
+/** What the folder the user keeps their work in holds (`root` is null until they choose one), and where Tandem keeps its own files. */
+export type StorageUse = { root: string | null; own: string; used: number; free: number; folders: { name: string; bytes: number }[] };
 
 /** A file as the Preview panel shows it: text kinds carry `text`, the others `data` (base64) and its `mime`. */
 export type Preview = {

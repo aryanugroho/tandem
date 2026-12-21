@@ -8,8 +8,7 @@ const instructionNames = new Set(["AGENTS.md", "CLAUDE.md"]);
 const skipped = new Set([".git", "node_modules", "target", "dist", ".worktrees"]);
 const maxDepth = 3;
 
-/** `apart` are paths that are not looked into: what the user kept in the storage folder is not this project's conventions. */
-export function findInstructions(directory: string, depth = 0, apart: string[] = []): string[] {
+export function findInstructions(directory: string, depth = 0): string[] {
   const found: string[] = [];
   // A folder deeper down that cannot be read is left out, not a reason to fail the turn.
   let entries;
@@ -21,10 +20,9 @@ export function findInstructions(directory: string, depth = 0, apart: string[] =
   }
   for (const entry of entries) {
     const full = path.join(directory, entry.name);
-    if (apart.includes(full)) continue;
     if (entry.isFile() && instructionNames.has(entry.name) && !isNeverRead(full)) found.push(full);
     if (entry.isDirectory() && depth < maxDepth && !skipped.has(entry.name) && !isNeverRead(full)) {
-      found.push(...findInstructions(full, depth + 1, apart));
+      found.push(...findInstructions(full, depth + 1));
     }
   }
   return found.sort();
@@ -96,16 +94,18 @@ export type ProjectContext = {
   documents?: string;
   /** A folder whose instruction files another checkout already gives. */
   replaced?: string;
+  /** A folder that is only read for reference: the instruction files in it are not this project's. */
+  apart?: string;
 };
 
 /** What every agent of a project is told: its instruction files, pinned files, memory and reply language. */
-export function projectSections(policy: Policy, { memory = [], settings, brought = [], documents, replaced }: ProjectContext): { sections: string[]; files: string[] } {
+export function projectSections(policy: Policy, { memory = [], settings, brought = [], documents, replaced, apart }: ProjectContext): { sections: string[]; files: string[] } {
   const files: string[] = [];
   const instructions: string[] = [];
   // A closed folder holds other threads' checkouts, whose instruction files are not this project's.
   const closed = (policy.closed ?? []).map(canonicalPath);
-  for (const folder of policy.folders.filter(({ path }) => path !== replaced && !closed.some((outer) => isInside(outer, canonicalPath(path))))) {
-    for (const file of findInstructions(folder.path, 0, policy.kept ?? [])) {
+  for (const folder of policy.folders.filter(({ path }) => path !== replaced && path !== apart && !closed.some((outer) => isInside(outer, canonicalPath(path))))) {
+    for (const file of findInstructions(folder.path)) {
       instructions.push(wrapInstructions(file, readAllowed("coordinator", policy, file)));
       files.push(file);
     }

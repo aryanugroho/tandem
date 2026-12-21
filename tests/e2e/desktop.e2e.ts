@@ -149,6 +149,7 @@ beforeAll(async () => {
     }) as unknown as typeof fetch,
     dataDirectory: path.join(root, "data"),
     storageRoot: path.join(root, "Tandem"),
+    workspaceRoot: mkdirSync(path.join(root, "Work"), { recursive: true }) ?? path.join(root, "Work"),
     origins: [address],
     runtimes: {
       fake: {
@@ -716,7 +717,7 @@ describe("the desktop UI, end to end", () => {
       await first.getByRole("button", { name: "Miko" }).click();
       await step("pick-companion");
       await first.getByRole("button", { name: "Continue with Miko" }).click();
-      await first.getByText(/First$/).waitFor();
+      await first.getByText("No folder chosen yet").waitFor();
       await step("storage-folder");
       await first.getByRole("button", { name: "Continue" }).click();
       await first.getByRole("button", { name: "Anthropic" }).waitFor();

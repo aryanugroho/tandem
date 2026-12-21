@@ -93,7 +93,7 @@ function folderRules(policy: Policy, extra: string[]): string[] {
     ...closed.map((folder) => `(deny file-read* file-write* ${under(folder)})`),
     ...open(folders).map((folder) => `(allow file-read* ${under(folder)})`),
     ...open(writable).map((folder) => `(allow file-write* ${under(folder)})`),
-    ...[...readOnly, ...(policy.guarded ?? []), ...(policy.kept ?? [])].map((folder) => `(deny file-write* ${under(folder)})`),
+    ...[...readOnly, ...(policy.guarded ?? [])].map((folder) => `(deny file-write* ${under(folder)})`),
     ...writable.flatMap((folder) => protectedFiles.map((pattern) => `(deny file-write* ${matching(folder, pattern)})`)),
     ...folders.flatMap((folder) => [
       ...secretFiles.map((pattern) => `(deny file-read* file-write* ${matching(folder, pattern)})`),
