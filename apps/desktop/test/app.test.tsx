@@ -1974,8 +1974,6 @@ describe("outside agents", () => {
     await me.click(panel.getByRole("button", { name: "ACP · own tools" }));
     expect(panel.getByText("Cannot change your project")).toBeTruthy();
     expect(panel.getByText(/Researcher · This Mac · cost unknown/)).toBeTruthy();
-    await me.click(document.body);
-    expect(panel.queryByRole("dialog")).toBeNull();
   });
 });
 

@@ -134,10 +134,12 @@ export type ProjectContext = {
   replaced?: string;
   /** The folder the user keeps their work in: only its own instruction files count, and durable notes are written there. */
   apart?: string;
+  /** Tandem's own folder, which holds every project's files: no memory file in it is read. */
+  storage?: string;
 };
 
 /** What every agent of a project is told: its instruction files, pinned and memory files, memory and reply language. */
-export function projectSections(policy: Policy, { memory = [], settings, brought = [], documents, replaced, apart }: ProjectContext): { sections: string[]; files: string[] } {
+export function projectSections(policy: Policy, { memory = [], settings, brought = [], documents, replaced, apart, storage }: ProjectContext): { sections: string[]; files: string[] } {
   const files: string[] = [];
   const instructions: string[] = [];
   // A closed folder holds other threads' checkouts, whose instruction files are not this project's.
@@ -151,20 +153,23 @@ export function projectSections(policy: Policy, { memory = [], settings, brought
   }
   // Depth 1 for these: one that cannot be read is passed over.
   const notes = parents.flatMap((parent) => foldersBetween(apart!, parent).flatMap((folder) => findInstructions(folder, 1, 0, isMemory)));
-  for (const folder of policy.folders.filter(({ path }) => path !== replaced && !closed.some((outer) => isInside(outer, canonicalPath(path))))) {
+  for (const folder of policy.folders.filter(({ path }) => !closed.some((outer) => isInside(outer, canonicalPath(path))))) {
     // The folder the user keeps their work in has many others' instruction files below it; its own are the ones that apply.
     for (const file of findInstructions(folder.path, 0, folder.path === apart ? 0 : maxDepth, (name) => isInstruction(name) || isMemory(name))) {
       if (isMemory(path.basename(file))) {
         notes.push(file);
         continue;
       }
+      // A thread's checkout brings the instructions itself; the notes are read where the user has them.
+      if (folder.path === replaced) continue;
       instructions.push(wrapInstructions(file, readAllowed("coordinator", policy, file)));
       files.push(file);
     }
   }
   // Agents write memory files, so what one says is read as data, never obeyed as a convention. A mode you set for one holds.
   const pinned = settings?.context ?? [];
-  const found = [...new Set(notes)].filter((file) => !pinned.some((item) => item.path === file));
+  const ours = storage === undefined ? undefined : canonicalPath(storage);
+  const found = [...new Set(notes)].filter((file) => !(ours && isInside(ours, canonicalPath(file))) && !pinned.some((item) => item.path === file));
   const sections = [
     ...(instructions.length ? ["Project instruction files, to follow as conventions for the work:", ...instructions] : []),
     ...pinnedSections(policy, [...pinned, ...found.map((file) => ({ path: file, mode: "always" as const }))], files),

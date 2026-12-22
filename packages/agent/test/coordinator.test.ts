@@ -1,5 +1,5 @@
 import { defaultPermissions, heldBack } from "@tandem/core";
-import { buildContext, findInstructions } from "../src/context.ts";
+import { buildContext, projectSections, findInstructions } from "../src/context.ts";
 import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -331,6 +331,18 @@ describe("runTurn", () => {
     expect(built.system).toContain("Files the user keeps in context:");
     expect(built.system).not.toContain("Project instruction files");
     expect(built.files).toHaveLength(4);
+    // A thread's checkout stands in for the main folder's instructions, not for its notes. Tandem's own folder, which holds
+    // every project's files, gives none.
+    writeFileSync(path.join(app, "AGENTS.md"), "app rules");
+    const thread = projectSections(policy, { apart: mine, replaced: app }).sections.join("\n");
+    expect(thread).toContain("from the app");
+    expect(thread).not.toContain("app rules");
+    const storage = path.join(root, "workspace6-storage");
+    mkdirSync(path.join(storage, "artifacts", "other"), { recursive: true });
+    writeFileSync(path.join(storage, "artifacts", "other", "MEMORY.md"), "from another project");
+    const kept = [...folders, { path: storage, access: "rw" as const, trusted: true }];
+    expect(buildContext({ ...policy, folders: kept }, { apart: mine, storage }).system).not.toContain("from another project");
+    rmSync(storage, { recursive: true });
     // A mode set for one holds.
     const later = buildContext(policy, { apart: mine, settings: { language: null, worktrees: true, context: [{ path: own, mode: "relevant" }] } });
     expect(later.system).not.toContain("pinned by name");
