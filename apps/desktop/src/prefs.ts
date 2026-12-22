@@ -19,6 +19,15 @@ export const theme = () => stored<Theme>(themeKey, ["system", "light", "dark"]);
 export const openTo = () => stored<OpenTo>(openKey, ["home", "chat"]);
 export const saveOpenTo = (value: OpenTo) => localStorage.setItem(openKey, value);
 
+const menuKey = "tandem.menuBar";
+const menuListeners = new Set<() => void>();
+export const menuBarOn = () => localStorage.getItem(menuKey) !== "off";
+export function saveMenuBar(on: boolean) {
+  localStorage.setItem(menuKey, on ? "on" : "off");
+  menuListeners.forEach((heard) => heard());
+}
+export const useMenuBar = () => useSyncExternalStore((heard) => (menuListeners.add(heard), () => void menuListeners.delete(heard)), menuBarOn);
+
 const macIsDark = () => window.matchMedia("(prefers-color-scheme: dark)");
 
 function paint() {
@@ -36,7 +45,12 @@ export function followTheme() {
   const mac = macIsDark();
   paint();
   mac.addEventListener("change", paint);
-  return () => mac.removeEventListener("change", paint);
+  // Another window of the app, such as the menu bar's panel, follows a theme picked in this one.
+  window.addEventListener("storage", paint);
+  return () => {
+    mac.removeEventListener("change", paint);
+    window.removeEventListener("storage", paint);
+  };
 }
 
 /** The character that keeps the user company. `quiet` puts the plain Tandem mark in its place. */

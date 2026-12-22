@@ -26,7 +26,7 @@ import { ArtifactsPanel, FoundCard, type PanelTab, PanelTabs } from "./Artifacts
 import { type PreviewTarget, PreviewPanel } from "./Preview.tsx";
 import { type FileOpener, SourcesPanel } from "./Sources.tsx";
 import { Companion } from "./Companion.tsx";
-import type { Shell } from "./connect.ts";
+import type { Inbound, Shell } from "./connect.ts";
 import { DaemonStatus } from "./Daemon.tsx";
 import { lastChatKey, openTo, useCompanion } from "./prefs.ts";
 import { goalSettled, showCheck } from "@tandem/core";
@@ -64,7 +64,7 @@ export type PickFolder = () => Promise<string | null>;
 /** Says a short line out loud (a system banner). The shell does it; there is none in a browser. */
 export type Notify = (title: string, body: string) => void;
 
-export function App({ client, pickFolder, start, shell, notify }: { client: Client; pickFolder: PickFolder; start?: "home"; shell?: Shell; notify?: Notify }) {
+export function App({ client, pickFolder, start, shell, notify, inbound }: { client: Client; pickFolder: PickFolder; start?: "home"; shell?: Shell; notify?: Notify; /** What the menu bar's panel asked for, a new object each time. */ inbound?: Inbound | undefined }) {
   const [model, setModel] = useState("");
   // What plans a message with nothing picked for it: the model above, or an outside agent.
   const [standing, setStanding] = useState("");
@@ -417,6 +417,34 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
     setProjectId(id);
     show(null);
   };
+
+  // Sent once its new chat is the one on screen, so that it goes the way anything typed there would.
+  const asking = useRef<{ id: string; text: string } | undefined>(undefined);
+  useEffect(() => {
+    const next = asking.current;
+    if (!next || next.id !== sessionId) return;
+    asking.current = undefined;
+    void send(next.text);
+  }, [sessionId]);
+  useEffect(() => {
+    if (!inbound) return;
+    const { sessionId: chat, projectId: project, threadId: thread, ask } = inbound;
+    setSearching(false);
+    setDrawerOpen(false);
+    if (chat) {
+      openChat(chat, project);
+      if (thread) {
+        setThreadId(thread);
+        setPanel(true);
+      }
+    } else if (ask) {
+      void client.createSession(project).then(({ id }) => {
+        asking.current = { id, text: ask };
+        setProjectId(project);
+        show(id);
+      }, fail);
+    }
+  }, [inbound]);
 
   // The chat last looked at is where the app opens again, when Settings says so.
   useEffect(() => void (sessionId && localStorage.setItem(lastChatKey, sessionId)), [sessionId]);

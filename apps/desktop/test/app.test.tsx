@@ -130,7 +130,7 @@ function fakeClient(overrides: Partial<Client> = {}) {
     revealArtifact: vi.fn(async () => ({})),
     imports: vi.fn(async (): Promise<ImportFound[]> => []),
     runImport: vi.fn(async (): Promise<ImportResult> => ({ imported: 0, unchanged: 0, secrets: [], problems: [] })),
-    home: vi.fn(async (): Promise<Home> => ({ name: "", needs: [], running: [], chats: [], threads: [] })),
+    home: vi.fn(async (): Promise<Home> => ({ name: "", needs: [], running: [], plans: [], chats: [], threads: [] })),
     testMcp: vi.fn(async (): Promise<McpTest> => ({ status: "connected", tools: [], error: "" })),
     catalog: vi.fn(async (): Promise<CatalogPick[]> => []),
     searchCatalog: vi.fn(async (_query: string): Promise<CatalogFound[]> => []),
@@ -3294,10 +3294,11 @@ describe("when something happened", () => {
 describe("home", () => {
   const now = Date.now();
   const full: Home = {
+    plans: [],
     name: "Arya",
     needs: [
-      { id: "a1", sessionId: "s1", projectId: "p1", threadId: "t1", title: "Trace git restore wants to run a command", reason: "Outside the repo · tandem", command: "git status", at: now },
-      { id: "plan", sessionId: "s1", projectId: "p1", threadId: null, title: "Restore wants to start 2 threads", reason: "The plan is waiting for you · tandem", command: "", at: now },
+      { id: "a1", kind: "approval" as const, question: "", sessionId: "s1", projectId: "p1", threadId: "t1", title: "Trace git restore wants to run a command", reason: "Outside the repo · tandem", command: "git status", at: now },
+      { id: "plan", kind: "plan" as const, question: "", sessionId: "s1", projectId: "p1", threadId: null, title: "Restore wants to start 2 threads", reason: "The plan is waiting for you · tandem", command: "", at: now },
     ],
     running: [
       { sessionId: "s1", projectId: "p1", threadId: "t1", title: "Trace git restore", step: "waiting on you", startedAt: now - 120_000, waiting: true },
@@ -3404,7 +3405,7 @@ describe("home", () => {
   it("says when all is caught up, and notes when the window is left", async () => {
     localStorage.clear();
     const one = { id: "t9", sessionId: "s1", projectId: null, title: "Only one", status: "completed", at: now + 3_600_000 };
-    const { me } = await atHome({ name: "", needs: [], running: [], chats: [], threads: [one] }, null);
+    const { me } = await atHome({ name: "", needs: [], running: [], plans: [], chats: [], threads: [one] }, null);
     await screen.findByRole("heading", { name: /^Good (morning|afternoon|evening)$/ });
     screen.getByText("All caught up");
     screen.getByText("Nothing is running.");
@@ -3436,11 +3437,11 @@ describe("greeting", () => {
 });
 
 describe("minimized sidebar", () => {
-  const needs = [{ id: "a1", sessionId: "s1", projectId: "p1", threadId: null, title: "Coordinator wants to write a", reason: "", command: "", at: 0 }];
+  const needs = [{ id: "a1", kind: "approval" as const, question: "", sessionId: "s1", projectId: "p1", threadId: null, title: "Coordinator wants to write a", reason: "", command: "", at: 0 }];
   const start = async () => {
     const me = userEvent.setup();
     const fake = fakeClient();
-    fake.client.home.mockImplementation(async () => ({ name: "", needs, running: [], chats: [], threads: [] }));
+    fake.client.home.mockImplementation(async () => ({ name: "", needs, running: [], plans: [], chats: [], threads: [] }));
     fake.client.sessions.mockImplementation(async () => [
       { id: "s1", projectId: "p1", title: "In a project" },
       { id: "s2", projectId: null, title: "Explain the ACP spec" },
@@ -3529,14 +3530,14 @@ describe("small window", () => {
     window.innerWidth = wide;
     localStorage.clear();
   });
-  const needs = [{ id: "a1", sessionId: "s1", projectId: "p1", threadId: null, title: "Coordinator wants to write a", reason: "", command: "", at: 0 }];
+  const needs = [{ id: "a1", kind: "approval" as const, question: "", sessionId: "s1", projectId: "p1", threadId: null, title: "Coordinator wants to write a", reason: "", command: "", at: 0 }];
 
   it("slides the sidebar over the screen and goes back to Home", async () => {
     window.innerWidth = 480;
     localStorage.setItem("tandem.miniSidebar", "1");
     const me = userEvent.setup();
     const fake = fakeClient();
-    fake.client.home.mockImplementation(async () => ({ name: "", needs, running: [], chats: [], threads: [] }));
+    fake.client.home.mockImplementation(async () => ({ name: "", needs, running: [], plans: [], chats: [], threads: [] }));
     fake.client.sessions.mockImplementation(async () => [{ id: "s1", projectId: "p1", title: "Restore safety" }]);
     render(<App start="home" client={fake.client} pickFolder={noFolder} />);
     expect(screen.queryByRole("navigation", { name: "Conversations" })).toBeNull();
@@ -3619,8 +3620,8 @@ describe("small window", () => {
     const me = userEvent.setup();
     const changed: CheckpointFile = { path: "/code/tandem/src/restore.ts", added: 1, removed: 0, created: true, undone: false, changedSince: null, hunks: [] };
     const fake = fakeClient({ checkpoint: vi.fn(async () => ({ files: [changed] })) });
-    const waits = { id: "a1", sessionId: "s1", projectId: null, threadId: null, title: "Coordinator wants to write a", reason: "", command: "", at: 0 };
-    fake.client.home.mockImplementation(async () => ({ name: "", needs: [waits], running: [], chats: [], threads: [] }));
+    const waits = { id: "a1", kind: "approval" as const, question: "", sessionId: "s1", projectId: null, threadId: null, title: "Coordinator wants to write a", reason: "", command: "", at: 0 };
+    fake.client.home.mockImplementation(async () => ({ name: "", needs: [waits], running: [], plans: [], chats: [], threads: [] }));
     fake.client.undo.mockRejectedValueOnce(new Error("could not undo"));
     render(<App client={fake.client} pickFolder={noFolder} />);
     await me.type(await screen.findByRole("textbox"), "fix it{Enter}");
@@ -4679,5 +4680,36 @@ describe("the MCP catalog", () => {
     fake.client.searchCatalog.mockRejectedValueOnce(new Error("could not read the MCP Registry"));
     await me.type(box, "z{Enter}");
     expect(await screen.findByText("could not read the MCP Registry")).toBeTruthy();
+  });
+});
+
+describe("what the menu bar asks for", () => {
+  it("sends the words as a new chat in its project, and opens a chat at one of its threads", async () => {
+    const { client, finish } = fakeClient();
+    const view = render(<App client={client} pickFolder={noFolder} />);
+    await screen.findByRole("textbox", { name: "Message" });
+    view.rerender(<App client={client} pickFolder={noFolder} inbound={{ projectId: "p1", ask: "Fix restore" }} />);
+    await waitFor(() => expect(client.send).toHaveBeenCalled());
+    expect(client.createSession).toHaveBeenCalledTimes(1);
+    expect(client.createSession).toHaveBeenCalledWith("p1");
+    expect(client.send.mock.calls[0]![1]).toBe("Fix restore");
+    await finish();
+    expect(client.send).toHaveBeenCalledTimes(1);
+
+    view.rerender(<App client={client} pickFolder={noFolder} inbound={{ projectId: "p1", sessionId: "other" }} />);
+    await waitFor(() => expect(client.events).toHaveBeenCalledWith("other"));
+    view.rerender(<App client={client} pickFolder={noFolder} inbound={{ projectId: "p1", sessionId: "third", threadId: "t1" }} />);
+    await waitFor(() => expect(client.events).toHaveBeenCalledWith("third"));
+    // Nothing asked and no chat named is nothing to do.
+    view.rerender(<App client={client} pickFolder={noFolder} inbound={{ projectId: null }} />);
+    expect(client.createSession).toHaveBeenCalledTimes(1);
+  });
+
+  it("says when the chat cannot be made", async () => {
+    const { client } = fakeClient({ createSession: vi.fn(async () => Promise.reject(new Error("no room"))) });
+    const view = render(<App client={client} pickFolder={noFolder} />);
+    await screen.findByRole("textbox", { name: "Message" });
+    view.rerender(<App client={client} pickFolder={noFolder} inbound={{ projectId: null, ask: "hi" }} />);
+    expect((await screen.findByRole("alert")).textContent).toContain("no room");
   });
 });

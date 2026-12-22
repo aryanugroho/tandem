@@ -3,7 +3,7 @@ import type { AgentEvent, Home, ToolCall } from "@tandem/core";
 import type { Store } from "@tandem/store";
 import { redact } from "@tandem/tools";
 
-type Run = { title: string; step: string; at: number };
+type Run = { title: string; step: string; at: number; task?: { n: number; total: number } };
 type Asked = { sessionId: string; threadId: string | null; event: Extract<AgentEvent, { type: "approval" | "plan" | "thread-escalate" }>; at: number };
 
 /** The first name of this Mac's account, for the greeting. */
@@ -52,11 +52,16 @@ function titleOf(event: Asked["event"], folders: string[]): string {
 export function createActivity() {
   const sessions = new Map<string, Map<string | null, Run>>();
   const asked = new Map<string, Asked>();
+  const questions = new Map<string, string>();
+  // The newest plan of a conversation and the threads it has started. It outlives the turn, as its threads do.
+  const plans = new Map<string, { total: number; done: number; ended: number; threads: Set<string> }>();
 
   return {
     /** A turn begins. Threads of an earlier turn that still run in the background keep their rows. */
     begin(sessionId: string) {
       const runs = sessions.get(sessionId) ?? new Map();
+      // A turn with no thread running starts over: what an earlier plan left undone is not news.
+      if (![...runs.keys()].some((threadId) => threadId !== null)) plans.delete(sessionId);
       runs.set(null, { title: "", step: "thinking", at: Date.now() });
       sessions.set(sessionId, runs);
     },
@@ -71,18 +76,37 @@ export function createActivity() {
       // A background thread may speak after the turn that started it has ended.
       const runs = sessions.get(sessionId) ?? new Map();
       const run = runs.get(threadId);
-      if (event.type === "thread-start") runs.set(threadId, { title: event.title, step: "starting", at: Date.now() });
+      const plan = plans.get(sessionId);
+      if (event.type === "thread-start") {
+        runs.set(threadId, { title: event.title, step: "starting", at: Date.now(), ...(event.tasks && event.tasks.length > 1 ? { task: { n: 1, total: event.tasks.length } } : {}) });
+        plan?.threads.add(threadId!);
+      } else if (event.type === "task-start" && run?.task) run.task.n = event.n;
+      else if (event.type === "task-added" && run) run.task = { n: run.task?.n ?? 1, total: event.n };
       else if (event.type === "thread-end") {
+        // A held thread is not over: it can be taken up again.
+        if (event.status !== "held" && plan?.threads.has(threadId!)) {
+          if (event.status === "completed") plan.done = Math.min(plan.done + 1, plan.total);
+          if (++plan.ended >= plan.total) plans.delete(sessionId);
+        }
         // What it still asked is moot.
         for (const [id, waiting] of asked) if (waiting.sessionId === sessionId && waiting.threadId === threadId) asked.delete(id);
         runs.delete(threadId);
       } else if (event.type === "tool-start" && run) run.step = stepOf(event.call);
       else if (event.type === "approval") asked.set(event.approvalId, { sessionId, threadId, event, at: Date.now() });
-      else if (event.type === "plan") asked.set(event.planId, { sessionId, threadId, event, at: Date.now() });
+      else if (event.type === "plan") {
+        asked.set(event.planId, { sessionId, threadId, event, at: Date.now() });
+        plans.set(sessionId, { total: event.tasks.length, done: 0, ended: 0, threads: new Set() });
+      } else if (event.type === "thread-ask") questions.set(event.askId, event.question);
       else if (event.type === "thread-escalate") asked.set(event.askId, { sessionId, threadId, event, at: Date.now() });
-      else if (event.type === "thread-answer") asked.delete(event.askId);
+      else if (event.type === "thread-answer") {
+        asked.delete(event.askId);
+        questions.delete(event.askId);
+      }
       else if (event.type === "approval-answer") asked.delete(event.approvalId);
-      else if (event.type === "plan-answer") asked.delete(event.planId);
+      else if (event.type === "plan-answer") {
+        asked.delete(event.planId);
+        if (!event.approved) plans.delete(sessionId);
+      }
       // Nothing is kept for a conversation with nothing running.
       if (runs.size) sessions.set(sessionId, runs);
       else sessions.delete(sessionId);
@@ -103,6 +127,8 @@ export function createActivity() {
           const why = event.type === "approval" ? redact(event.reason) : event.type === "thread-escalate" ? "A thread asks you, the coordinator could not answer" : "The plan is waiting for you";
           return {
             id,
+            kind: event.type === "thread-escalate" ? ("question" as const) : event.type,
+            question: event.type === "thread-escalate" ? (questions.get(id) ?? "") : "",
             sessionId,
             projectId,
             threadId,
@@ -118,9 +144,10 @@ export function createActivity() {
           return rows.map(([threadId, run]) => {
             const waiting = [...asked.values()].some((each) => each.sessionId === sessionId && each.threadId === threadId);
             const step = waiting ? "waiting on you" : run.step;
-            return { sessionId, projectId: projectOf(sessionId), threadId, title: threadId ? run.title : chat(sessionId), step, startedAt: run.at, waiting };
+            return { sessionId, projectId: projectOf(sessionId), threadId, title: threadId ? run.title : chat(sessionId), step, startedAt: run.at, waiting, ...(run.task ? { task: { ...run.task } } : {}) };
           });
         }),
+        plans: [...plans].flatMap(([sessionId, { total, done }]) => (sessions.has(sessionId) ? [{ sessionId, projectId: projectOf(sessionId), done, total }] : [])),
         chats: found.chats.slice(0, 4),
         threads: found.threads.filter((thread) => thread.status !== "running"),
       };

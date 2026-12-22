@@ -12,6 +12,10 @@ body {
   @apply bg-surface font-sans text-ui-body text-ink antialiased;
   user-select: none;
 }
+/* Only the panel's rounded card shows: the window around it is see-through. */
+[data-window="menubar"] body {
+  background: transparent;
+}
 .selectable {
   user-select: text;
 }

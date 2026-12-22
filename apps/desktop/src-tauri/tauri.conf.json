@@ -10,6 +10,7 @@
     "beforeBuildCommand": "npx -y pnpm@12.29.0 -w build:sidecar && npx -y pnpm@12.29.0 build"
   },
   "app": {
+    "macOSPrivateApi": true,
     "windows": [
       {
         "title": "Tandem",
@@ -23,7 +24,22 @@
         "trafficLightPosition": {
           "x": 16,
           "y": 24
-        }
+        },
+        "backgroundThrottling": "disabled"
+      },
+      {
+        "label": "menubar",
+        "title": "Tandem",
+        "width": 420,
+        "height": 480,
+        "visible": false,
+        "decorations": false,
+        "transparent": true,
+        "resizable": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "visibleOnAllWorkspaces": true,
+        "acceptFirstMouse": true
       }
     ],
     "security": {

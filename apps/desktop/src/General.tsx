@@ -1,7 +1,8 @@
 import { type ReactNode, useState } from "react";
 import { setUpAgain } from "./Onboarding.tsx";
+import { Toggle } from "./parts.tsx";
 import { type UpdateMode, useUpdates } from "./Updates.tsx";
-import { type OpenTo, openTo, saveOpenTo, saveTheme, type Theme, theme } from "./prefs.ts";
+import { type OpenTo, openTo, saveMenuBar, saveOpenTo, saveTheme, type Theme, theme, useMenuBar } from "./prefs.ts";
 
 const themes: [Theme, string][] = [
   ["system", "System"],
@@ -22,6 +23,7 @@ export function General() {
   const [look, setLook] = useState(theme);
   const [start, setStart] = useState(openTo);
   const updates = useUpdates();
+  const menuBar = useMenuBar();
   const said = {
     idle: "",
     checking: "Checking…",
@@ -72,6 +74,15 @@ export function General() {
             <option value="chat">Last chat</option>
           </select>
         </label>
+      </Section>
+      <Section title="Menu bar">
+        <div className="flex min-h-[48px] items-center gap-space-3 py-space-2">
+          <span className="flex-1">
+            Show Tandem in the menu bar
+            <span className="block text-ui-meta text-ink-2">⌥ Space opens it, unless another app holds those keys. Tandem keeps running when its window is closed.</span>
+          </span>
+          <Toggle label="Show Tandem in the menu bar" on={menuBar} onChange={saveMenuBar} />
+        </div>
       </Section>
       {updates && (
         <Section title="Updates">

@@ -1,6 +1,7 @@
-//! The shell only runs the daemon and tells the UI where it listens. Everything else is in TypeScript.
+//! The shell runs the daemon, tells the UI where it listens, and holds the menu bar item. Everything else is in TypeScript.
 
 mod daemon;
+mod menubar;
 
 use std::sync::Mutex;
 
@@ -48,6 +49,10 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(menubar::shortcut_plugin())
+        // Before any window can send an event that reads it.
+        .manage(menubar::MenuBar::default())
+        .on_window_event(menubar::on_window_event)
         .setup(|app| {
             let binary = std::env::current_exe()?.with_file_name("tandemd");
             let data = match std::env::var_os("TANDEM_DATA") {
@@ -58,9 +63,27 @@ pub fn run() {
             // Starts while the window loads, so the first question finds it ready.
             let handle = app.handle().clone();
             std::thread::spawn(move || daemon(&handle).info());
+            menubar::setup(app)?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![daemon_info, daemon_restart, daemon_alive, daemon_log, daemon_open_log])
-        .run(tauri::generate_context!())
-        .expect("Tandem could not start");
+        .invoke_handler(tauri::generate_handler![
+            daemon_info,
+            daemon_restart,
+            daemon_alive,
+            daemon_log,
+            daemon_open_log,
+            menubar::menubar_tray,
+            menubar::menubar_shortcut,
+            menubar::menubar_hide,
+            menubar::menubar_resize,
+            menubar::menubar_open
+        ])
+        .build(tauri::generate_context!())
+        .expect("Tandem could not start")
+        .run(|app, event| {
+            // A click on the Dock icon brings back a window that was closed to the menu bar.
+            if let tauri::RunEvent::Reopen { .. } = event {
+                menubar::show_main(app);
+            }
+        });
 }
