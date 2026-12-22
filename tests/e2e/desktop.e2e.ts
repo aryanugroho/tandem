@@ -270,6 +270,19 @@ describe("the desktop UI, end to end", () => {
     // The card in the conversation and the dock above the composer both offer it.
     await page.getByRole("button", { name: "Approve plan", exact: true }).waitFor();
     await shot("plan");
+    // The peeking companion floats over the page, so a click on it goes to what is under it.
+    for (const width of [900, 480]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.waitForTimeout(300);
+      await shot(`peek-${width}`);
+      const takes = await page.evaluate(`(() => {
+        const peek = document.querySelector(".companion-peek").closest("button");
+        const box = peek.getBoundingClientRect();
+        return peek.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+      })()`);
+      expect(takes, `the peek takes the click at ${width}`).toBe(false);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
     await page.getByRole("button", { name: "Approve plan", exact: true }).click();
     await page.getByText("Both threads are back").waitFor();
     await page.getByText("2 of 2 done").waitFor();

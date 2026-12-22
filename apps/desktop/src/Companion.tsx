@@ -77,6 +77,18 @@ export function Playful(face: Omit<FaceProps, "reacts">) {
       document.removeEventListener("pointerleave", gone);
     };
   }, []);
+  const peeking = face.motion === "peek";
+  useEffect(() => {
+    if (!peeking) return;
+    // Peeking, it floats over the page, so clicks go through it: one that lands on no control tickles it.
+    const tap = (event: MouseEvent) => {
+      const box = button.current!.getBoundingClientRect();
+      const on = event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom;
+      if (on && !(event.target as Element).closest("button, a, input, select, textarea, summary")) setLaugh((count) => count + 1);
+    };
+    window.addEventListener("click", tap);
+    return () => window.removeEventListener("click", tap);
+  }, [peeking]);
   useEffect(() => {
     if (!laugh) return;
     const at = button.current!;
@@ -89,8 +101,8 @@ export function Playful(face: Omit<FaceProps, "reacts">) {
     };
   }, [laugh]);
   return (
-    // Peeking, only the head shows, so only the head takes the click.
-    <button ref={button} type="button" aria-label={`Tickle ${name}`} onClick={() => setLaugh(laugh + 1)} className={`pointer-events-auto relative flex w-fit items-start rounded-radius-ml ${face.motion === "peek" ? "h-[34px]" : ""}`}>
+    // Peeking, only the head shows. It inherits no pointer events from where it floats.
+    <button ref={button} type="button" aria-label={`Tickle ${name}`} onClick={() => setLaugh(laugh + 1)} className={`relative flex w-fit items-start rounded-radius-ml ${peeking ? "h-[34px]" : ""}`}>
       <Face {...face} reacts />
       {laugh > 0 && (
         <span key={laugh} aria-hidden="true" className="companion-hehe">

@@ -54,11 +54,33 @@ describe("the companion", () => {
     expect(face.classList.contains("tickled")).toBe(false);
     expect(face.textContent).toBe("");
 
-    // Peeking, only the head takes the click.
+    // Peeking, it floats over the page: a click through it tickles, unless it was on a control under it.
     cleanup();
-    render(<Companion size={56} motion="peek" playful />);
-    expect(screen.getByRole("button").className).toContain("h-[34px]");
+    render(
+      <>
+        <button type="button">under</button>
+        <Companion size={56} motion="peek" playful />
+      </>,
+    );
+    const peek = screen.getByRole("button", { name: "Tickle Duo" });
+    peek.getBoundingClientRect = () => ({ left: 100, right: 156, top: 100, bottom: 134, width: 56, height: 34 }) as DOMRect;
+    fireEvent.click(screen.getByRole("button", { name: "under" }), { clientX: 128, clientY: 110 });
+    for (const [clientX, clientY] of [[90, 110], [200, 110], [128, 90], [128, 140]]) fireEvent.click(document.body, { clientX, clientY });
+    expect(peek.classList.contains("tickled")).toBe(false);
+    fireEvent.click(document.body, { clientX: 128, clientY: 110 });
+    expect(peek.classList.contains("tickled")).toBe(true);
     vi.useRealTimers();
+  });
+
+  it("keeps the same drawing while the screen around it renders again", () => {
+    const view = render(<Companion size={56} playful />);
+    const drawn = () => document.querySelector(".companion-all");
+    const before = drawn();
+    view.rerender(<Companion size={56} playful />);
+    expect(drawn()).toBe(before);
+    fireEvent.click(screen.getByRole("button"));
+    view.rerender(<Companion size={56} playful />);
+    expect(drawn()).toBe(before);
   });
 
   it("has cheeks and a laugh for every character, hat and all", () => {
