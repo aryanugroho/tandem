@@ -28,3 +28,14 @@ export function useProviders(client: Client, onError: (cause: unknown) => void, 
   useEffect(() => void load(), [load]);
   return [rows, load] as const;
 }
+
+export type AgentModels = Record<string, { models: { id: string; name: string }[]; error?: string }>;
+
+/** What each of these agents (ids joined by commas) says it can run, asked of the agent itself. */
+export function useAgentModels(client: Client, ids: string, onError: (cause: unknown) => void) {
+  const [found, setFound] = useState<AgentModels>({});
+  useEffect(() => {
+    for (const id of ids ? ids.split(",") : []) void client.runtimeModels(id).then((answer) => setFound((now) => ({ ...now, [id]: answer })), onError);
+  }, [client, ids, onError]);
+  return found;
+}

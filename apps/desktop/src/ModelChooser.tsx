@@ -2,13 +2,13 @@ import { Check, Laptop, Settings2 } from "@wonderblok/icons/react";
 import { useState } from "react";
 import type { Client, RuntimeChoice } from "./api.ts";
 import { ProviderMark } from "./Providers.tsx";
-import { type ProviderRow, usable, useProviders } from "./useProviders.ts";
+import { type ProviderRow, usable, useAgentModels, useProviders } from "./useProviders.ts";
 
 type Props = {
   client: Client;
   /** The model the next message uses, as "provider:id". */
   chosen: string;
-  /** The coordinator's saved model. */
+  /** What plans a message with nothing picked: "provider:id", or "agent:<id>[:<model>]". */
   coordinator: string;
   onChoose(model: string): void;
   /** The outside agents, and the one this message's threads run on ("" is Tandem's own). */
@@ -39,10 +39,12 @@ function summary(provider: ProviderRow) {
 /** Providers on the left, the chosen one's models on the right. */
 export function ModelChooser({ client, chosen, coordinator, onChoose, runtimes, runtime, onRuntime, runsOn, onRunsOn, onManage, onError }: Props) {
   const [providers] = useProviders(client, onError);
-  const [open, setOpen] = useState(runtime ? `agent:${runtime}` : chosen.split(":")[0]!);
+  const [open, setOpen] = useState(runtime ? `agent:${runtime}` : chosen.split(":").slice(0, chosen.startsWith("agent:") ? 2 : 1).join(":"));
   const agent = runtimes.find((each) => `agent:${each.id}` === open);
   const shown = providers.find((provider) => provider.id === open);
-  const models = shown?.check?.models ?? [];
+  const found = useAgentModels(client, agent?.installed ? agent.id : "", onError);
+  const offered = agent && found[agent.id];
+  const models = agent ? (offered?.models ?? []) : (shown?.check?.models ?? []);
   return (
     <div role="dialog" aria-label="Model" className="absolute bottom-[32px] left-0 z-10 flex w-[520px] rounded-radius-ml border border-line bg-surface shadow-lg">
       <div className="flex w-[180px] shrink-0 flex-col gap-space-1 border-r border-line p-space-2">
@@ -77,25 +79,18 @@ export function ModelChooser({ client, chosen, coordinator, onChoose, runtimes, 
       <div className="flex min-w-0 flex-1 flex-col gap-space-1 p-space-2">
         {agent ? (
           <>
-            <p className="px-space-2 text-ui-meta text-ink-2">Agent for this message</p>
-            {agent.installed ? (
-              <>
-                <p className="px-space-2 text-ui-meta text-ink-2">
-                  Its threads run on {agent.name}, with its own model and sign-in. The coordinator still plans on {coordinator}.
-                </p>
-                <button type="button" onClick={() => onRuntime(agent.id === runtime ? "" : agent.id)} className="mx-space-2 h-[28px] self-start rounded-radius-md border border-line px-space-3 text-ui-small">
-                  {agent.id === runtime ? "Back to Tandem's own agent" : `Use ${agent.name}`}
-                </button>
-              </>
-            ) : (
+            <p className="px-space-2 text-ui-meta text-ink-2">{agent.name} plans this message and runs its threads</p>
+            {!agent.installed ? (
               <p className="px-space-2 text-ui-meta text-ink-2">Not installed. Install it under Providers, then it shows here.</p>
+            ) : (
+              !models.length && <p className="selectable px-space-2 text-ui-meta text-ink-2">{offered ? `It did not list its models: ${offered.error ?? "it listed none"}` : "Looking for models…"}</p>
             )}
           </>
         ) : (
           <p className="px-space-2 text-ui-meta text-ink-2">Model for this message</p>
         )}
         <ul className="flex max-h-[240px] flex-col overflow-y-auto">
-          {(agent ? [] : models).map((model) => {
+          {models.map((model) => {
             const spec = `${open}:${model.id}`;
             const note = notes.find(([part]) => open === "anthropic" && model.id.includes(part))?.[1];
             return (
@@ -117,6 +112,11 @@ export function ModelChooser({ client, chosen, coordinator, onChoose, runtimes, 
             );
           })}
         </ul>
+        {agent?.installed && (
+          <button type="button" onClick={() => onRuntime(agent.id === runtime ? "" : agent.id)} className="mx-space-2 h-[28px] self-start rounded-radius-md border border-line px-space-3 text-ui-small">
+            {agent.id === runtime ? "Back to Tandem's own agent" : `Threads only on ${agent.name}`}
+          </button>
+        )}
         {!agent && shown && !models.length && (
           <p className="px-space-2 text-ui-meta text-ink-2">{shown.check?.message ?? (usable(shown) ? "Looking for models…" : "Add a key in Providers to use these models.")}</p>
         )}

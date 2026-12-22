@@ -2,9 +2,11 @@ import { maxAttachmentsPerMessage } from "@tandem/core";
 import { ArrowUp, Check, Cpu, GitBranch, Laptop, Moon, Paperclip, Square } from "@wonderblok/icons/react";
 import { useRef, useState } from "react";
 import type { Client, RuntimeChoice } from "./api.ts";
+import { makers } from "./Agents.tsx";
 import { attachable, PendingChip } from "./Attachments.tsx";
 import { ModelChooser } from "./ModelChooser.tsx";
 import { BrandMark, modelName, vendorName } from "./parts.tsx";
+import { useAgentModels } from "./useProviders.ts";
 
 type Runtimes = {
   runtimes: RuntimeChoice[];
@@ -14,7 +16,7 @@ type Runtimes = {
 };
 type Models = {
   client: Client;
-  /** The model the next message uses. */
+  /** What plans the next message: "provider:id", or "agent:<id>[:<model>]". */
   model: string;
   coordinator: string;
   onModel(model: string): void;
@@ -104,6 +106,11 @@ export function Composer({ client, model, coordinator, onModel, onManageProvider
   const setChoosing = (open: boolean) => setMenu(open ? "model" : null);
   const [files, setFiles] = useState<File[]>([]);
   const picker = useRef<HTMLInputElement>(null);
+  const [kind, agentId = "", ...rest] = model.split(":");
+  const agentModel = rest.join(":");
+  const agent = kind === "agent" ? where.runtimes.find((each) => each.id === agentId) : undefined;
+  // Its name, as the agent gives it ("Opus 5.6" for "opus").
+  const offered = useAgentModels(client, agent?.installed && agentModel ? agentId : "", onError)[agentId]?.models.find((each) => each.id === agentModel)?.name;
   const add = (more: FileList | File[]) => setFiles((known) => [...known, ...more].slice(0, maxAttachmentsPerMessage));
   const send = () => {
     if (running || text.trim() === "") return;
@@ -169,9 +176,9 @@ export function Composer({ client, model, coordinator, onModel, onManageProvider
           </button>
           <span className="relative" onKeyDown={(event) => event.key === "Escape" && setChoosing(false)}>
             <button type="button" aria-expanded={choosing} onClick={() => setChoosing(!choosing)} className="flex items-center gap-space-1">
-              <BrandMark model={model} />
-              {modelName(model)}
-              <span className="text-ui-meta text-ink-2">{vendorName(model)}</span>
+              <BrandMark model={kind === "agent" ? `${makers[agentId]}:` : model} />
+              {kind === "agent" ? (offered ?? (agentModel || "Default model")) : modelName(model)}
+              <span className="text-ui-meta text-ink-2">{kind === "agent" ? (agent?.name ?? agentId) : vendorName(model)}</span>
             </button>
             {choosing && (
               <ModelChooser

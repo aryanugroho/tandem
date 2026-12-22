@@ -81,7 +81,8 @@ export function createClient(daemon: Connection, fetcher: typeof fetch = fetch) 
 
   return {
     health: () => json<{ ok: true }>("/health", undefined, AbortSignal.timeout(10_000)),
-    model: () => json<{ model: string }>("/model"),
+    /** The model with a key, and what plans a message with nothing picked for it: that model, or "agent:<id>[:<model>]". */
+    model: () => json<{ model: string; coordinator?: string }>("/model"),
     home: () => json<Home>("/home"),
     storage: () => json<StorageUse>("/storage"),
     revealStorage: () => json("/reveal-storage", {}),

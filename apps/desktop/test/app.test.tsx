@@ -2623,10 +2623,10 @@ describe("providers and models", () => {
     expect(within(chooser()).getByRole("button", { name: /^Gemini CLI/ }).textContent).toContain("not installed");
     await me.click(within(chooser()).getByRole("button", { name: /^Gemini CLI/ }));
     expect(within(chooser()).getByText("Not installed. Install it under Providers, then it shows here.")).toBeTruthy();
-    expect(within(chooser()).queryByRole("button", { name: /^Use / })).toBeNull();
+    expect(within(chooser()).queryByRole("button", { name: /^Threads only on/ })).toBeNull();
     await me.click(within(chooser()).getByRole("button", { name: /^Codex CLI/ }));
-    expect(within(chooser()).getByText(/Its threads run on Codex CLI, with its own model and sign-in/).textContent).toContain("The coordinator still plans on");
-    await me.click(within(chooser()).getByRole("button", { name: "Use Codex CLI" }));
+    expect(within(chooser()).getByText("Codex CLI plans this message and runs its threads")).toBeTruthy();
+    await me.click(within(chooser()).getByRole("button", { name: "Threads only on Codex CLI" }));
     expect(screen.queryByRole("dialog", { name: "Model" })).toBeNull();
     await me.type(message(), "go{Enter}");
     expect(fake.client.send).toHaveBeenLastCalledWith("s1", "go", expect.any(Function), "codex", undefined);
@@ -2637,6 +2637,74 @@ describe("providers and models", () => {
     expect(screen.queryByRole("dialog", { name: "Model" })).toBeNull();
     await me.click(screen.getByRole("button", { name: /claude-test/ }));
     expect(within(chooser()).getByRole("button", { name: /^Codex CLI/ }).textContent).toContain("installed");
+  });
+  it("picks an agent's model for one message, and shows the agent that plans when nothing is picked", async () => {
+    const { me, fake } = await setup({
+      model: vi.fn(async () => ({ model: "anthropic:claude-test", coordinator: "agent:codex:gpt-8" })),
+      runtimeModels: vi.fn(async (id: string) => (id === "codex" ? { models: [{ id: "gpt-9", name: "GPT 9" }, { id: "gpt-8", name: "GPT 8" }] } : { models: [], error: "sign in first" })),
+    });
+    await screen.findByRole("option", { name: "tandem" });
+    const chooser = () => screen.getByRole("dialog", { name: "Model" });
+    // It opens on the agent that plans, with its model marked.
+    await me.click(await screen.findByRole("button", { name: /GPT 8\s*Codex CLI/ }));
+    expect(within(chooser()).getByRole("button", { name: /GPT 8/ }).textContent).toContain("Coordinator");
+    await me.click(within(chooser()).getByRole("button", { name: /GPT 9/ }));
+    expect(screen.queryByRole("dialog", { name: "Model" })).toBeNull();
+    expect(screen.getByRole("button", { name: /GPT 9\s*Codex CLI/ })).toBeTruthy();
+    await me.type(message(), "go{Enter}");
+    expect(fake.client.send).toHaveBeenLastCalledWith("s1", "go", expect.any(Function), undefined, "agent:codex:gpt-9");
+    // For one message: the one that plans is back.
+    await me.click(await screen.findByRole("button", { name: /GPT 8\s*Codex CLI/ }));
+    // "Threads only" drops an agent picked before it, and a picked agent drops "Threads only": the last one said holds.
+    await act(async () => fake.finish());
+    await me.click(within(chooser()).getByRole("button", { name: /GPT 9/ }));
+    await me.click(screen.getByRole("button", { name: /GPT 9\s*Codex CLI/ }));
+    await me.click(within(chooser()).getByRole("button", { name: "Threads only on Codex CLI" }));
+    await me.type(message(), "threads{Enter}");
+    await waitFor(() => expect(fake.client.send).toHaveBeenLastCalledWith("s1", "threads", expect.any(Function), "codex", undefined));
+    await act(async () => fake.finish());
+    await me.click(await screen.findByRole("button", { name: /GPT 8\s*Codex CLI/ }));
+    await me.click(within(chooser()).getByRole("button", { name: /GPT 9/ }));
+    await me.type(message(), "both{Enter}");
+    await waitFor(() => expect(fake.client.send).toHaveBeenLastCalledWith("s1", "both", expect.any(Function), undefined, "agent:codex:gpt-9"));
+  });
+  it("says why an agent lists no models, and names one it does not know by its id", async () => {
+    const { me } = await setup({
+      model: vi.fn(async () => ({ model: "anthropic:claude-test", coordinator: "agent:codex" })),
+      runtimeModels: vi.fn(async () => ({ models: [], error: "sign in first" })),
+    });
+    await screen.findByRole("option", { name: "tandem" });
+    await me.click(await screen.findByRole("button", { name: /Default model\s*Codex CLI/ }));
+    expect(await within(screen.getByRole("dialog", { name: "Model" })).findByText("It did not list its models: sign in first")).toBeTruthy();
+  });
+  it("names a planning agent that is gone by its id, and says when an agent lists no model at all", async () => {
+    const { me } = await setup({ model: vi.fn(async () => ({ model: "anthropic:claude-test", coordinator: "agent:aider" })) });
+    await screen.findByRole("option", { name: "tandem" });
+    await me.click(await screen.findByRole("button", { name: /Default model\s*aider/ }));
+    const chooser = screen.getByRole("dialog", { name: "Model" });
+    await me.click(within(chooser).getByRole("button", { name: /^Codex CLI/ }));
+    await me.click(within(chooser).getByRole("button", { name: /^Gemini CLI/ }));
+  });
+  it("leaves an agent picked in a chat behind at Tandem Bot, which runs on its own agent", async () => {
+    const { me, fake } = await setup({ model: vi.fn(async () => ({ model: "anthropic:claude-test", coordinator: "agent:codex:gpt-9" })) });
+    await screen.findByRole("option", { name: "tandem" });
+    await me.click(await screen.findByRole("button", { name: /GPT 9\s*Codex CLI/ }));
+    await me.click(within(screen.getByRole("dialog", { name: "Model" })).getByRole("button", { name: /GPT 8/ }));
+    fake.client.session.mockImplementation(async () => ({ running: false, messages: [], bot: true }));
+    await me.click(screen.getByRole("button", { name: "Tandem Bot" }));
+    // The bot shows its own model, and is not sent the pick.
+    await screen.findByRole("button", { name: /claude-test/ });
+    await me.type(screen.getByRole("textbox", { name: "Message" }), "hello{Enter}");
+    await waitFor(() => expect(fake.client.send).toHaveBeenCalled());
+    expect(fake.client.send.mock.lastCall![4]).toBeUndefined();
+  });
+  it("says so when an agent answers with no model", async () => {
+    const { me } = await setup({ runtimeModels: vi.fn(async () => ({ models: [] })) });
+    await screen.findByRole("option", { name: "tandem" });
+    await me.click(screen.getByRole("button", { name: /claude-test/ }));
+    const chooser = screen.getByRole("dialog", { name: "Model" });
+    await me.click(within(chooser).getByRole("button", { name: /^Codex CLI/ }));
+    expect(await within(chooser).findByText("It did not list its models: it listed none")).toBeTruthy();
   });
   it("adds, tests and removes an agent of one's own", async () => {
     const added = { id: "custom-aider", name: "Aider", installed: true, install: "check PATH", installable: false, signIn: "", added: { line: "aider --acp", missing: [] as string[] } };

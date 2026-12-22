@@ -103,7 +103,7 @@ describe("access", () => {
   });
   it("answers only holders of the token on the loopback name", async () => {
     expect((await call("/health")).status).toBe(200);
-    expect((await call("/model")).body).toEqual({ model: expect.stringContaining(":") });
+    expect((await call("/model")).body).toEqual({ model: expect.stringContaining(":"), coordinator: expect.stringContaining(":") });
     expect((await call("/health", { headers: { host: `localhost:${daemon.port}`, origin: "tauri://localhost" } })).status).toBe(200);
     expect((await call("/health", { headers: { host: "evil.test" } })).status).toBe(403);
     expect((await call("/health", { headers: { origin: "https://evil.test" } })).status).toBe(403);
@@ -1480,6 +1480,42 @@ describe("outside agents", () => {
       });
     });
 
+    it("runs a message on the agent and model picked for it: the plan, its threads and the reading of their reports", async () => {
+      const noKey = () => {
+        throw new Error("no API key");
+      };
+      // The one set in Settings fails on a prompt without steps, as the reading of reports is: it must not be the one asked.
+      const set = { ...runtime, command: [process.execPath, fake, "default default", "signed-out"] };
+      const other = { ...runtime, name: "Other", command: [process.execPath, fake, "default default", "models"] };
+      await on("coord6", { provider: noKey, runtimes: { fake: set, other } }, async () => {
+        expect((await call("/model")).body.coordinator).toBe("agent:fake");
+        await call("/agents", { body: { coordinator: "fake", showPlan: false } });
+        expect((await call("/model")).body.coordinator).toBe("agent:fake");
+        // An agent picked without a model runs on its own default.
+        const plain = (await call(`/sessions/${await newSession()}/messages`, { body: { text: ask([{ model: true }]), model: "agent:other" } })).body as { event: { text?: string } }[];
+        expect(plain.map((line) => line.event.text ?? "").join("")).toContain("model=sonnet");
+        await call("/agents", { body: { coordinatorModel: "sonnet" } });
+        expect((await call("/model")).body.coordinator).toBe("agent:fake:sonnet");
+        const id = await newSession();
+        for (const model of ["agent:nobody:opus", "agent:other:not;a name", "agent:other:"]) expect((await call(`/sessions/${id}/messages`, { body: { text: "hi", model } })).status).toBe(400);
+        const start = { mcp: { tool: "start_threads", args: { tasks: [{ title: "t", brief: `Do it.\n@@${JSON.stringify([{ model: true }])}` }] } } };
+        const lines = (await call(`/sessions/${id}/messages`, { body: { text: ask([{ model: true }, start]), model: "agent:other:opus", background: true } })).body as { event: { type: string; text?: string; runtime?: string } }[];
+        expect(lines.map((line) => line.event.text ?? "").join("")).toContain("model=opus");
+        expect(lines.find((line) => line.event.type === "thread-start")!.event.runtime).toBe("Other");
+        // The fake reads the steps again from the conversation: what it says after the reports shows who was asked, on what.
+        const after = async () => {
+          const events = (await eventsOf(id)).map((entry) => entry.event as { type: string; text?: string; planId?: string });
+          const reports = events.findIndex((event) => event.type === "reports");
+          return reports < 0 ? [] : events.slice(reports);
+        };
+        // A plan made while reading reports waits for the user: refused, the turn ends.
+        await until(async () => (await after()).some((event) => event.type === "plan"));
+        await call(`/approvals/${(await after()).find((event) => event.type === "plan")!.planId}`, { body: { approved: false } });
+        await until(async () => (await after()).some((event) => event.type === "done"));
+        expect((await after()).map((event) => event.text ?? "").join("")).toContain("model=opus");
+      });
+    });
+
     it("leaves a model picked on the message to the model, and says what needs a key when an agent coordinates", async () => {
       const noKey = () => {
         throw new Error("no API key");
@@ -2034,7 +2070,7 @@ describe("providers", () => {
   it("uses the saved model, and the one sent with a message", async () => {
     expect((await call("/agents", { body: { model: "nope" } })).status).toBe(400);
     expect((await call("/agents", { body: { model: "openai:gpt-test" } })).body.model).toBe("openai:gpt-test");
-    expect((await call("/model")).body).toEqual({ model: "openai:gpt-test" });
+    expect((await call("/model")).body).toEqual({ model: "openai:gpt-test", coordinator: "openai:gpt-test" });
     reply();
     const id = await newSession();
     await call(`/sessions/${id}/messages`, { body: { text: "hi", model: "google:gemini-test" } });
