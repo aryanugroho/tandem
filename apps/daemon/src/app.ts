@@ -172,6 +172,8 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
   const leases = new Map<string, Set<{ close(): Promise<void> }>>();
   /** What the threads of an ended plan reported while the conversation was busy; the coordinator gets it after. */
   const waitingReports = new Map<string, { planId: string; text: string }[]>();
+  /** The model picked for the message that started a plan: the turn that reads its threads' reports keeps it. */
+  const pickedFor = new Map<string, string>();
   let stopping = false;
   let installing = false;
   let updates: Record<string, boolean> = {};
@@ -290,9 +292,13 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
       });
     let servers: Awaited<ReturnType<McpService["open"]>>;
     const modelReady = keyed();
-    const coordinator = store.isBot(sessionId) ? undefined : coordinatorFor(chosenModel, runtime, modelReady);
+    const picked = chosenModel ?? (reports && pickedFor.get(reports.planId));
+    // An agent picked with its model plans the message and runs its threads; a model picked with a key is Tandem's own agent on it.
+    const agent = picked === undefined ? undefined : agentPick(picked);
+    const apiModel = agent ? undefined : picked;
+    const coordinator = store.isBot(sessionId) ? undefined : agent ? outsideAgent(agent.id, agent.model) : coordinatorFor(picked, runtime, modelReady);
     // With no model to run threads on, they go to the same agent.
-    const threadsOn = runtime ?? (coordinator && !modelReady ? coordinator : undefined);
+    const threadsOn = runtime ?? (coordinator && (agent || !modelReady) ? coordinator : undefined);
     try {
       // A fix of a pull request reaches no server: whatever a log or a comment says, it has no tool to act with.
       servers = autofix ? undefined : await mcp.open(store.session(sessionId)!.projectId, controller.signal);
@@ -307,7 +313,7 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
         ...(attached.length ? { attachments: attached } : {}),
         ...(threadsOn ? { runtime: threadsOn } : {}),
         ...(coordinator ? { coordinator } : {}),
-        ...(asBackground ? { background: { start: (planId: string, jobs: Parameters<typeof background.start>[2]) => background.start(sessionId, planId, jobs), steer: (title: string, text: string, kind?: SteerKind) => background.steer(sessionId, title, text, kind), report: () => background.report(sessionId) } } : {}),
+        ...(asBackground ? { background: { start: (planId: string, jobs: Parameters<typeof background.start>[2]) => (picked && pickedFor.set(planId, picked), background.start(sessionId, planId, jobs)), steer: (title: string, text: string, kind?: SteerKind) => background.steer(sessionId, title, text, kind), report: () => background.report(sessionId) } } : {}),
         ...(reports ? { reports } : {}),
         ...(goal ? { goal } : {}),
         ...(autofix ? { autofix } : {}),
@@ -320,11 +326,11 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
         contenders,
         resume,
         ...(from === undefined ? {} : { from }),
-        picked: chosenModel !== undefined,
+        picked: picked !== undefined,
         quota: () => quota.read().windows,
-        modelName: chosenModel ?? model(),
+        modelName: apiModel ?? model(),
         ...(openText(sessionId) ? { goalText: openText(sessionId)! } : {}),
-        provider: coordinator && !modelReady ? noModel : permissions.guard(chosenModel ?? model(), provider(chosenModel)),
+        provider: coordinator && !modelReady ? noModel : permissions.guard(apiModel ?? model(), provider(apiModel)),
         signal: controller.signal,
         approve,
         ask,
@@ -513,6 +519,21 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
     ...builtIn,
     ...Object.fromEntries(loadCustomAgents(customFile).map((agent) => [customId(agent.name), customRuntime(agent, () => undefined)])),
   });
+  /** "agent:<id>:<model>", as Settings and the composer name an outside agent on one of its models. */
+  const agentPick = (spec: string): { id: string; model?: string } | undefined => {
+    const [, id, model] = /^agent:([^:]+)(?::(.+))?$/.exec(spec) ?? [];
+    if (id === undefined || !Object.hasOwn(runtimes(), id) || (model !== undefined && !modelName.test(model))) return undefined;
+    return { id, ...(model === undefined ? {} : { model }) };
+  };
+  /** The first installed agent: it coordinates when no model has a key. */
+  const firstAgent = () => Object.entries(runtimes()).find(([, runtime]) => !runtime.fresh && findProgram(runtime.command[0]!) !== null)?.[0];
+  /** What plans a message with nothing picked for it, as the composer shows it. */
+  const standing = () => {
+    const { coordinator: set, coordinatorModel } = loadAgentSettings(agentsFile);
+    if (set && Object.hasOwn(runtimes(), set)) return `agent:${set}${coordinatorModel ? `:${coordinatorModel}` : ""}`;
+    const first = keyed() ? undefined : firstAgent();
+    return first ? `agent:${first}` : model();
+  };
   // The Keychain is read only for the agent about to run.
   const outsideAgent = (id: string, model?: string) => {
     const added = loadCustomAgents(customFile).find((agent) => customId(agent.name) === id);
@@ -588,8 +609,8 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
     if (set && Object.hasOwn(runtimes(), set)) return outsideAgent(set, loadAgentSettings(agentsFile).coordinatorModel);
     if (modelReady) return undefined;
     if (asked) return asked;
-    const first = Object.entries(runtimes()).find(([, runtime]) => !runtime.fresh && findProgram(runtime.command[0]!) !== null);
-    return first ? outsideAgent(first[0]) : undefined;
+    const first = firstAgent();
+    return first ? outsideAgent(first) : undefined;
   }
   // What stands in for a model when an agent coordinates: anything that would still ask one says so.
   // Only a goal's judge or a thread's question reaches it, and those have an agent to run on instead; a test cannot cause it on purpose.
@@ -721,7 +742,7 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
       case "GET health":
         return sendJson(response, 200, { ok: true });
       case "GET model":
-        return sendJson(response, 200, { model: model() });
+        return sendJson(response, 200, { model: model(), coordinator: standing() });
       case "GET agents":
         return sendJson(response, 200, loadAgentSettings(agentsFile));
       case "POST agents": {
@@ -1229,7 +1250,8 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
         const runtime = typeof chosen === "string" && Object.hasOwn(runtimes(), chosen) ? outsideAgent(chosen) : undefined;
         if (chosen !== undefined && !runtime) throw new HttpError(400, "unknown runtime");
         const chosenModel = body["model"];
-        if (chosenModel !== undefined && !isModelSpec(chosenModel)) throw new HttpError(400, "unknown model");
+        const picksAgent = typeof chosenModel === "string" && agentPick(chosenModel) !== undefined && !store.isBot(id!);
+        if (chosenModel !== undefined && !picksAgent && !isModelSpec(chosenModel)) throw new HttpError(400, "unknown model");
         const hat = body["hat"];
         if (hat !== undefined && (!isHat(hat) || !store.isBot(id!))) throw new HttpError(400, "unknown hat");
         if (resume && body["attachments"] !== undefined) throw new HttpError(400, "a held thread is carried on without new files");
@@ -1239,7 +1261,7 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
         const inBackground = body["background"] === true && !store.isBot(id!) && !resume && hat === undefined;
         if (resume && !store.threads(id!).some((thread) => thread.status === "held")) throw new HttpError(409, "nothing is waiting here");
         response.writeHead(200, { "content-type": "application/x-ndjson" });
-        await turn(id!, message, runtime, chosenModel, (line) => void (response.destroyed || response.write(line)), resume, from, hat, attached, inBackground);
+        await turn(id!, message, runtime, chosenModel as string | undefined, (line) => void (response.destroyed || response.write(line)), resume, from, hat, attached, inBackground);
         response.end();
         return;
       }

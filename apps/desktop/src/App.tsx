@@ -65,6 +65,8 @@ export type Notify = (title: string, body: string) => void;
 
 export function App({ client, pickFolder, start, shell, notify }: { client: Client; pickFolder: PickFolder; start?: "home"; shell?: Shell; notify?: Notify }) {
   const [model, setModel] = useState("");
+  // What plans a message with nothing picked for it: the model above, or an outside agent.
+  const [standing, setStanding] = useState("");
   // A model picked in the composer for the next message. Empty follows the coordinator's.
   const [picked, setPicked] = useState("");
   const [projects, setProjects] = useState<Project[]>([]);
@@ -131,6 +133,7 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
   const refresh = useCallback(async () => {
     const [nextModel, nextProjects, nextSessions] = await Promise.all([client.model(), client.projects(), client.sessions()]);
     setModel(nextModel.model);
+    setStanding(nextModel.coordinator ?? nextModel.model);
     setProjects(nextProjects);
     setSessions(nextSessions);
   }, [client]);
@@ -177,7 +180,7 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
 
   // The coordinator's model can be changed in Settings.
   useEffect(() => {
-    if (!settings) client.model().then((found) => setModel(found.model), fail);
+    if (!settings) client.model().then((found) => (setModel(found.model), setStanding(found.coordinator ?? found.model)), fail);
   }, [client, settings]);
   const [runtimes, setRuntimes] = useState<RuntimeChoice[]>([]);
   // Read again when a run starts or ends, when an agent reports its window, and after Settings.
@@ -506,8 +509,9 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
         runtime={atBot ? "" : runtime}
         onRuntime={setRuntime}
         client={client}
-        model={picked || model}
-        coordinator={model}
+        // The bot runs on Tandem's own agent, on a model with a key.
+        model={picked || (atBot ? model : standing)}
+        coordinator={atBot ? model : standing}
         onModel={setPicked}
         onManageProviders={() => setSettings({ projectId: null, app: "providers" })}
         onError={fail}

@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import type { Client, RuntimeChoice } from "./api.ts";
 import { Combo, type ComboGroup } from "./Combo.tsx";
 import { Toggle } from "./parts.tsx";
-import { useProviders } from "./useProviders.ts";
+import { useAgentModels, useProviders } from "./useProviders.ts";
 
 const row = "flex min-h-[52px] items-center gap-space-3 px-space-3 py-space-2 [&+&]:border-t [&+&]:border-line";
 
@@ -13,7 +13,7 @@ const kinds = [["code", "Code"], ["research", "Research"]] as const;
 const media = [["Images", "OpenAI images", "openai", "image"], ["Voice", "ElevenLabs", "elevenlabs", "voice"]] as const;
 
 /** Whose mark an outside agent shows: the maker of its models. */
-const makers: Record<string, string> = { claude: "anthropic", codex: "openai", agy: "google" };
+export const makers: Record<string, string> = { claude: "anthropic", codex: "openai", agy: "google" };
 
 /** How the coordinator plans and hands work to threads. */
 export function Agents({ client, onError }: { client: Client; onError(cause: unknown): void }) {
@@ -29,18 +29,7 @@ export function Agents({ client, onError }: { client: Client; onError(cause: unk
   const [runtimes, setRuntimes] = useState<RuntimeChoice[]>([]);
   useEffect(() => void client.runtimes().then(setRuntimes, onError), [client, onError]);
   const installed = runtimes.filter((each) => each.installed);
-  // What each installed agent says it can run, asked of the agent itself.
-  const [offers, setOffers] = useState<Record<string, { id: string; name: string }[]>>({});
-  const [cannot, setCannot] = useState<Record<string, string>>({});
-  const installedIds = installed.map((each) => each.id).join(",");
-  useEffect(() => {
-    for (const id of installedIds ? installedIds.split(",") : []) {
-      void client.runtimeModels(id).then(({ models, error }) => {
-        setOffers((now) => ({ ...now, [id]: models }));
-        setCannot((now) => ({ ...now, [id]: error ?? "" }));
-      }, onError);
-    }
-  }, [client, installedIds, onError]);
+  const offers = useAgentModels(client, installed.map((each) => each.id).join(","), onError);
   // The models ElevenLabs can speak with, once its key is saved.
   const [speech, setSpeech] = useState<{ id: string; name: string }[]>([]);
   const voiceKey = everyone.find((each) => each.id === "elevenlabs")?.key != null;
@@ -53,7 +42,7 @@ export function Agents({ client, onError }: { client: Client; onError(cause: unk
       key: each.id,
       label: each.name,
       ...(makers[each.id] ? { mark: makers[each.id]! } : {}),
-      options: [{ value: agentValue(each.id, each.name), label: own }, ...(offers[each.id] ?? []).map((offered) => ({ value: agentValue(each.id, each.name, offered.id), label: offered.name }))],
+      options: [{ value: agentValue(each.id, each.name), label: own }, ...(offers[each.id]?.models ?? []).map((offered) => ({ value: agentValue(each.id, each.name, offered.id), label: offered.name }))],
     })),
     ...providers.map((provider) => ({
       key: provider.id,
@@ -85,7 +74,7 @@ export function Agents({ client, onError }: { client: Client; onError(cause: unk
             className="ml-auto w-[260px] shrink-0"
             value={settings.coordinator ? `agent:${settings.coordinator}${settings.coordinatorModel ? `:${settings.coordinatorModel}` : ""}` : model}
             // One that was set stays listed after it is taken out, so the choice does not show another.
-            first={settings.coordinator && !installed.some((each) => each.id === settings.coordinator) ? [{ value: `agent:${settings.coordinator}${settings.coordinatorModel ? `:${settings.coordinatorModel}` : ""}`, label: `${settings.coordinator} (not installed)` }] : settings.coordinator && settings.coordinatorModel && !(offers[settings.coordinator] ?? []).some((each) => each.id === settings.coordinatorModel) ? [{ value: `agent:${settings.coordinator}:${settings.coordinatorModel}`, label: `${installed.find((each) => each.id === settings.coordinator)!.name} · ${settings.coordinatorModel}` }] : []}
+            first={settings.coordinator && !installed.some((each) => each.id === settings.coordinator) ? [{ value: `agent:${settings.coordinator}${settings.coordinatorModel ? `:${settings.coordinatorModel}` : ""}`, label: `${settings.coordinator} (not installed)` }] : settings.coordinator && settings.coordinatorModel && !(offers[settings.coordinator]?.models ?? []).some((each) => each.id === settings.coordinatorModel) ? [{ value: `agent:${settings.coordinator}:${settings.coordinatorModel}`, label: `${installed.find((each) => each.id === settings.coordinator)!.name} · ${settings.coordinatorModel}` }] : []}
             groups={groups((id, _name, offered) => `agent:${id}${offered ? `:${offered}` : ""}`, "Its own default model")}
             onChange={(next) => {
               const [kind, id, ...rest] = next.split(":");
@@ -93,10 +82,10 @@ export function Agents({ client, onError }: { client: Client; onError(cause: unk
             }}
           />
         </div>
-        {installed.filter((each) => cannot[each.id]).map((each) => (
+        {installed.filter((each) => offers[each.id]?.error).map((each) => (
           <div key={each.id} role="note" className={`${row} text-ui-meta text-ink-2`}>
             <span className="selectable break-all">
-              {each.name} did not list its models: {cannot[each.id]}. Sign it in once for Tandem, in Terminal: <span className="font-mono">{each.signIn}</span>
+              {each.name} did not list its models: {offers[each.id]!.error}. Sign it in once for Tandem, in Terminal: <span className="font-mono">{each.signIn}</span>
             </span>
           </div>
         ))}
