@@ -1,6 +1,6 @@
 import { maxAttachmentsPerMessage } from "@tandem/core";
 import { ArrowUp, Check, Cpu, GitBranch, Laptop, Moon, Paperclip, Square } from "@wonderblok/icons/react";
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import type { Client, RuntimeChoice } from "./api.ts";
 import { makers } from "./Agents.tsx";
 import { attachable, PendingChip } from "./Attachments.tsx";
@@ -23,7 +23,7 @@ type Models = {
   onManageProviders(): void;
   onError(cause: unknown): void;
 };
-type Props = Runtimes & Models & { running: boolean; placeholder?: string | undefined; /** `clear` empties the box once the files are safely with the daemon; until then a failure leaves them to try again. */
+type Props = Runtimes & Models & { running: boolean; placeholder?: string | undefined; /** Picks the project, in the box, where one can still be picked. */ project?: ReactNode; /** `clear` empties the box once the files are safely with the daemon; until then a failure leaves them to try again. */
   onSend(text: string, files: File[], clear: () => void): void; onStop(): void };
 
 function WhereThreadsRun({ runtimes, runtime, onRuntime, open, setOpen }: Runtimes & { open: boolean; setOpen(open: boolean): void }) {
@@ -100,7 +100,7 @@ function WhereThreadsRun({ runtimes, runtime, onRuntime, open, setOpen }: Runtim
   );
 }
 
-export function Composer({ client, model, coordinator, onModel, onManageProviders, onError, running, placeholder = "Ask the coordinator, or start threads", onSend, onStop, ...where }: Props) {
+export function Composer({ client, model, coordinator, onModel, onManageProviders, onError, running, placeholder = "Ask the coordinator, or start threads", project, onSend, onStop, ...where }: Props) {
   const [text, setText] = useState("");
   const [menu, setMenu] = useState<"model" | "where" | null>(null);
   const choosing = menu === "model";
@@ -160,7 +160,7 @@ export function Composer({ client, model, coordinator, onModel, onManageProvider
         className="field-sizing-content max-h-[160px] resize-none bg-transparent select-text outline-none! placeholder:text-ink-2"
       />
       <div className="flex items-center justify-between">
-        <div className="flex items-center gap-space-3 px-space-1 text-ui-small">
+        <div className="flex flex-wrap items-center gap-space-3 px-space-1 text-ui-small">
           <input
             ref={picker}
             type="file"
@@ -176,6 +176,7 @@ export function Composer({ client, model, coordinator, onModel, onManageProvider
           <button type="button" aria-label="Attach" onClick={() => picker.current!.click()} className="flex size-[22px] items-center justify-center text-ink-2">
             <Paperclip size={14} aria-hidden="true" />
           </button>
+          {project}
           <span ref={chooser} className="relative" onKeyDown={(event) => event.key === "Escape" && setChoosing(false)}>
             <button type="button" aria-expanded={choosing} onClick={() => setChoosing(!choosing)} className="flex items-center gap-space-1">
               <BrandMark model={kind === "agent" ? `${makers[agentId]}:` : model} />

@@ -1,4 +1,4 @@
-import { CircleAlert, CircleCheck, CircleDashed, CirclePause, CircleStop, Copy, FileText, Folder, LoaderCircle, Plug, Search, SquarePen, Terminal } from "@wonderblok/icons/react";
+import { ChevronDown, CircleAlert, CircleCheck, CircleDashed, CirclePause, CircleStop, Copy, FileText, Folder, Globe, LoaderCircle, Plug, Search, SquarePen, Terminal } from "@wonderblok/icons/react";
 import { brandMarks } from "./brand-marks.ts";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { commandResult, duration, type Step, type ThreadState } from "./view.ts";
@@ -11,6 +11,41 @@ export function BrandMark({ model }: { model: string }) {
     <svg viewBox="0 0 24 24" className="size-[12px] shrink-0" aria-hidden="true">
       <path d={mark.path} fill={mark.color} />
     </svg>
+  );
+}
+
+type ChipProps = {
+  label: string;
+  /** The choice for no project in particular. */
+  none: string;
+  value: string | null;
+  projects: { id: string; name: string }[];
+  onPick(id: string | null): void;
+  onAdd?: (() => void) | undefined;
+};
+
+/** Which project the box is for, as a chip inside it. The system menu, so it closes like every other one. */
+export function ProjectChip({ label, none, value, projects, onPick, onAdd }: ChipProps) {
+  const Mark = value === null && !onAdd ? Globe : Folder;
+  return (
+    <span className="relative flex h-[26px] items-center rounded-radius-md border border-line bg-accent-bg">
+      <Mark size={12} className="pointer-events-none absolute left-space-2 text-ink-2" aria-hidden="true" />
+      <select
+        aria-label={label}
+        value={value ?? ""}
+        onChange={(event) => (event.target.value === "+" ? onAdd!() : onPick(event.target.value || null))}
+        className="h-full max-w-[180px] appearance-none truncate rounded-radius-md bg-transparent pr-[24px] pl-[26px]"
+      >
+        <option value="">{none}</option>
+        {projects.map((project) => (
+          <option key={project.id} value={project.id}>
+            {project.name}
+          </option>
+        ))}
+        {onAdd && <option value="+">Add project…</option>}
+      </select>
+      <ChevronDown size={12} className="pointer-events-none absolute right-space-2 text-ink-2" aria-hidden="true" />
+    </span>
   );
 }
 
