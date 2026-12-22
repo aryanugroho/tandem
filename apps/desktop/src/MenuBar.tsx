@@ -45,6 +45,65 @@ const button = "h-[28px] shrink-0 rounded-radius-md px-space-3 text-ui-strong";
 const meta = "text-ui-meta text-ink-2";
 const section = "flex flex-col gap-space-2 border-t border-line px-space-4 py-space-3";
 
+function submit(event: FormEvent<HTMLFormElement>, act: (value: string) => unknown) {
+  event.preventDefault();
+  const field = event.currentTarget.querySelector("input")!;
+  const value = field.value.trim();
+  if (!value) return;
+  field.value = "";
+  act(value);
+}
+
+const Step = ({ task }: { task: { n: number; total: number } | undefined }) => task && <span className={meta}>task {task.n} of {task.total}</span>;
+
+/** One thing that waits for the user, in the panel and in the notch. `typed`: there is a keyboard to answer with. */
+export function NeedCard({ need, task, typed, open, approve, answer }: {
+  need: Home["needs"][number];
+  task?: { n: number; total: number } | undefined;
+  typed?: boolean;
+  open(): void;
+  approve(ok: boolean): void;
+  answer(text: string | null): void;
+}) {
+  return (
+    <article aria-label={need.title} className="flex flex-col gap-space-2 border-line pt-space-1 [&+article]:border-t [&+article]:pt-space-3">
+      <p className="flex items-start gap-space-2">
+        {need.kind === "approval" ? <Shield size={14} className="mt-[3px] shrink-0 text-warn" aria-hidden="true" /> : <CircleAlert size={14} className="mt-[3px] shrink-0 text-warn" aria-hidden="true" />}
+        <span className="min-w-0 flex-1 text-ui-strong break-words">{need.title}</span>
+        <Step task={task} />
+      </p>
+      <p className={meta}>{need.reason}</p>
+      {need.question && <p className="selectable max-h-[96px] overflow-y-auto break-words">{need.question}</p>}
+      {need.command && <code className="selectable block rounded-radius-md bg-bg p-space-2 font-mono text-ui-code break-all">{need.command}</code>}
+      {typed && need.kind === "question" && (
+        <form onSubmit={(event) => submit(event, answer)}>
+          <input aria-label={`Answer ${need.title}`} placeholder="Answer, then ↵" maxLength={2000} className="h-[28px] w-full rounded-radius-md border border-line bg-surface px-space-2" />
+        </form>
+      )}
+      <div className="flex items-center gap-space-2">
+        <button type="button" onClick={open} className={`${button} mr-auto -ml-space-3`}>
+          Open in Tandem
+        </button>
+        {need.kind === "question" ? (
+          <button type="button" onClick={() => answer(null)} className={`${button} border border-line`}>
+            Let it decide
+          </button>
+        ) : (
+          <button type="button" onClick={() => approve(false)} className={`${button} border border-line`}>
+            Deny
+          </button>
+        )}
+        {/* Only what is shown here in full can be allowed from here. */}
+        {need.command && (
+          <button type="button" onClick={() => approve(true)} className={`${button} bg-primary text-on-primary`}>
+            Allow once
+          </button>
+        )}
+      </div>
+    </article>
+  );
+}
+
 export function MenuBar({ client, menu, reconnect }: { client: Client; menu: MenuShell; /** Asks again where the daemon is: a restarted one has a new address. */ reconnect(): Promise<void> }) {
   const [home, setHome] = useState<Home>();
   const [quota, setQuota] = useState<Quota>();
@@ -97,17 +156,8 @@ export function MenuBar({ client, menu, reconnect }: { client: Client; menu: Men
 
   // "" is the user's own "No project"; a project that is gone falls back to the first.
   const project = picked === "" ? null : (projects.find((each) => each.id === picked) ?? projects[0])?.id ?? null;
-  const submit = (event: FormEvent<HTMLFormElement>, act: (value: string) => unknown) => {
-    event.preventDefault();
-    const field = event.currentTarget.querySelector("input")!;
-    const value = field.value.trim();
-    if (!value) return;
-    field.value = "";
-    act(value);
-  };
   const done = (work: Promise<unknown>) => void work.then(read, fail);
   const taskOf = (sessionId: string, threadId: string | null) => home?.running.find((run) => run.sessionId === sessionId && run.threadId === threadId)?.task;
-  const step = (task: { n: number; total: number } | undefined) => task && <span className={meta}>task {task.n} of {task.total}</span>;
   const plan = (id: string | null) => projects.find((each) => each.id === id)?.name;
   const working = home?.running.filter((run) => !run.waiting) ?? [];
   const windows = runtimes.flatMap((runtime) => {
@@ -148,41 +198,15 @@ export function MenuBar({ client, menu, reconnect }: { client: Client; menu: Men
           <section aria-label="Needs you" className={section}>
             <h2 className="text-ui-label text-warn">Needs you · {home.needs.length}</h2>
             {home.needs.map((need) => (
-              <article key={need.id} aria-label={need.title} className="flex flex-col gap-space-2 border-line pt-space-1 [&+article]:border-t [&+article]:pt-space-3">
-                <p className="flex items-start gap-space-2">
-                  {need.kind === "approval" ? <Shield size={14} className="mt-[3px] shrink-0 text-warn" aria-hidden="true" /> : <CircleAlert size={14} className="mt-[3px] shrink-0 text-warn" aria-hidden="true" />}
-                  <span className="min-w-0 flex-1 text-ui-strong break-words">{need.title}</span>
-                  {step(taskOf(need.sessionId, need.threadId))}
-                </p>
-                <p className={meta}>{need.reason}</p>
-                {need.question && <p className="selectable break-words">{need.question}</p>}
-                {need.command && <code className="selectable block rounded-radius-md bg-bg p-space-2 font-mono text-ui-code break-all">{need.command}</code>}
-                {need.kind === "question" && (
-                  <form onSubmit={(event) => submit(event, (text) => done(client.answerAsk(need.id, text)))}>
-                    <input aria-label={`Answer ${need.title}`} placeholder="Answer, then ↵" maxLength={2000} className="h-[28px] w-full rounded-radius-md border border-line bg-surface px-space-2" />
-                  </form>
-                )}
-                <div className="flex items-center gap-space-2">
-                  <button type="button" onClick={() => void menu.open({ sessionId: need.sessionId, projectId: need.projectId, threadId: need.threadId })} className={`${button} mr-auto -ml-space-3`}>
-                    Open in Tandem
-                  </button>
-                  {need.kind === "question" ? (
-                    <button type="button" onClick={() => done(client.answerAsk(need.id, null))} className={`${button} border border-line`}>
-                      Let it decide
-                    </button>
-                  ) : (
-                    <button type="button" onClick={() => done(client.approve(need.id, false))} className={`${button} border border-line`}>
-                      Deny
-                    </button>
-                  )}
-                  {/* Only what is shown here in full can be allowed from here. */}
-                  {need.command && (
-                    <button type="button" onClick={() => done(client.approve(need.id, true))} className={`${button} bg-primary text-on-primary`}>
-                      Allow once
-                    </button>
-                  )}
-                </div>
-              </article>
+              <NeedCard
+                key={need.id}
+                need={need}
+                task={taskOf(need.sessionId, need.threadId)}
+                typed
+                open={() => void menu.open({ sessionId: need.sessionId, projectId: need.projectId, threadId: need.threadId })}
+                approve={(ok) => done(client.approve(need.id, ok))}
+                answer={(text) => done(client.answerAsk(need.id, text))}
+              />
             ))}
           </section>
         )}
@@ -217,7 +241,7 @@ export function MenuBar({ client, menu, reconnect }: { client: Client; menu: Men
               >
                 <span className="size-[8px] shrink-0 rounded-radius-full bg-accent" aria-hidden="true" />
                 <span className="min-w-0 flex-1 truncate text-ui-strong">{run.title}</span>
-                {step(run.task)}
+                <Step task={run.task} />
                 <span className={`${meta} max-w-[40%] truncate`}>{run.step}</span>
               </button>
             ))}

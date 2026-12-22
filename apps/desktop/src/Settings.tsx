@@ -147,7 +147,7 @@ export function SettingsScreen({ client, projects, page, pickFolder, restart, on
     return appPage("Permissions and quota", "What agents can do without asking, and what happens when spend runs high.", <Permissions client={client} onRules={rules} onError={onError} />);
   }
   if (!project && page.app === "general") {
-    return appPage("General", "How Tandem looks and starts.", <General />);
+    return appPage("General", "How Tandem looks, starts and tells you things.", <General />);
   }
   if (!project && page.app === "companion") {
     return appPage("Companion", "Pick, rename or quiet the character that keeps you company.", <CompanionSettings />);

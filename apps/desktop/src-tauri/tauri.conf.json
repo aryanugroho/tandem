@@ -40,6 +40,19 @@
         "skipTaskbar": true,
         "visibleOnAllWorkspaces": true,
         "acceptFirstMouse": true
+      },
+      {
+        "label": "notch",
+        "title": "Tandem",
+        "width": 420,
+        "height": 200,
+        "visible": false,
+        "decorations": false,
+        "transparent": true,
+        "resizable": false,
+        "focus": false,
+        "acceptFirstMouse": true,
+        "backgroundThrottling": "disabled"
       }
     ],
     "security": {

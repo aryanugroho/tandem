@@ -1,0 +1,6 @@
+{
+  "identifier": "notch",
+  "description": "The notch hears that a click landed elsewhere, and may say a short line in a system banner when it cannot be seen.",
+  "windows": ["notch"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten", "notification:allow-is-permission-granted", "notification:allow-request-permission", "notification:allow-notify"]
+}

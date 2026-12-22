@@ -294,6 +294,8 @@ export type Home = {
     at: number;
   }[];
   running: { sessionId: string; projectId: string | null; threadId: string | null; title: string; step: string; startedAt: number; waiting: boolean; /** Which of the thread's tasks it is on. */ task?: { n: number; total: number } }[];
+  /** Plans whose threads have all ended, in the last few minutes. `name` is the project's, or the chat's. */
+  finished: { sessionId: string; name: string; done: number; total: number; at: number }[];
   /** How far each running plan is. */
   plans: { sessionId: string; projectId: string | null; done: number; total: number }[];
   chats: SearchResults["chats"];

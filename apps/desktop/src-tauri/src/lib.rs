@@ -1,7 +1,8 @@
-//! The shell runs the daemon, tells the UI where it listens, and holds the menu bar item. Everything else is in TypeScript.
+//! The shell runs the daemon, tells the UI where it listens, and holds the menu bar item and the notch. Everything else is in TypeScript.
 
 mod daemon;
 mod menubar;
+mod notch;
 
 use std::sync::Mutex;
 
@@ -64,6 +65,7 @@ pub fn run() {
             let handle = app.handle().clone();
             std::thread::spawn(move || daemon(&handle).info());
             menubar::setup(app)?;
+            notch::setup(app)?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -76,7 +78,9 @@ pub fn run() {
             menubar::menubar_shortcut,
             menubar::menubar_hide,
             menubar::menubar_resize,
-            menubar::menubar_open
+            menubar::menubar_open,
+            notch::notch_show,
+            notch::notch_hide
         ])
         .build(tauri::generate_context!())
         .expect("Tandem could not start")

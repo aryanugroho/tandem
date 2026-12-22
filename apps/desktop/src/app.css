@@ -12,9 +12,23 @@ body {
   @apply bg-surface font-sans text-ui-body text-ink antialiased;
   user-select: none;
 }
-/* Only the panel's rounded card shows: the window around it is see-through. */
-[data-window="menubar"] body {
+/* Only the rounded card shows: the window around it is see-through. */
+[data-window="menubar"] body,
+[data-window="notch"] body {
   background: transparent;
+  overflow: hidden;
+}
+/* Out of the top of the screen, and back into it. */
+.notch-in {
+  animation: notch-in 280ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.notch-out {
+  animation: notch-in 200ms ease-in reverse both;
+}
+@keyframes notch-in {
+  from {
+    transform: translateY(-100%);
+  }
 }
 .selectable {
   user-select: text;

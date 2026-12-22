@@ -1,5 +1,5 @@
 import { openStore } from "@tandem/store";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createActivity, firstName } from "../src/home.ts";
 
 const call = (name: string, input: unknown) => ({ type: "tool-start" as const, call: { id: "1", name, input } });
@@ -33,9 +33,15 @@ describe("activity", () => {
     activity.note(session.id, "t2", { type: "thread-answer", askId: "q", answer: "here", source: "you", waitedMs: 1 });
     activity.note(session.id, "t1", { type: "thread-end", status: "completed" });
     expect(activity.home(store).plans).toEqual([{ sessionId: session.id, projectId: null, done: 1, total: 2 }]);
-    // The plan goes once every task of it is over.
+    // The plan goes once every task of it is over, and is told once more as finished.
+    expect(activity.home(store).finished).toEqual([]);
     activity.note(session.id, "t2", { type: "thread-end", status: "failed" });
     expect(activity.home(store).plans).toEqual([]);
+    expect(activity.home(store).finished).toEqual([{ sessionId: session.id, name: "New chat", done: 1, total: 2, at: expect.any(Number) }]);
+    // Only for a few minutes: an older one is not news.
+    vi.useFakeTimers({ now: Date.now() + 5 * 60_000 });
+    expect(activity.home(store).finished).toEqual([]);
+    vi.useRealTimers();
     activity.end(session.id);
 
     // One after another in the background: between them nothing runs, and the progress is still there after.
@@ -56,11 +62,14 @@ describe("activity", () => {
     activity.begin(session.id);
     expect(activity.home(store).plans).toEqual([]);
     activity.end(session.id);
+    // Neither a held thread nor a plan that was dropped finished anything.
+    const told = activity.home(store).finished;
     // A refused plan has no progress.
     activity.begin(session.id);
     activity.note(session.id, null, { type: "plan", planId: "no", tasks: [task] });
     activity.note(session.id, null, { type: "plan-answer", planId: "no", approved: false });
     expect(activity.home(store).plans).toEqual([]);
+    expect(activity.home(store).finished).toEqual(told);
     // A question whose words were never seen is still listed.
     activity.note(session.id, null, { type: "thread-escalate", askId: "lost" });
     expect(activity.home(store).needs[0]!.question).toBe("");
@@ -88,6 +97,11 @@ describe("activity", () => {
     activity.note(session.id, null, { type: "plan", planId: "two", tasks: [{ title: "a", brief: "b" }, { title: "c", brief: "d" }] });
     expect(activity.home(store).needs[0]!.title).toContain("2 threads");
     activity.note(session.id, null, { type: "plan-answer", planId: "two", approved: false });
+    activity.note(session.id, null, { type: "plan", planId: "one", tasks: [{ title: "a", brief: "b" }] });
+    activity.note(session.id, null, { type: "plan-answer", planId: "one", approved: true });
+    activity.note(session.id, "o1", { type: "thread-start", title: "Only", brief: "" });
+    activity.note(session.id, "o1", { type: "thread-end", status: "completed" });
+    expect(activity.home(store).finished).toMatchObject([{ name: "app", done: 1, total: 1 }]);
 
     activity.note(session.id, "t1", { type: "thread-start", title: "Trace restore", brief: "" });
     // The coordinator only waits while its threads run.

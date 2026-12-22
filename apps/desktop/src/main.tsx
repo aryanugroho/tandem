@@ -15,6 +15,7 @@ import { DaemonFailed } from "./Daemon.tsx";
 import type { Connection } from "./api.ts";
 import { FirstRun, needsOnboarding } from "./Onboarding.tsx";
 import { MenuBar, MenuBarHost } from "./MenuBar.tsx";
+import { Notch } from "./Notch.tsx";
 import { followTheme, typeAsTyped } from "./prefs.ts";
 import { UpdatesProvider, updaterFor } from "./Updates.tsx";
 
@@ -23,8 +24,6 @@ for (const name of ["dragover", "drop"]) window.addEventListener(name, (event) =
 
 typeAsTyped();
 
-// Before anything is drawn, the start-up error included.
-followTheme();
 
 const root = createRoot(document.getElementById("root")!);
 
@@ -34,9 +33,13 @@ const shell = shellFor((command) => invoke(command), daemon);
 // A plain browser, as tests use, has no menu bar to talk to, and asks for the panel by address.
 const inShell = "__TAURI_INTERNALS__" in window;
 const menu = inShell ? menuShellFor((command, args) => invoke(command, args), listen) : menuShellFor(async () => false, async () => () => {});
-// The same page is the app's window and the menu bar's panel.
-const panel = inShell ? getCurrentWindow().label === "menubar" : location.search === "?menubar";
-if (panel) document.documentElement.dataset["window"] = "menubar";
+// The same page is the app's window, the menu bar's panel and the notch.
+const label = inShell ? getCurrentWindow().label : location.search.slice(1);
+if (label === "menubar" || label === "notch") document.documentElement.dataset["window"] = label;
+
+// Before anything is drawn, the start-up error included. The notch is black, as the camera around it is.
+if (label === "notch") document.documentElement.dataset["theme"] = "dark";
+else followTheme();
 
 // The first banner asks macOS for permission, at the moment there is something to say.
 const say = (title: string, body: string) =>
@@ -49,7 +52,8 @@ async function launch() {
   try {
     Object.assign(daemon, await connection((command) => invoke(command)));
     const client = createClient(daemon);
-    if (panel) return root.render(<MenuBar client={client} menu={menu} reconnect={shell.reconnect} />);
+    if (label === "menubar") return root.render(<MenuBar client={client} menu={menu} reconnect={shell.reconnect} />);
+    if (label === "notch") return root.render(<Notch client={client} menu={menu} reconnect={shell.reconnect} notify={say} />);
     const app = (
       <MenuBarHost client={client} menu={menu}>
         {(inbound) => <App start="home" shell={shell} client={client} pickFolder={() => open({ directory: true, title: "Add a project folder" })} notify={say} inbound={inbound} />}

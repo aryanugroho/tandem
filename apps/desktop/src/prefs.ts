@@ -28,6 +28,20 @@ export function saveMenuBar(on: boolean) {
 }
 export const useMenuBar = () => useSyncExternalStore((heard) => (menuListeners.add(heard), () => void menuListeners.delete(heard)), menuBarOn);
 
+/** What the notch comes out for. */
+export type Alerts = { needs: boolean; plans: boolean; quota: boolean };
+const alertsKey = "tandem.alerts";
+export function alerts(): Alerts {
+  let found: Partial<Alerts> = {};
+  try {
+    found = (JSON.parse(localStorage.getItem(alertsKey) ?? "{}") as Partial<Alerts> | null) ?? {};
+  } catch {
+    // Edited by hand: everything on.
+  }
+  return { needs: found.needs !== false, plans: found.plans !== false, quota: found.quota !== false };
+}
+export const saveAlert = (name: keyof Alerts, on: boolean) => localStorage.setItem(alertsKey, JSON.stringify({ ...alerts(), [name]: on }));
+
 const macIsDark = () => window.matchMedia("(prefers-color-scheme: dark)");
 
 function paint() {
