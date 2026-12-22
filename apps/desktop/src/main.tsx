@@ -75,6 +75,8 @@ async function launch() {
       </StrictMode>,
     );
   } catch (error) {
+    // The notch is never seen at rest, so nobody can press Restart on it: it asks again by itself.
+    if (label === "notch") return void setTimeout(() => void launch(), 5000);
     root.render(<DaemonFailed error={String(error)} shell={shell} onRestarted={() => void launch()} />);
   }
 }

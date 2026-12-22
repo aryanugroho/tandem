@@ -13,17 +13,23 @@ type Need = Home["needs"][number];
 type Plan = Home["finished"][number];
 export type Alert = { key: string } & ({ kind: "need"; need: Need } | { kind: "plan"; plan: Plan } | { kind: "quota"; window: QuotaReading });
 
-/** The one thing to say now: what waits for the user first, then a finished plan, then a quota nearly gone. */
-export function alertFor(home: Home, quota: Quota, on: Alerts, seen: ReadonlySet<string>, since: number): Alert | undefined {
-  const all: Alert[] = [
+/** A window's reset time can move a little with each reading, so it is not part of what names it. */
+const lowKey = (window: QuotaReading) => `quota:${window.agent}:${window.kind}`;
+const low = (quota: Quota) => quota.windows.filter((window) => open(window) && filled(window) >= 0.8);
+
+/** Everything there is to say, in the order it is said: what waits for the user, a finished plan, a quota nearly gone. */
+function alertsIn(home: Home, quota: Quota, on: Alerts, since: number): Alert[] {
+  return [
     ...(on.needs ? [...home.needs].sort((a, b) => a.at - b.at).map((need): Alert => ({ key: need.id, kind: "need", need })) : []),
     // Only what finished while Tandem was running is news.
     ...(on.plans ? home.finished.filter((plan) => plan.at >= since).map((plan): Alert => ({ key: `${plan.sessionId}:${plan.at}`, kind: "plan", plan })) : []),
-    ...(on.quota
-      ? quota.windows.filter((window) => open(window) && filled(window) >= 0.8).map((window): Alert => ({ key: `${window.agent}:${window.kind}:${window.resetsAt}`, kind: "quota", window }))
-      : []),
+    ...(on.quota ? low(quota).map((window): Alert => ({ key: lowKey(window), kind: "quota", window })) : []),
   ];
-  return all.find((alert) => !seen.has(alert.key));
+}
+
+/** The one thing to say now. */
+export function alertFor(home: Home, quota: Quota, on: Alerts, seen: ReadonlySet<string>, since: number): Alert | undefined {
+  return alertsIn(home, quota, on, since).find((alert) => !seen.has(alert.key));
 }
 
 /** The alert in two lines, as a banner says it too. */
@@ -48,7 +54,12 @@ export function Notch({ client, menu, reconnect, notify }: { client: Client; men
   const fail = useCallback((cause: unknown) => setError((cause as Error).message), []);
   const read = useCallback(() => {
     void Promise.all([client.home(), client.quota()]).then(
-      ([home, quota]) => setNews({ home, quota }),
+      ([home, quota]) => {
+        setNews({ home, quota });
+        // A quota that filled up again after having room is news again.
+        const still = new Set(low(quota).map(lowKey));
+        setSeen((before) => new Set([...before].filter((key) => !key.startsWith("quota:") || still.has(key))));
+      },
       // The next look finds a daemon that was started again.
       () => void reconnect().catch(fail),
     );
@@ -63,7 +74,14 @@ export function Notch({ client, menu, reconnect, notify }: { client: Client; men
   const alert = news && alertFor(news.home, news.quota, alerts(), seen, since);
   const key = alert?.key;
   const dismiss = useCallback((gone: string) => setSeen((before) => new Set(before).add(gone)), []);
-  useEffect(() => menu.tucked(() => key && dismiss(key)), [menu, key, dismiss]);
+  // A click elsewhere puts away all there is to say, not only what is out: the menu bar keeps counting it.
+  useEffect(
+    () =>
+      menu.tucked(() => {
+        if (news) setSeen((before) => new Set([...before, ...alertsIn(news.home, news.quota, alerts(), since).map((each) => each.key)]));
+      }),
+    [menu, news, since],
+  );
   useEffect(() => {
     setError("");
     setArmed("");

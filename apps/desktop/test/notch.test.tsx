@@ -32,7 +32,7 @@ describe("what the notch says", () => {
     expect(say(all, ["a"])).toBe("q");
     expect(say(all, ["a", "q"])).toBe("s:20");
     expect(say({ ...all, needs: false })).toBe("s:20");
-    expect(say({ needs: false, plans: false, quota: true })).toMatch(/^Claude Code:five_hour:/);
+    expect(say({ needs: false, plans: false, quota: true })).toBe("quota:Claude Code:five_hour");
     expect(say({ needs: false, plans: false, quota: false })).toBeUndefined();
   });
 });
@@ -63,7 +63,9 @@ const disabled = () => screen.getByRole("button", { name: "Open in Tandem" }).cl
 
 describe("the notch", () => {
   it("stays out of sight with nothing to say", async () => {
-    const { menu } = setup(nothing);
+    const { menu, tuck } = setup(nothing);
+    // A click before the daemon has answered has nothing to put away.
+    tuck();
     await wait(3000);
     expect(menu.notchShow).not.toHaveBeenCalled();
     expect(screen.queryByRole("article")).toBeNull();
@@ -104,13 +106,25 @@ describe("the notch", () => {
     expect(screen.queryByRole("article")).toBeNull();
   });
 
-  it("is put away by a click elsewhere, and by opening Tandem", async () => {
-    const { menu, client, tuck } = setup({ ...nothing, needs: [need(), need({ id: "b", at: 4, command: "", kind: "plan", title: "Coordinator wants to start 2 threads" })] }, quiet, 0);
+  const plan = need({ id: "b", at: 4, command: "", kind: "plan", title: "Coordinator wants to start 2 threads" });
+
+  it("puts everything away at a click elsewhere, and only brings out what is new after it", async () => {
+    const { menu, now, tuck } = setup({ ...nothing, needs: [need(), question] }, quiet, 0);
     await wait();
     expect((screen.getByRole("article").closest(".notch-in") as HTMLElement).className).toContain("rounded-[20px]");
     tuck();
-    await wait(500);
+    await wait(200);
+    expect(menu.notchHide).toHaveBeenCalled();
+    await wait(3000);
+    expect(screen.queryByRole("article")).toBeNull();
+    now.home = { ...nothing, needs: [need(), question, plan] };
+    await wait(3000);
     expect(screen.getByRole("article").textContent).toContain("2 threads");
+  });
+
+  it("denies, or opens Tandem, on a request with no command to allow", async () => {
+    const { menu, client } = setup({ ...nothing, needs: [plan] });
+    await wait(500);
     expect(screen.queryByRole("button", { name: "Allow once" })).toBeNull();
     fireEvent.click(button("Deny"));
     expect(client.approve).toHaveBeenLastCalledWith("b", false);
@@ -118,9 +132,24 @@ describe("the notch", () => {
     expect(menu.open).toHaveBeenLastCalledWith({ sessionId: "s", projectId: "p", threadId: "t" });
     await wait(200);
     expect(menu.notchHide).toHaveBeenCalled();
-    // What was put away does not come back at the next look.
+  });
+
+  it("says a quota again only after it had room in between", async () => {
+    const { now } = setup(nothing, { ...quiet, windows: [low()] });
+    await wait();
+    expect(screen.getByRole("status")).toBeTruthy();
+    // The reset time moving is not news.
+    now.quota = { ...quiet, windows: [low({ resetsAt: Date.now() + 120_000 })] };
+    // In two steps: the page draws between them, so the way out gets its own clock.
+    await wait(4000);
+    await wait(200);
     await wait(3000);
-    expect(screen.queryByRole("article")).toBeNull();
+    expect(screen.queryByRole("status")).toBeNull();
+    now.quota = { ...quiet, windows: [low({ used: 0.1, resetsAt: Date.now() + 120_000 })] };
+    await wait(3000);
+    now.quota = { ...quiet, windows: [low({ resetsAt: Date.now() + 120_000 })] };
+    await wait(3000);
+    expect(screen.getByRole("status")).toBeTruthy();
   });
 
   it("says a finished plan and a low quota for four seconds each", async () => {
