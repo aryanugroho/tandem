@@ -222,7 +222,7 @@ function AddTask({ onAdd }: { onAdd(text: string): Promise<boolean> }) {
         if (await onAdd(text)) setText("");
       }}
     >
-      <input value={text} onChange={(event) => setText(event.target.value)} aria-label="Message this thread" placeholder="Message this thread" className="min-w-0 flex-1 rounded-radius-full bg-bg px-space-3 py-space-1 text-ui-meta" />
+      <input value={text} onChange={(event) => setText(event.target.value)} aria-label="Message this thread" placeholder="Message this thread" className="min-w-0 flex-1 rounded-radius-full bg-bg px-space-3 py-space-1" />
       <button type="submit" className="flex h-[26px] items-center rounded-radius-full bg-bg px-space-2 text-ui-meta">
         Add as a task
       </button>

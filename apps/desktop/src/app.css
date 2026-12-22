@@ -13,8 +13,18 @@ body {
   user-select: none;
 }
 /* The panels beside the chat give way in a small window, so the chat keeps room to read and type. */
-aside.shrink-0 {
-  max-width: 36vw;
+@media (width >= 900px) and (width < 1280px) {
+  aside.shrink-0 {
+    max-width: 36vw;
+  }
+}
+/* What is typed is never smaller than the text around it, whatever a label beside it says. */
+@layer base {
+  input,
+  textarea,
+  select {
+    font-size: var(--text-ui-body);
+  }
 }
 /* Only the rounded card shows: the window around it is see-through. */
 [data-window="menubar"] body,

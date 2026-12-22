@@ -178,8 +178,8 @@ function Diff({ hunks }: { hunks: Hunk[] }) {
               const sign = line[0];
               return (
                 <p key={index} className={`flex gap-space-2 px-space-2 ${sign === "+" ? "bg-ok-bg" : sign === "-" ? "bg-danger-bg" : ""}`}>
-                  <span className="w-[32px] shrink-0 text-right text-ink-2 select-none">{sign === "+" ? "" : before++}</span>
-                  <span className="w-[32px] shrink-0 text-right text-ink-2 select-none">{sign === "-" ? "" : after++}</span>
+                  <span className="w-[5ch] shrink-0 text-right text-ink-2 select-none">{sign === "+" ? "" : before++}</span>
+                  <span className="w-[5ch] shrink-0 text-right text-ink-2 select-none">{sign === "-" ? "" : after++}</span>
                   <span className="w-[8px] shrink-0 select-none">{sign}</span>
                   <span className="whitespace-pre">{line.slice(1)}</span>
                 </p>

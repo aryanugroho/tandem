@@ -97,6 +97,8 @@ const storedWidth = () => within(Number(localStorage.getItem(widthKey)) || usual
 export function Resizable({ children }: { children: ReactNode }) {
   const [width, setWidth] = useState(storedWidth);
   const from = useRef<{ x: number; width: number } | null>(null);
+  // In a small window it shows narrower than what was kept: moving starts from what shows.
+  const shown = () => Math.min(width, Math.max(200, window.innerWidth * 0.3));
   const keep = (next: number) => {
     setWidth(within(next));
     localStorage.setItem(widthKey, String(within(next)));
@@ -115,7 +117,7 @@ export function Resizable({ children }: { children: ReactNode }) {
         tabIndex={0}
         onPointerDown={(event) => {
           event.currentTarget.setPointerCapture(event.pointerId);
-          from.current = { x: event.clientX, width };
+          from.current = { x: event.clientX, width: shown() };
         }}
         onPointerMove={(event) => from.current && setWidth(within(from.current.width + event.clientX - from.current.x))}
         onLostPointerCapture={() => {
@@ -124,10 +126,10 @@ export function Resizable({ children }: { children: ReactNode }) {
         }}
         onDoubleClick={() => keep(usualWidth)}
         onKeyDown={(event) => {
-          if (event.key === "ArrowLeft") keep(width - 16);
-          if (event.key === "ArrowRight") keep(width + 16);
+          if (event.key === "ArrowLeft") keep(shown() - 16);
+          if (event.key === "ArrowRight") keep(shown() + 16);
         }}
-        className="absolute top-0 -right-[3px] z-10 h-full w-[6px] cursor-col-resize hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
+        className="absolute top-0 -right-[3px] z-[1] h-full w-[6px] cursor-col-resize hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
       />
     </div>
   );
