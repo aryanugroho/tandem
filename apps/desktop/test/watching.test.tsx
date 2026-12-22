@@ -48,8 +48,7 @@ function fake(list: WatchView[] = [], jobs: JobView[] = [], servers: McpItem[] =
     mcp: vi.fn(async (): Promise<McpList> => ({ servers, errors: [], coordinator: true, askAll: false, askReads: false })),
   };
   const onError = vi.fn();
-  const onClose = vi.fn();
-  return { client, onError, onClose, props: { client: client as unknown as Client, places, onClose, onError } };
+  return { client, onError, props: { client: client as unknown as Client, places, onError } };
 }
 
 describe("InboxCards", () => {
@@ -101,8 +100,6 @@ describe("WatchingPanel", () => {
     const { unmount } = render(<WatchingPanel {...empty.props} />);
     await screen.findByText("Nothing watched yet.");
     expect(screen.queryByRole("region", { name: "On a schedule" })).toBeNull();
-    await me.click(screen.getByRole("button", { name: "Close watching" }));
-    expect(empty.onClose).toHaveBeenCalled();
     unmount();
 
     const list = [watch("CI Watch", { checking: true }), watch("Files", { kind: "changes", hat: null }), watch("Sentry", { kind: "sentry", projectId: "p2", enabled: false, error: "no signal" })];

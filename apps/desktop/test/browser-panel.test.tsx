@@ -11,16 +11,16 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-type Spies = { onOpen: Mock<(url: string) => void>; onSend: Mock<(text: string) => Promise<boolean>>; onClose: Mock<() => void>; seen: BrowserState[] };
+type Spies = { onOpen: Mock<(url: string) => void>; onSend: Mock<(text: string) => Promise<boolean>>; seen: BrowserState[] };
 
 function Harness({ spies, start = emptyBrowser, full = false, running = false }: { spies: Spies; start?: BrowserState; full?: boolean; running?: boolean }) {
   const [state, setState] = useState(start);
   spies.seen.push(state);
-  return <BrowserPanel state={state} onChange={setState} tabs={<span>tabs</span>} full={full} running={running} onClose={spies.onClose} onOpen={spies.onOpen} onSend={spies.onSend} />;
+  return <BrowserPanel state={state} onChange={setState} tabs={<span>tabs</span>} full={full} running={running} onOpen={spies.onOpen} onSend={spies.onSend} />;
 }
 
 const show = (props: Partial<Parameters<typeof Harness>[0]> = {}) => {
-  const spies: Spies = { onOpen: vi.fn(), onSend: vi.fn(async () => true), onClose: vi.fn(), seen: [] };
+  const spies: Spies = { onOpen: vi.fn(), onSend: vi.fn(async () => true), seen: [] };
   render(<Harness spies={spies} {...props} />);
   return { spies, me: userEvent.setup() };
 };
@@ -232,16 +232,14 @@ describe("the Browser tab", () => {
     expect(button("Send to coordinator").disabled).toBe(true);
   });
 
-  it("shows an address it cannot read as nothing to show, and closes", async () => {
-    const { me, spies } = show({ start: at("ftp://nope/") });
+  it("shows an address it cannot read as nothing to show", () => {
+    show({ start: at("ftp://nope/") });
     expect(screen.queryByTitle("Page")).toBeNull();
     screen.getByText("This page is not on this Mac, so Tandem does not show it here.");
-    await me.click(button("Close browser"));
-    expect(spies.onClose).toHaveBeenCalled();
   });
 
-  it("has no close button of its own in a small window, where the tabs are the way back", () => {
+  it("fills a small window", () => {
     show({ full: true });
-    expect(screen.queryByRole("button", { name: "Close browser" })).toBeNull();
+    expect(screen.getByRole("complementary", { name: "Browser" }).className).not.toContain("border-l");
   });
 });

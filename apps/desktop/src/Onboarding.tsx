@@ -53,9 +53,9 @@ export function FirstRun({ children, ...props }: Props & { children: ReactNode }
   };
   return (
     <div className="flex h-screen flex-col bg-ground">
-      <header data-tauri-drag-region className="relative flex h-[48px] shrink-0 items-center justify-center gap-space-4">
+      <header data-tauri-drag-region className="relative flex h-[44px] shrink-0 items-center justify-center gap-space-4">
         {/* It cannot be skipped, but it can be closed; Settings has a way back to it. */}
-        <button type="button" aria-label="Close setup" onClick={finish} className="absolute top-space-3 right-space-4 flex size-[28px] items-center justify-center rounded-radius-full text-ink-2">
+        <button type="button" aria-label="Close setup" onClick={finish} className="absolute top-space-2 right-space-4 flex size-[28px] items-center justify-center rounded-radius-full text-ink-2">
           <X size={16} aria-hidden="true" />
         </button>
         {step > 0 && (

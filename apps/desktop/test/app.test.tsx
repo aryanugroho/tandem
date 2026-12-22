@@ -241,7 +241,7 @@ describe("the app", () => {
     );
     expect(screen.queryByText("start_threads")).toBeNull();
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("tandem");
-    expect(screen.getByText("/code/tandem")).toBeTruthy();
+    expect(screen.getByTitle("/code/tandem")).toBeTruthy();
     expect(screen.getByRole("status").textContent).toBe("Working");
 
     fake.emit(
@@ -309,9 +309,9 @@ describe("the app", () => {
     await me.click(within(panel).getByRole("button", { name: /Trace/ }));
     expect(within(panel).getByText("It overwrites.")).toBeTruthy();
     await me.click(within(panel).getByRole("button", { name: "All threads" }));
-    await me.click(within(panel).getByRole("button", { name: "Close threads" }));
+    await me.click(screen.getByRole("button", { name: "Side panel" }));
     expect(screen.queryByRole("complementary")).toBeNull();
-    await me.click(screen.getByRole("button", { name: "Show threads" }));
+    await me.click(screen.getByRole("button", { name: "Side panel" }));
     expect(screen.getByRole("complementary")).toBeTruthy();
 
     // While it works, Enter does not send a second message and the button stops the turn.
@@ -600,7 +600,7 @@ describe("the app", () => {
     expect(screen.getByText("No projects yet")).toBeTruthy();
     await me.click(await screen.findByRole("button", { name: "old chat" }));
     expect(await screen.findByRole("button", { name: "Approve plan" })).toBeTruthy();
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Chat");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("old chat");
     await me.click(screen.getByRole("button", { name: "Reject" }));
     expect(fake.client.approve).toHaveBeenCalledWith("p", false);
 
@@ -623,7 +623,7 @@ describe("the app", () => {
     // Leaving while a read is in flight keeps the old conversation out of the new chat.
     let release: (events: StoredEvent[]) => void = () => {};
     fake.client.events.mockImplementationOnce(() => new Promise((resolve) => (release = resolve)));
-    await me.click(screen.getByRole("button", { name: "old chat" }));
+    await me.click(within(screen.getByRole("navigation")).getByRole("button", { name: "old chat" }));
     await me.click(screen.getByRole("button", { name: "New chat" }));
     await act(async () => release([...fake.log]));
     expect(screen.queryByRole("log")).toBeNull();
@@ -960,13 +960,13 @@ describe("Tandem Bot", () => {
     await me.click(await screen.findByRole("button", { name: "Tandem Bot" }));
     await screen.findByRole("combobox", { name: "Scope" });
     // With the panel closed, the jobs do not bring its button back.
-    await me.click(screen.getByRole("button", { name: "Close watching" }));
+    await me.click(screen.getByRole("button", { name: "Side panel" }));
     fake.client.jobs.mockRejectedValueOnce(new Error("no jobs today"));
     await me.click(screen.getByRole("button", { name: "Jobs" }));
     expect((await screen.findByRole("alert")).textContent).toContain("no jobs today");
     await screen.findByText(/No jobs yet/);
     expect(screen.queryByRole("combobox", { name: "Scope" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Show threads" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Side panel" })).toBeNull();
     expect(screen.getByRole("button", { name: "Jobs" }).getAttribute("aria-current")).toBe("page");
     await me.click(screen.getByRole("button", { name: "Chat" }));
     await screen.findByRole("combobox", { name: "Scope" });
@@ -1013,8 +1013,8 @@ describe("Tandem Bot", () => {
     await vi.waitFor(() => expect(screen.queryByRole("region", { name: "Brief" })).toBeNull());
     // The watching panel is beside the chat, and closes.
     expect(screen.getByRole("complementary", { name: "Watching" })).toBeTruthy();
-    await me.click(screen.getByRole("button", { name: "Close watching" }));
-    await me.click(screen.getByRole("button", { name: "Show watching" }));
+    await me.click(screen.getByRole("button", { name: "Side panel" }));
+    await me.click(screen.getByRole("button", { name: "Side panel" }));
     screen.getByRole("complementary", { name: "Watching" });
   });
 
@@ -3518,7 +3518,7 @@ describe("minimized sidebar", () => {
   it("keeps every way in, stays minimized and expands again", async () => {
     localStorage.clear();
     const { me, nav } = await start();
-    await me.click(nav().getByRole("button", { name: "Minimize sidebar" }));
+    await me.click(screen.getByRole("button", { name: "Minimize sidebar" }));
     expect(localStorage.getItem("tandem.miniSidebar")).toBe("1");
     await me.click(nav().getByRole("button", { name: "tandem, 1 waiting" }));
     screen.getByRole("heading", { name: "New chat", level: 1 });
@@ -3533,9 +3533,9 @@ describe("minimized sidebar", () => {
     await me.click(nav().getByRole("button", { name: "Settings" }));
     screen.getByRole("heading", { name: "Settings", level: 1 });
     await me.click(screen.getByRole("button", { name: /^Back/ }));
-    await me.click(nav().getByRole("button", { name: "Expand sidebar" }));
+    await me.click(screen.getByRole("button", { name: "Expand sidebar" }));
     expect(localStorage.getItem("tandem.miniSidebar")).toBe("");
-    nav().getByRole("button", { name: "Minimize sidebar" });
+    screen.getByRole("button", { name: "Minimize sidebar" });
     localStorage.clear();
   });
 
@@ -3777,7 +3777,6 @@ describe("small window", () => {
     current(/Chat/);
     await me.click(views().getByRole("button", { name: /Threads/ }));
     const panel = () => within(screen.getByRole("complementary", { name: "Threads" }));
-    expect(panel().queryByRole("button", { name: "Close threads" })).toBeNull();
     expect(chat()).not.toBeNull();
     await me.click(panel().getByRole("button", { name: "Back to the chat" }));
     expect(screen.queryByRole("complementary", { name: "Threads" })).toBeNull();
@@ -4060,7 +4059,7 @@ describe("artifacts", () => {
     await me.click(panel().getByRole("button", { name: /^Threads/ }));
     screen.getByRole("complementary", { name: "Threads" });
     await me.click(tab(/^Artifacts/));
-    await me.click(panel().getByRole("button", { name: "Close artifacts" }));
+    await me.click(screen.getByRole("button", { name: "Side panel" }));
     expect(screen.queryByRole("complementary", { name: "Artifacts" })).toBeNull();
   });
 
@@ -4088,7 +4087,7 @@ describe("artifacts", () => {
     fake.client.openLink.mockRejectedValueOnce(new Error("no browser"));
     await me.click(panel.getAllByRole("button", { name: "Open in browser" })[0]!);
     await screen.findByText("no browser");
-    await me.click(panel.getByRole("button", { name: "Close browser" }));
+    await me.click(screen.getByRole("button", { name: "Side panel" }));
     expect(screen.queryByRole("complementary", { name: "Browser" })).toBeNull();
     await fake.finish();
   });
@@ -4147,7 +4146,6 @@ describe("artifacts", () => {
       await me.click(views.getByRole("button", { name: "Artifacts" }));
       const panel = within(screen.getByRole("complementary", { name: "Artifacts" }));
       expect(views.getByRole("button", { name: "Artifacts" }).getAttribute("aria-current")).toBe("page");
-      expect(panel.queryByRole("button", { name: "Close artifacts" })).toBeNull();
       await me.click(panel.getByRole("button", { name: "Back to the chat" }));
       expect(screen.queryByRole("complementary", { name: "Artifacts" })).toBeNull();
       await me.click(screen.getByRole("button", { name: "Use as they are" }));
@@ -4169,7 +4167,6 @@ describe("artifacts", () => {
       await me.click(views.getByRole("button", { name: "Browser" }));
       expect(views.getByRole("button", { name: "Browser" }).getAttribute("aria-current")).toBe("page");
       const panel = within(screen.getByRole("complementary", { name: "Browser" }));
-      expect(panel.queryByRole("button", { name: "Close browser" })).toBeNull();
       await me.type(panel.getByRole("textbox", { name: "Address" }), "localhost:5173{Enter}");
       await me.click(panel.getByRole("button", { name: "Comment" }));
       fireEvent.mouseDown(panel.getByTestId("marks"), { clientX: 0, clientY: 0 });

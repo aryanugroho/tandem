@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Check, ChevronLeft, CircleAlert, GitBranch, MessageCircle, X } from "@wonderblok/icons/react";
+import { Check, ChevronLeft, CircleAlert, GitBranch, MessageCircle } from "@wonderblok/icons/react";
 import { useState } from "react";
 import type { Background } from "./api.ts";
 import { BrandMark, modelName, StateIcon, StepRow, stateLabel } from "./parts.tsx";
@@ -341,11 +341,6 @@ export function ThreadsPanel({ threads, selected, model, now, full, tabs, backgr
           {/* In a small window the tab above already names the list. */}
           <header className={`flex h-[48px] shrink-0 items-center justify-between px-space-3 ${full ? "sr-only" : ""}`}>
             {tabs}
-            {!full && (
-              <button type="button" aria-label="Close threads" onClick={onClose} className="flex size-[28px] items-center justify-center">
-                <X size={16} />
-              </button>
-            )}
           </header>
           <div className="flex flex-col gap-space-4 overflow-y-auto px-space-4 pt-space-1 pb-space-4">
             {threads.length === 0 && !background?.waiting.length && <p className="text-ui-meta text-ink-2">Threads the coordinator starts show up here.</p>}
