@@ -854,7 +854,7 @@ describe("the app", () => {
 
   it("adds a project from a picked folder", async () => {
     const fake = fakeClient({ projects: vi.fn(async () => [project, { ...project, id: "p2", name: "new-app" }]) });
-    const picked: (string | null)[] = [null, "/code/new-app/", "/code/new-app"];
+    const picked: (string | null)[] = [null, "/code/new-app/", "/code/new-app", "/code/from-the-box"];
     const me = userEvent.setup();
     render(<App client={fake.client} pickFolder={async () => picked.shift()!} />);
     const add = screen.getByRole("button", { name: "Add project folder" });
@@ -866,6 +866,16 @@ describe("the app", () => {
     fake.client.addProject.mockRejectedValueOnce(new Error("name taken"));
     await me.click(add);
     expect((await screen.findByRole("alert")).textContent).toBe("name taken");
+    // The box's own picker takes a project, none, or a new folder.
+    const chip = screen.getByRole("combobox", { name: "Start in" });
+    await me.selectOptions(chip, "");
+    expect(chip).toHaveProperty("value", "");
+    await me.selectOptions(chip, "p1");
+    expect(chip).toHaveProperty("value", "p1");
+    fake.client.addProject.mockRejectedValueOnce(new Error("not that one"));
+    await me.selectOptions(chip, "Add project…");
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("not that one"));
+    expect(fake.client.addProject).toHaveBeenLastCalledWith("from-the-box", "/code/from-the-box");
   });
 
   it("shows the daemon's errors", async () => {
@@ -3582,6 +3592,21 @@ describe("small window", () => {
     resize(1200);
     screen.getByRole("navigation", { name: "Conversations" });
     expect(screen.queryByRole("button", { name: /^Show sidebar/ })).toBeNull();
+  });
+
+  it("leaves the bot's jobs for its chat in a small window", async () => {
+    window.innerWidth = 1200;
+    const me = userEvent.setup();
+    const fake = fakeClient();
+    fake.client.session.mockImplementation(async () => ({ running: false, messages: [], bot: true }));
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.click(await screen.findByRole("button", { name: "Tandem Bot" }));
+    await me.click(await screen.findByRole("button", { name: "Jobs" }));
+    expect(screen.queryByRole("textbox")).toBeNull();
+    resize(480);
+    await me.click(within(screen.getByRole("navigation", { name: "Views" })).getByRole("button", { name: /Chat/ }));
+    screen.getByRole("textbox");
+    resize(1200);
   });
 
   it("takes turns between the chat, its threads and a diff", async () => {

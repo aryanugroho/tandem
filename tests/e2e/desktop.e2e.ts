@@ -207,6 +207,10 @@ describe("the desktop UI, end to end", () => {
     await page.getByRole("main").getByRole("button", { name: /^New chat/ }).click();
     await page.getByRole("combobox").selectOption({ label: "restore-app" });
     await shot("new-chat");
+    // A popup opened and closed first: attaching after it once lost the files.
+    await page.locator("button[aria-expanded]", { hasText: /Anthropic/ }).click();
+    await page.getByRole("dialog", { name: "Model" }).waitFor();
+    await page.keyboard.press("Escape");
     // A screenshot goes with the first message: a chip with its picture while it waits, and in the conversation after.
     const onePixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAwS2OUAAAAABJRU5ErkJggg==", "base64");
     await page.getByLabel("Attach files").setInputFiles({ name: "restore-notes.png", mimeType: "image/png", buffer: onePixel });

@@ -1,6 +1,6 @@
 import type { Project, SessionSummary, StoredEvent } from "@tandem/store";
 import type { Artifact, Home, Quota, QuotaReading } from "@tandem/core";
-import { ArrowDown, ArrowLeft, ChevronDown, LoaderCircle, MessageCircle, PanelLeft, PanelRight, Search } from "@wonderblok/icons/react";
+import { ArrowDown, ArrowLeft, ChevronDown, LoaderCircle, MessageCircle, PanelLeft, PanelRight, Search, Shield } from "@wonderblok/icons/react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { type HatName, shouldTell } from "@tandem/core";
 import type { Background, Client, InboxCard, JobView, RuntimeChoice } from "./api.ts";
@@ -21,6 +21,7 @@ import { type SettingsPage, SettingsNav, SettingsScreen } from "./Settings.tsx";
 import { QuotaMonitor } from "./QuotaMonitor.tsx";
 import { Sidebar } from "./Sidebar.tsx";
 import { ThreadsPanel } from "./Threads.tsx";
+import { ProjectChip } from "./parts.tsx";
 import { ArtifactsPanel, FoundCard, type PanelTab, PanelTabs } from "./Artifacts.tsx";
 import { type PreviewTarget, PreviewPanel } from "./Preview.tsx";
 import { type FileOpener, SourcesPanel } from "./Sources.tsx";
@@ -505,6 +506,14 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
       )}
       <Composer
         placeholder={atBot ? `Tell ${botName} what to keep an eye on, or hand it a task` : undefined}
+        // A chat that exists stays in its project; the bot has a chat for each scope, and this picks which.
+        project={
+          atBot ? (
+            <ProjectChip label="Scope" none="All projects" value={projectId} projects={projects} onPick={openBot} />
+          ) : sessionId ? undefined : (
+            <ProjectChip label="Start in" none="No project" value={projectId} projects={projects} onPick={setProjectId} onAdd={() => void addProject().catch(fail)} />
+          )
+        }
         // The bot runs on the native runtime only, so there is nothing to choose.
         runtimes={atBot ? [] : runtimes}
         runtime={atBot ? "" : runtime}
@@ -759,8 +768,8 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
             </button>
           </header>
         ) : (
-          <header data-tauri-drag-region className="flex h-[48px] shrink-0 items-center gap-space-1 pr-space-3 pl-space-4">
-            <h1 className="text-ui-strong">
+          <header data-tauri-drag-region className="@container flex h-[48px] shrink-0 items-center gap-space-1 pr-space-3 pl-space-4">
+            <h1 className="whitespace-nowrap text-ui-strong">
           {atBot && !settings ? (
                 "Tandem Bot"
               ) : atHome && !settings ? (
@@ -780,35 +789,25 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
             </h1>
             {atBot && !settings ? (
               <>
-                {!onJobs && (
-                  <select
-                    aria-label="Scope"
-                    value={projectId ?? ""}
-                    onChange={(event) => openBot(event.target.value || null)}
-                    className="ml-space-2 h-[26px] rounded-radius-md border border-line bg-surface px-space-2"
-                  >
-                    <option value="">All projects</option>
-                    {projects.map((candidate) => (
-                      <option key={candidate.id} value={candidate.id}>
-                        {candidate.name}
-                      </option>
-                    ))}
-                  </select>
-                )}
-                {([["Chat", false], ["Jobs", true]] as const).map(([name, jobs]) => (
-                  <button key={name} type="button" aria-current={onJobs === jobs ? "page" : undefined} onClick={() => setOnJobs(jobs)} className={`h-[26px] rounded-radius-md px-space-2 ${onJobs === jobs ? "bg-bg text-ui-strong" : "text-ink-2"}`}>
-                    {name}
-                  </button>
-                ))}
-                <button type="button" onClick={() => setSettings({ projectId: null, app: "bot" })} className="h-[26px] rounded-radius-md px-space-2 text-ink-2">
-                  Rules
-                </button>
-                <p className="truncate text-ui-meta text-ink-2">Runs on this Mac while Tandem is open</p>
+                <div className="ml-space-2 flex shrink-0 gap-[2px] rounded-radius-md bg-bg p-[2px]">
+                  {([["Chat", false], ["Jobs", true]] as const).map(([name, jobs]) => (
+                    <button key={name} type="button" aria-current={onJobs === jobs ? "page" : undefined} onClick={() => setOnJobs(jobs)} className={`h-[24px] rounded-radius-md px-space-3 ${onJobs === jobs ? "bg-surface text-ui-strong" : "text-ink-2"}`}>
+                      {name}
+                    </button>
+                  ))}
+                </div>
+                <p className="ml-auto truncate pl-space-2 text-ui-meta text-ink-2 @max-[560px]:invisible">Runs on this Mac while Tandem is open</p>
               </>
             ) : (
               <p className="truncate text-ui-meta text-ink-2">{!settings && sessionId && project?.folders[0] && tilde(project.folders[0].path)}</p>
             )}
-            <p className="ml-auto text-ui-meta text-ink-2">{!settings && view.tokens > 0 && `${spent(view.cost)} · ${compactCount(view.tokens)} tokens`}</p>
+            <p className={`pl-space-2 text-ui-meta text-ink-2 ${atBot && !settings ? "truncate @max-[560px]:invisible" : "ml-auto shrink-0 whitespace-nowrap"}`}>{!settings && view.tokens > 0 && `${spent(view.cost)} · ${compactCount(view.tokens)} tokens`}</p>
+            {atBot && !settings && (
+              <button type="button" onClick={() => setSettings({ projectId: null, app: "bot" })} className="flex h-[26px] shrink-0 items-center gap-space-1 rounded-radius-md border border-line px-space-2">
+                <Shield size={14} aria-hidden="true" />
+                Rules
+              </button>
+            )}
             {!settings && !panel && !(atBot && onJobs) && (
               <button type="button" aria-label={atBot && !onThreads ? "Show watching" : "Show threads"} onClick={() => setPanel(true)} className="flex size-[26px] items-center justify-center">
                 <PanelRight size={16} />
@@ -832,6 +831,7 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
                 aria-label={!wanted && waitingHere ? "Chat, waiting for you" : undefined}
                 aria-current={current ? "page" : undefined}
                 onClick={() => {
+                  setOnJobs(false);
                   setOnThreads(Boolean(wanted));
                   if (wanted) setTab(wanted);
                   setReviewing(null);
@@ -1028,21 +1028,6 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
                   {project ? `In ${project.name} I can use its instructions and threads for code.` : "A plain chat, without a project."}
                 </p>
               </div>
-              <label className="flex items-center gap-space-2 text-ui-meta text-ink-2">
-                Start in
-                <select
-                  value={projectId ?? ""}
-                  onChange={(event) => setProjectId(event.target.value || null)}
-                  className="h-[26px] rounded-radius-md border border-line bg-surface px-space-2 text-ui-body text-ink"
-                >
-                  <option value="">No project</option>
-                  {projects.map((candidate) => (
-                    <option key={candidate.id} value={candidate.id}>
-                      {candidate.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
               {alert}
               {foundCard}
               {composer}

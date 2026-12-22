@@ -1,6 +1,6 @@
 import { maxAttachmentsPerMessage } from "@tandem/core";
 import { ArrowUp, Check, Cpu, GitBranch, Laptop, Moon, Paperclip, Square } from "@wonderblok/icons/react";
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import type { Client, RuntimeChoice } from "./api.ts";
 import { makers } from "./Agents.tsx";
 import { attachable, PendingChip } from "./Attachments.tsx";
@@ -23,7 +23,7 @@ type Models = {
   onManageProviders(): void;
   onError(cause: unknown): void;
 };
-type Props = Runtimes & Models & { running: boolean; placeholder?: string | undefined; /** `clear` empties the box once the files are safely with the daemon; until then a failure leaves them to try again. */
+type Props = Runtimes & Models & { running: boolean; placeholder?: string | undefined; /** Picks the project, in the box, where one can still be picked. */ project?: ReactNode; /** `clear` empties the box once the files are safely with the daemon; until then a failure leaves them to try again. */
   onSend(text: string, files: File[], clear: () => void): void; onStop(): void };
 
 function WhereThreadsRun({ runtimes, runtime, onRuntime, open, setOpen }: Runtimes & { open: boolean; setOpen(open: boolean): void }) {
@@ -34,7 +34,7 @@ function WhereThreadsRun({ runtimes, runtime, onRuntime, open, setOpen }: Runtim
   ] as const;
   const box = useDismiss<HTMLSpanElement>(open, () => setOpen(false));
   return (
-    <span ref={box} className="relative" onKeyDown={(event) => event.key === "Escape" && setOpen(false)}>
+    <span ref={box} onKeyDown={(event) => event.key === "Escape" && setOpen(false)}>
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex items-center gap-space-1 text-ui-meta text-ink-2">
         <Laptop size={12} aria-hidden="true" />
         {chosen ? `This Mac · ${chosen.name}` : "This Mac"}
@@ -43,7 +43,7 @@ function WhereThreadsRun({ runtimes, runtime, onRuntime, open, setOpen }: Runtim
         <div
           role="dialog"
           aria-label="Where threads run"
-          className="absolute bottom-[32px] left-0 flex w-[440px] max-w-[calc(100vw-48px)] flex-col gap-space-3 rounded-radius-ml border border-line bg-surface p-space-3 shadow-lg"
+          className="absolute bottom-full left-0 z-10 mb-space-2 flex w-[440px] max-w-[calc(100vw-48px)] flex-col gap-space-3 rounded-radius-ml border border-line bg-surface p-space-3 shadow-lg"
         >
           <p className="text-ui-meta text-ink-2">Where threads run</p>
           <div className="flex flex-col gap-space-2 rounded-radius-md bg-accent-bg p-space-3">
@@ -100,7 +100,7 @@ function WhereThreadsRun({ runtimes, runtime, onRuntime, open, setOpen }: Runtim
   );
 }
 
-export function Composer({ client, model, coordinator, onModel, onManageProviders, onError, running, placeholder = "Ask the coordinator, or start threads", onSend, onStop, ...where }: Props) {
+export function Composer({ client, model, coordinator, onModel, onManageProviders, onError, running, placeholder = "Ask the coordinator, or start threads", project, onSend, onStop, ...where }: Props) {
   const [text, setText] = useState("");
   const [menu, setMenu] = useState<"model" | "where" | null>(null);
   const choosing = menu === "model";
@@ -113,7 +113,11 @@ export function Composer({ client, model, coordinator, onModel, onManageProvider
   const agent = kind === "agent" ? where.runtimes.find((each) => each.id === agentId) : undefined;
   // Its name, as the agent gives it ("Opus 5.6" for "opus").
   const offered = useAgentModels(client, agent?.installed && agentModel ? agentId : "", onError)[agentId]?.models.find((each) => each.id === agentModel)?.name;
-  const add = (more: FileList | File[]) => setFiles((known) => [...known, ...more].slice(0, maxAttachmentsPerMessage));
+  const add = (more: FileList | File[]) => {
+    // Copied now: emptying the file input empties its list, maybe before React reads it.
+    const added = [...more];
+    setFiles((known) => [...known, ...added].slice(0, maxAttachmentsPerMessage));
+  };
   const send = () => {
     if (running || text.trim() === "") return;
     onSend(text.trim(), files, () => {
@@ -159,8 +163,9 @@ export function Composer({ client, model, coordinator, onModel, onManageProvider
         }}
         className="field-sizing-content max-h-[160px] resize-none bg-transparent select-text outline-none! placeholder:text-ink-2"
       />
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-space-3 px-space-1 text-ui-small">
+      {/* The popups hang off the whole row, so a button further along does not push them off the window. */}
+      <div className="relative flex items-center justify-between">
+        <div className="flex flex-wrap items-center gap-space-3 px-space-1 text-ui-small">
           <input
             ref={picker}
             type="file"
@@ -176,7 +181,8 @@ export function Composer({ client, model, coordinator, onModel, onManageProvider
           <button type="button" aria-label="Attach" onClick={() => picker.current!.click()} className="flex size-[22px] items-center justify-center text-ink-2">
             <Paperclip size={14} aria-hidden="true" />
           </button>
-          <span ref={chooser} className="relative" onKeyDown={(event) => event.key === "Escape" && setChoosing(false)}>
+          {project}
+          <span ref={chooser} onKeyDown={(event) => event.key === "Escape" && setChoosing(false)}>
             <button type="button" aria-expanded={choosing} onClick={() => setChoosing(!choosing)} className="flex items-center gap-space-1">
               <BrandMark model={kind === "agent" ? `${makers[agentId]}:` : model} />
               {kind === "agent" ? (offered ?? (agentModel || "Default model")) : modelName(model)}
@@ -211,7 +217,7 @@ export function Composer({ client, model, coordinator, onModel, onManageProvider
           aria-label={running ? "Stop" : "Send"}
           disabled={!running && text.trim() === ""}
           onClick={running ? onStop : send}
-          className="flex size-[26px] items-center justify-center rounded-radius-full bg-primary text-on-primary disabled:opacity-40"
+          className="flex size-[26px] shrink-0 items-center justify-center rounded-radius-full bg-primary text-on-primary disabled:opacity-40"
         >
           {running ? <Square size={12} /> : <ArrowUp size={14} />}
         </button>
