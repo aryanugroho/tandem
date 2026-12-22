@@ -4,11 +4,11 @@ import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 
 import { commandResult, duration, type Step, type ThreadState } from "./view.ts";
 
 /** The vendor of a "vendor:model" spec, as its mark. Vendors without one show nothing. */
-export function BrandMark({ model }: { model: string }) {
+export function BrandMark({ model, size = "size-[12px]" }: { model: string; size?: string }) {
   const mark = brandMarks[model.split(":")[0]!];
   if (!mark) return null;
   return (
-    <svg viewBox="0 0 24 24" className="size-[12px] shrink-0" aria-hidden="true">
+    <svg viewBox="0 0 24 24" className={`${size} shrink-0`} aria-hidden="true">
       <path d={mark.path} fill={mark.color} />
     </svg>
   );

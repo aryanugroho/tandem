@@ -947,7 +947,7 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
         return sendJson(response, 200, mcp.list(null));
       case "GET projects/:id/mcp":
         return sendJson(response, 200, mcp.list(id!));
-      // toggle, settings, add, remove, test and check. A client that leaves stops what was started for it.
+      // toggle, settings, add, remove, test, check and the catalog. A client that leaves stops what was started for it.
       case "POST mcp/:id": {
         const body = await readBody(request);
         const gone = new AbortController();

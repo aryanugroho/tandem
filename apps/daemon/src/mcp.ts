@@ -20,6 +20,8 @@ import {
 } from "@tandem/agent";
 import type { Store } from "@tandem/store";
 import { redact, showCommand } from "@tandem/tools";
+import { type CatalogEntry, createCatalog, identityOf, isSetUp, picks } from "./catalog.ts";
+import { secretShape } from "./mcp-keychain.ts";
 import { HttpError } from "./server.ts";
 
 export type McpStatus = "connected" | "failed" | "sign-in" | "off" | "unknown";
@@ -94,9 +96,20 @@ function fromForm(body: Record<string, unknown>): McpAdded {
   return { name, projectId: typeof body["projectId"] === "string" ? body["projectId"] : null, command, url, env, token };
 }
 
-type Options = { file: string; host: McpHost; store: Store; storageRoot: string; browse?: (url: string) => unknown };
+type Options = {
+  file: string;
+  host: McpHost;
+  store: Store;
+  storageRoot: string;
+  browse?: (url: string) => unknown;
+  /** Reaches the MCP Registry. */
+  fetch: typeof fetch;
+  /** Keeps a key pasted in the review. Absent, there is no Keychain to write. */
+  saveSecret?: (name: string, value: string) => void;
+};
 
-export function createMcpService({ file, host, store, storageRoot, browse }: Options) {
+export function createMcpService({ file, host, store, storageRoot, browse, fetch: send, saveSecret }: Options) {
+  const catalog = createCatalog(send);
   // What the last connection to each definition showed. Gone with the daemon.
   const seen = new Map<string, Seen>();
   // Tool lists kept so a server starts only when it is used.
@@ -171,9 +184,9 @@ export function createMcpService({ file, host, store, storageRoot, browse }: Opt
     ...(add ? [value] : []),
   ];
 
-  async function tryServer(server: McpServer, projectId: string | null, signal: AbortSignal): Promise<Seen> {
+  async function tryServer(server: McpServer, projectId: string | null, signal: AbortSignal, using: McpHost = host): Promise<Seen> {
     try {
-      const connection = await connectMcp(server, { host, folders: foldersOf(projectId), signal });
+      const connection = await connectMcp(server, { host: using, folders: foldersOf(projectId), signal });
       await connection.close();
       cache.set(serverKey(server), connection.tools);
       return { status: "connected", tools: tools(connection.tools), error: "" };
@@ -182,6 +195,53 @@ export function createMcpService({ file, host, store, storageRoot, browse }: Opt
       const failed = error as Error & { signIn?: boolean };
       return { status: failed.signIn ? "sign-in" : "failed", tools: [], error: failed.message };
     }
+  }
+
+  /** Every server of the user's own, to tell which entries they already have. A repository's are not theirs. */
+  const own = (settings: McpSettings, projectId: string | null) => [
+    ...find(settings, projectId).servers.filter((server) => server.scope !== "repo"),
+    ...(projectId === null ? settings.added.map(addedServer) : []),
+  ];
+
+  const described = (entry: CatalogEntry, servers: McpServer[]) => ({
+    name: entry.name,
+    about: entry.about,
+    supported: entry.options.length > 0,
+    added: entry.options.some((option) => isSetUp(servers, identityOf(option))),
+  });
+
+  /** A reviewed entry as the server it would add, with the keys pasted for it. */
+  async function reviewed(body: Record<string, unknown>, projectId: string | null, signal: AbortSignal) {
+    const entry = await catalog.entry(String(body["name"]), String(body["version"]), signal);
+    const option = entry.options.find((each) => each.kind === body["kind"]);
+    if (!option || (option.url ?? option.command.join(" ")) !== body["line"]) throw new HttpError(409, "this entry changed; open the review again");
+    const values = (body["values"] ?? {}) as Record<string, unknown>;
+    const reuse = Array.isArray(body["reuse"]) ? body["reuse"] : [];
+    const pasted = new Map<string, string>();
+    const used = option.keys.filter(({ env, name, required }) => {
+      const value = values[env];
+      if (typeof value === "string" && value !== "") {
+        if (!secretShape.test(value)) throw new HttpError(400, `${env} cannot hold spaces, quotes or backslashes`);
+        pasted.set(name, value);
+        return true;
+      }
+      // A key saved for another server is sent only when the user says so.
+      if (reuse.includes(env) && host.secret(name) !== undefined) return true;
+      if (required) throw new HttpError(400, `this server needs ${env}`);
+      return false;
+    });
+    const local = option.kind === "local";
+    const added: McpAdded = {
+      name: entry.title,
+      projectId,
+      command: option.command,
+      url: option.url,
+      env: local ? used.map((key) => key.env) : [],
+      as: local ? Object.fromEntries(used.map((key) => [key.env, key.name])) : {},
+      token: local ? null : (used[0]?.name ?? null),
+      registry: entry.name,
+    };
+    return { added, pasted, identity: identityOf(option) };
   }
 
   const projectIn = (body: Record<string, unknown>) => (typeof body["projectId"] === "string" ? body["projectId"] : null);
@@ -246,6 +306,10 @@ export function createMcpService({ file, host, store, storageRoot, browse }: Opt
           if (!server) throw new HttpError(404, "only servers added in Tandem can be removed");
           change((settings) => {
             settings.added = settings.added.filter((other) => addedServer(other).id !== server.id);
+            // What was kept off goes with it, unless another tool still has the server.
+            if (server.from.length > 1) return;
+            settings.off = without(settings.off, server.id, false);
+            for (const id of Object.keys(settings.projectOff)) settings.projectOff[id] = without(settings.projectOff[id], server.id, false);
           });
           keepOf(server)?.clear();
           return list(projectId);
@@ -269,6 +333,59 @@ export function createMcpService({ file, host, store, storageRoot, browse }: Opt
           });
           forgotten(server);
           seen.set(serverKey(server), await tryServer(server, projectId, signal));
+          return list(projectId);
+        }
+        case "picks": {
+          const settings = load();
+          const servers = own(settings, null);
+          return picks.map(({ name, title, about, category, brand, package: packageName, url }) => ({
+            name,
+            title,
+            about,
+            category,
+            brand,
+            added: settings.added.some((other) => other.registry === name) || isSetUp(servers, { url, package: packageName }),
+          }));
+        }
+        case "search": {
+          const query = String(body["query"] ?? "").trim().slice(0, 100);
+          const servers = own(load(), null);
+          return query ? (await catalog.search(query, signal)).map((entry) => described(entry, servers)) : [];
+        }
+        case "record": {
+          const entry = await catalog.entry(String(body["name"]), "latest", signal);
+          return {
+            ...entry,
+            options: entry.options.map(({ kind, command, url, keys }) => ({
+              kind,
+              line: url ?? command.join(" "),
+              keys: keys.map((key) => ({ ...key, saved: host.secret(key.name) !== undefined })),
+            })),
+          };
+        }
+        case "try": {
+          const { added, pasted } = await reviewed(body, projectId, signal);
+          // The pasted keys are used from memory, so leaving the review keeps nothing.
+          const using = { ...host, secret: (name: string) => pasted.get(name) ?? host.secret(name) };
+          return tryServer(addedServer(added), projectId, signal, using);
+        }
+        case "install": {
+          const { added, pasted, identity } = await reviewed(body, projectId, signal);
+          const server = addedServer(added);
+          const settings = load();
+          const servers = own(settings, projectId);
+          if (isSetUp(servers, identity) || servers.some((other) => other.id === server.id)) throw new HttpError(400, "you already have this server");
+          if (settings.added.some((other) => other.name === added.name && other.projectId === projectId)) {
+            throw new HttpError(400, "there is already a server with this name");
+          }
+          if (pasted.size && !saveSecret) throw new HttpError(500, "the Keychain is not available");
+          for (const [name, value] of pasted) saveSecret!(name, value);
+          change((settings) => {
+            settings.added.push(added);
+            // Nothing of it runs until the user turns it on.
+            if (projectId === null) settings.off = without(settings.off, server.id, true);
+            else settings.projectOff[projectId] = without(settings.projectOff[projectId], server.id, true);
+          });
           return list(projectId);
         }
         case "test": {

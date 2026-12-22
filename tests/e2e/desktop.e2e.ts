@@ -145,6 +145,11 @@ beforeAll(async () => {
       if (String(url).endsWith("/images/generations")) return Response.json({ data: [{ b64_json: pixel }, { b64_json: pixel }], usage: { input_tokens: 8, output_tokens: 544 } });
       if (String(url).includes("elevenlabs.io/v2/voices")) return Response.json({ voices: [{ voice_id: "e2e-voice", name: "Narrator" }] });
       if (String(url).includes("elevenlabs.io/v1/text-to-speech")) return new Response(Buffer.from("ID3 e2e recording"), { headers: { "content-type": "audio/mpeg" } });
+      if (String(url).includes("registry.modelcontextprotocol.io")) {
+        const env = [{ name: "SUPABASE_ACCESS_TOKEN", isSecret: true, isRequired: true }];
+        const packages = [{ registryType: "npm", identifier: "@supabase/mcp-server-supabase", version: "0.22.0", transport: { type: "stdio" }, environmentVariables: env }];
+        return Response.json({ server: { name: "com.supabase/mcp", version: "0.22.0", packages, remotes: [{ type: "streamable-http", url: "https://mcp.supabase.com/mcp" }] } });
+      }
       return Response.json({ data: [{ id: "claude-opus-5-5", display_name: "Claude Opus" }] });
     }) as unknown as typeof fetch,
     dataDirectory: path.join(root, "data"),
@@ -464,6 +469,34 @@ describe("the desktop UI, end to end", () => {
     await form.getByText(/^Connected ·/).waitFor();
     await shot("mcp-add");
     await form.getByRole("button", { name: "Close" }).click();
+
+    // A server from the catalog is reviewed, then added turned off. Nothing of it runs here.
+    await page.getByRole("button", { name: "Catalog" }).click();
+    await page.getByRole("button", { name: "Review Supabase" }).waitFor();
+    await shot("catalog");
+    await page.getByRole("button", { name: "Review Supabase" }).click();
+    const review = page.getByRole("dialog", { name: "Review before adding" });
+    await review.getByText("npx -y @supabase/mcp-server-supabase@0.22.0").waitFor();
+    await review.getByLabel("Value of SUPABASE_ACCESS_TOKEN").fill("sbp_e2e0123456789");
+    await shot("catalog-review");
+    for (const width of [900, 480]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.waitForTimeout(300);
+      await shot(`catalog-review-${width}`);
+    }
+    await review.getByRole("button", { name: "Add, turned off" }).click();
+    await page.getByText("Supabase was added, turned off.").waitFor();
+    for (const width of [900, 480]) {
+      await page.setViewportSize({ width, height: 900 });
+      // A picture taken in the same frame as the resize comes out tiled.
+      await page.waitForTimeout(300);
+      await shot(`catalog-${width}`);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.getByRole("button", { name: "Turn it on in MCP servers" }).click();
+    await page.getByRole("switch", { name: "Use Supabase", checked: false }).waitFor();
+    await shot("catalog-added");
+
     await page.getByRole("button", { name: "restore-app", exact: true }).click();
     await page.getByRole("button", { name: "MCP servers" }).nth(1).click();
     await page.getByRole("switch", { name: "Use linear" }).waitFor();
@@ -609,7 +642,8 @@ describe("the desktop UI, end to end", () => {
     await watching.getByText("Nothing watched yet.").waitFor();
     await watching.getByRole("region", { name: "On a schedule" }).getByText("Morning brief").waitFor();
     await watching.getByRole("button", { name: "Add watch" }).click();
-    await page.getByRole("dialog", { name: "New watch" }).getByText(/No MCP server that is on for this project/).waitFor();
+    // The server list arrives a moment after the dialog; linear is on and has a tool that only reads.
+    await page.getByRole("dialog", { name: "New watch" }).getByRole("combobox", { name: "Server" }).waitFor();
     await shot("watch-new");
     // A watch of CI wears the hard hat on the companion, which says which job it is on.
     const watchForm = page.getByRole("dialog", { name: "New watch" });

@@ -1,5 +1,5 @@
 import type { Project } from "@tandem/store";
-import { Bot, BotMessageSquare, ChevronLeft, Folder, HardDrive, KeyRound, Lock, Plug, Settings, Smile } from "@wonderblok/icons/react";
+import { Bot, BotMessageSquare, ChevronLeft, Folder, HardDrive, KeyRound, LayoutGrid, Lock, Plug, Settings, Smile } from "@wonderblok/icons/react";
 import { type ReactNode, useEffect, useState } from "react";
 import { Agents } from "./Agents.tsx";
 import { BotSettings } from "./BotSettings.tsx";
@@ -7,6 +7,7 @@ import { CompanionSettings } from "./Companion.tsx";
 import { General } from "./General.tsx";
 import { Import } from "./Import.tsx";
 import type { Client } from "./api.ts";
+import { Catalog } from "./Catalog.tsx";
 import { McpServers } from "./Mcp.tsx";
 import { MemoryTab } from "./Memory.tsx";
 import { Permissions } from "./Permissions.tsx";
@@ -16,7 +17,7 @@ import { Rules } from "./Rules.tsx";
 import { Storage } from "./Storage.tsx";
 
 /** Which settings page is open: one of the app's (saved rules unless `app` says otherwise), or one project. */
-export type SettingsPage = { projectId: string | null; app?: "bot" | "general" | "companion" | "storage" | "import" | "mcp" | "agents" | "providers" | "rules"; tab?: "memory" };
+export type SettingsPage = { projectId: string | null; app?: "bot" | "general" | "companion" | "storage" | "import" | "mcp" | "catalog" | "agents" | "providers" | "rules"; tab?: "memory" };
 
 function Item({ current, onClick, children }: { current: boolean; onClick(): void; children: ReactNode }) {
   return (
@@ -74,6 +75,10 @@ export function SettingsNav({ projects, page, backTo, onPage, onBack }: NavProps
         <Plug size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
         MCP servers
       </Item>
+      <Item current={page.app === "catalog"} onClick={() => onPage({ projectId: null, app: "catalog" })}>
+        <LayoutGrid size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
+        Catalog
+      </Item>
       <p className="mt-space-4 px-space-2 text-ui-label text-ink-2">Projects</p>
       {projects.map((project) => (
         <Item key={project.id} current={page.projectId === project.id} onClick={() => onPage({ projectId: project.id })}>
@@ -119,9 +124,9 @@ export function SettingsScreen({ client, projects, page, pickFolder, restart, on
       onError={onError}
     />
   );
-  const appPage = (title: string, about: string, body: ReactNode) => (
+  const appPage = (title: string, about: string, body: ReactNode, width = "max-w-[680px]") => (
     <div className="flex-1 overflow-y-auto px-space-6 pb-space-7">
-      <div className="mx-auto flex max-w-[680px] flex-col gap-space-4">
+      <div className={`mx-auto flex ${width} flex-col gap-space-4`}>
         <div className="flex flex-col gap-space-1">
           <h2 className="text-ui-heading">{title}</h2>
           <p className="text-ink-2">{about}</p>
@@ -132,6 +137,10 @@ export function SettingsScreen({ client, projects, page, pickFolder, restart, on
   );
   if (!project && page.app === "mcp") {
     return appPage("MCP servers", "Use the MCP servers you already set up in Claude Code, Cursor, Codex and Antigravity.", servers(null));
+  }
+  if (!project && page.app === "catalog") {
+    const toServers = () => onPage({ projectId: null, app: "mcp" });
+    return appPage("Catalog", "Servers you can add to Tandem.", <Catalog client={client} projects={projects} onServers={toServers} onError={onError} />, "max-w-[800px]");
   }
   if (!project && !page.app) {
     const rules = () => onPage({ projectId: null, app: "rules" });

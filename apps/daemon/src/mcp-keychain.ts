@@ -2,6 +2,25 @@ import { createHash } from "node:crypto";
 import type { OAuthKeep, OAuthSaved } from "@tandem/agent";
 import { keychainService, type Run } from "@tandem/providers";
 
+// Printable ASCII without spaces, quotes and backslash, which `security -i` would read as syntax.
+export const secretShape = /^[!#-&(-[\]-~]{1,3000}$/;
+
+/** A value a server reads, saved under an MCP account of its name. */
+export function mcpSecret(run: Run, name: string): string | undefined {
+  try {
+    return run("/usr/bin/security", ["find-generic-password", "-s", keychainService, "-a", `mcp:${name}`, "-w"]).trim();
+  } catch {
+    return undefined;
+  }
+}
+
+/** The caller has checked `name` as a variable name and `value` against `secretShape`. */
+export function saveMcpSecret(run: Run, name: string, value: string): void {
+  // On stdin, so it is never in the process list.
+  run("/usr/bin/security", ["-i"], `add-generic-password -U -s ${keychainService} -a mcp:${name} -w "${value}"\n`);
+  if (mcpSecret(run, name) !== value) throw new Error("the Keychain did not save the key");
+}
+
 // `security -i` reads lines of limited length, and tokens can be longer than one.
 const piece = 3_000;
 const pieces = 16;

@@ -46,6 +46,17 @@ export type McpList = {
   askReads: boolean;
 };
 export type McpTest = Pick<McpItem, "status" | "tools" | "error">;
+export type CatalogPick = { name: string; title: string; about: string; category: string; brand: string | null; added: boolean };
+export type CatalogFound = { name: string; about: string; supported: boolean; added: boolean };
+export type CatalogEntry = {
+  name: string;
+  title: string;
+  brand: string | null;
+  version: string;
+  options: { kind: "local" | "hosted"; line: string; keys: { env: string; name: string; required: boolean; saved: boolean }[] }[];
+};
+/** A reviewed entry, sent back as it was shown. */
+export type CatalogChoice = { name: string; version: string; kind: "local" | "hosted"; line: string; projectId: string | null; values: Record<string, string>; reuse: string[] };
 
 export type Connection = { port: number; token: string };
 
@@ -170,6 +181,11 @@ export function createClient(daemon: Connection, fetcher: typeof fetch = fetch) 
     mcp: (projectId: string | null) => json<McpList>(projectId === null ? "/mcp" : `/projects/${projectId}/mcp`),
     changeMcp: (action: "toggle" | "settings" | "add" | "remove" | "check" | "sign-in" | "sign-out", body: Record<string, unknown>) => json<McpList>(`/mcp/${action}`, body),
     testMcp: (server: Record<string, unknown>) => json<McpTest>("/mcp/test", server),
+    catalog: () => json<CatalogPick[]>("/mcp/picks", {}),
+    searchCatalog: (query: string) => json<CatalogFound[]>("/mcp/search", { query }),
+    catalogEntry: (name: string) => json<CatalogEntry>("/mcp/record", { name }),
+    tryEntry: (choice: CatalogChoice) => json<McpTest>("/mcp/try", choice),
+    installEntry: (choice: CatalogChoice) => json<McpList>("/mcp/install", choice),
     memory: (projectId: string) => json<Memory[]>(`/projects/${projectId}/memory`),
     addMemory: (projectId: string, text: string) => json<Memory>(`/projects/${projectId}/memory`, { text }),
     editMemory: (projectId: string, entry: string, text: string) => json(`/projects/${projectId}/memory`, { entry, text }),
