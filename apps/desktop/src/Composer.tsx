@@ -113,7 +113,11 @@ export function Composer({ client, model, coordinator, onModel, onManageProvider
   const agent = kind === "agent" ? where.runtimes.find((each) => each.id === agentId) : undefined;
   // Its name, as the agent gives it ("Opus 5.6" for "opus").
   const offered = useAgentModels(client, agent?.installed && agentModel ? agentId : "", onError)[agentId]?.models.find((each) => each.id === agentModel)?.name;
-  const add = (more: FileList | File[]) => setFiles((known) => [...known, ...more].slice(0, maxAttachmentsPerMessage));
+  const add = (more: FileList | File[]) => {
+    // Copied now: emptying the file input empties its list, maybe before React reads it.
+    const added = [...more];
+    setFiles((known) => [...known, ...added].slice(0, maxAttachmentsPerMessage));
+  };
   const send = () => {
     if (running || text.trim() === "") return;
     onSend(text.trim(), files, () => {
