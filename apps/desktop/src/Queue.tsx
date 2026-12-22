@@ -34,7 +34,7 @@ export function QueueCard({ queue, onSave, onRemove, onResume }: Props) {
       {items.length > 0 && (
         <div className="flex flex-wrap items-center gap-x-space-2 gap-y-space-1 px-space-3 py-space-2">
           {held && <CirclePause size={16} className="text-warn" aria-hidden="true" />}
-          <h2 className="font-semibold">
+          <h2 className={`font-semibold ${held ? "" : "text-ink-2"}`}>
             {held ? "Queue held" : "Queued"} · {items.length}
           </h2>
           {held ? (

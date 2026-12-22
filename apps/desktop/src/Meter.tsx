@@ -21,7 +21,8 @@ type Props = {
 function Ring({ share }: { share: number | null }) {
   return (
     <svg viewBox="0 0 16 16" className="size-[14px] shrink-0 -rotate-90" fill="none" strokeWidth="2.5" aria-hidden="true">
-      <circle cx="8" cy="8" r="6" className="stroke-line" strokeDasharray={share === null ? "2.4 2.3" : undefined} />
+      {/* Dashed and darker when nothing is reported: in a narrow window the ring is all there is. */}
+      <circle cx="8" cy="8" r="6" className={share === null ? "stroke-ink-2" : "stroke-line"} strokeDasharray={share === null ? "2.4 2.3" : undefined} />
       {share !== null && <circle cx="8" cy="8" r="6" stroke="currentColor" pathLength="100" strokeDasharray={`${share * 100} 100`} />}
     </svg>
   );
