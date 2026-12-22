@@ -178,7 +178,7 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
   /** What the threads of an ended plan reported while the conversation was busy; the coordinator gets it after. */
   const waitingReports = new Map<string, { planId: string; text: string }[]>();
   /** Messages written while a conversation was busy, sent one turn each. `held` after a stop or a failure, until resumed. Kept in memory: a restart drops them. */
-  const queues = new Map<string, { held: boolean; items: { id: string; text: string; runtime: PreparedRuntime | undefined; model: string | undefined; attached: AttachedFile[] }[] }>();
+  const queues = new Map<string, { held: boolean; items: { id: string; text: string; agent: string | undefined; model: string | undefined; attached: AttachedFile[] }[] }>();
   /** The model picked for the message that started a plan: the turn that reads its threads' reports keeps it. */
   const pickedFor = new Map<string, string>();
   let stopping = false;
@@ -373,9 +373,16 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
   function drain(sessionId: string) {
     const queue = queues.get(sessionId);
     if (!queue || queue.held || stopping || running.has(sessionId)) return;
-    const { text, runtime, model, attached } = queue.items.shift()!;
+    const { text, agent, model, attached } = queue.items[0]!;
+    // An agent taken out since: another one would send the message somewhere the user did not choose.
+    if (agent !== undefined && !Object.hasOwn(runtimes(), agent)) {
+      queue.held = true;
+      return;
+    }
+    queue.items.shift();
     if (!queue.items.length) queues.delete(sessionId);
-    void turn(sessionId, text, runtime, model, () => {}, false, undefined, undefined, attached, true);
+    // Made ready only now, so a sign-in since it was written is the one used.
+    void turn(sessionId, text, agent === undefined ? undefined : outsideAgent(agent), model, () => {}, false, undefined, undefined, attached, true);
   }
 
   const attachments = createAttachments(storageRoot);
@@ -1374,7 +1381,8 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
         // The bot's chat takes turns of its own (cards, fixes), which a queued message must not cut into.
         if (store.isBot(id!)) throw new HttpError(400, "Tandem Bot does not queue messages");
         const body = await readBody(request);
-        const message = { id: randomUUID(), text: text(body["text"], "text"), ...sentWith(id!, body), attached: attachedFiles(body["attachments"]) };
+        const { runtime, model: asked } = sentWith(id!, body);
+        const message = { id: randomUUID(), text: text(body["text"], "text"), agent: runtime && (body["runtime"] as string), model: asked, attached: attachedFiles(body["attachments"]) };
         const queue = queues.get(id!) ?? { held: false, items: [] };
         if (queue.items.length >= 20) throw new HttpError(409, "the queue is full");
         queue.items.push(message);

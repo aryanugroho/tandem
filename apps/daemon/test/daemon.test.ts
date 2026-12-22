@@ -1789,8 +1789,28 @@ describe("added agents", () => {
       expect(lines).toContain("ACME_KEY=[redacted]");
       expect(lines).not.toContain("hunter2");
 
+      // Queued for this agent: made ready when it is sent, and held if the agent was taken out meanwhile.
+      const busyWithQueued = async () => {
+        reply([{ type: "tool-call", call: { id: "1", name: "start_threads", input: { tasks: [{ title: "t", brief: "b" }] } } }]);
+        const session = await newSession();
+        const running = call(`/sessions/${session}/messages`, { body: { text: "go" } });
+        const plan = async () => (await eventsOf(session)).find((entry) => entry.event.type === "plan")?.event.planId;
+        await until(async () => (await plan()) !== undefined);
+        expect((await call(`/sessions/${session}/queue`, { body: { text: "next", runtime: "custom-acme-agent" } })).status).toBe(201);
+        const finish = async () => (await call(`/approvals/${await plan()}`, { body: { approved: true } }), await running);
+        return { session, finish, state: async () => (await call(`/sessions/${session}`)).body };
+      };
+      const sent = await busyWithQueued();
+      await sent.finish();
+      await until(async () => !(await sent.state()).running && (await sent.state()).messages.some((message: any) => message.text === "next"));
+      const orphan = await busyWithQueued();
+
       expect((await change({ action: "remove", id: "custom-acme-agent" })).status).toBe(200);
       expect((await call(`/sessions/${id}/messages`, { body: { text: "go", runtime: "custom-acme-agent" } })).status).toBe(400);
+
+      await orphan.finish();
+      await call(`/sessions/${orphan.session}/queue-resume`, { method: "POST" });
+      expect((await orphan.state()).queue).toMatchObject({ held: true, items: [{ text: "next" }] });
     } finally {
       await daemon.stop();
       daemon = before;
