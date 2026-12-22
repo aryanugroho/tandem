@@ -12,6 +12,10 @@ body {
   @apply bg-ground font-sans text-ui-body text-ink antialiased;
   user-select: none;
 }
+/* The panels beside the chat give way in a small window, so the chat keeps room to read and type. */
+aside.shrink-0 {
+  max-width: 36vw;
+}
 /* Only the rounded card shows: the window around it is see-through. */
 [data-window="menubar"] body,
 [data-window="notch"] body {

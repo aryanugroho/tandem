@@ -731,6 +731,29 @@ describe("the desktop UI, end to end", () => {
     await shot("model-chooser");
 
     await page.keyboard.press("Escape");
+    // The sidebar is dragged wider, stops at its limit, gives way in a small window, and folds.
+    const conversations = page.getByRole("navigation", { name: "Conversations" });
+    const handle = page.getByRole("separator", { name: "Sidebar width" });
+    const wide = async () => Math.round((await conversations.boundingBox())!.width);
+    const edge = (await handle.boundingBox())!;
+    await page.mouse.move(edge.x + 3, 400);
+    await page.mouse.down();
+    await page.mouse.move(edge.x + 600, 400, { steps: 5 });
+    await page.mouse.up();
+    expect(await wide()).toBe(420);
+    await shot("sidebar-wide");
+    await page.setViewportSize({ width: 900, height: 900 });
+    expect(await wide()).toBe(270);
+    // A picture taken in the same frame as the resize comes out tiled.
+    await page.waitForTimeout(300);
+    await shot("sidebar-wide-900");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await handle.dblclick();
+    expect(await wide()).toBe(248);
+    await conversations.getByRole("button", { name: "Chats of restore-app" }).click();
+    await shot("sidebar-folded");
+    await conversations.getByRole("button", { name: "Chats of restore-app" }).click();
+    expect(await page.evaluate(`getComputedStyle(document.querySelector("textarea")).fontSize`)).toBe("15px");
     await page.keyboard.press("Meta+k");
     const palette = page.getByRole("dialog", { name: "Search" });
     await palette.getByRole("group", { name: /^Recent|^Chats in/ }).first().waitFor();

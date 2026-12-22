@@ -1,5 +1,5 @@
 import type { Project, SessionSummary } from "@tandem/store";
-import { BotMessageSquare, Folder, MessageCircle, PanelLeft, Plus, Search, Settings, SquarePen } from "@wonderblok/icons/react";
+import { BotMessageSquare, ChevronDown, ChevronRight, Folder, MessageCircle, PanelLeft, Plus, Search, Settings, SquarePen } from "@wonderblok/icons/react";
 import { type ReactNode, useRef, useState } from "react";
 import { TandemMark } from "./parts.tsx";
 
@@ -87,6 +87,64 @@ function ChatIcon({ session, current, onOpen, onPreview }: { session: SessionSum
   );
 }
 
+// The full sidebar is as wide as it was last dragged.
+const widthKey = "tandem.sidebarWidth";
+const usualWidth = 248;
+const within = (width: number) => Math.min(420, Math.max(200, Math.round(width)));
+const storedWidth = () => within(Number(localStorage.getItem(widthKey)) || usualWidth);
+
+/** Puts a handle on the sidebar's edge: drag it, use the arrow keys, or double-click for the usual width. */
+export function Resizable({ children }: { children: ReactNode }) {
+  const [width, setWidth] = useState(storedWidth);
+  const from = useRef<{ x: number; width: number } | null>(null);
+  const keep = (next: number) => {
+    setWidth(within(next));
+    localStorage.setItem(widthKey, String(within(next)));
+  };
+  return (
+    // Never so wide that a small window has no room left for the chat.
+    <div className="relative flex max-w-[30vw] min-w-[200px] shrink-0 [&>nav]:w-full" style={{ width }}>
+      {children}
+      <div
+        role="separator"
+        aria-label="Sidebar width"
+        aria-orientation="vertical"
+        aria-valuenow={width}
+        aria-valuemin={200}
+        aria-valuemax={420}
+        tabIndex={0}
+        onPointerDown={(event) => {
+          event.currentTarget.setPointerCapture(event.pointerId);
+          from.current = { x: event.clientX, width };
+        }}
+        onPointerMove={(event) => from.current && setWidth(within(from.current.width + event.clientX - from.current.x))}
+        onLostPointerCapture={() => {
+          from.current = null;
+          keep(width);
+        }}
+        onDoubleClick={() => keep(usualWidth)}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowLeft") keep(width - 16);
+          if (event.key === "ArrowRight") keep(width + 16);
+        }}
+        className="absolute top-0 -right-[3px] z-10 h-full w-[6px] cursor-col-resize hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
+      />
+    </div>
+  );
+}
+
+// Which sections and project folders are folded away: "projects", "chats" or a project's id.
+const closedKey = "tandem.closedSections";
+function storedClosed(): string[] {
+  try {
+    const found: unknown = JSON.parse(localStorage.getItem(closedKey) ?? "[]");
+    return Array.isArray(found) ? found : [];
+  } catch {
+    // Edited by hand: everything open.
+    return [];
+  }
+}
+
 const shortcut = "ml-auto font-sans text-ui-meta font-normal text-ink-2";
 
 function Row({ current, label, onClick, children }: { current: boolean; label?: string; onClick(): void; children: ReactNode }) {
@@ -96,7 +154,7 @@ function Row({ current, label, onClick, children }: { current: boolean; label?: 
       aria-label={label}
       aria-current={current ? "page" : undefined}
       onClick={onClick}
-      className={`flex h-[30px] w-full shrink-0 items-center gap-space-2 rounded-radius-md px-space-2 text-left ${current ? "bg-accent-bg font-semibold" : "hover:bg-bg"}`}
+      className={`flex h-[34px] w-full shrink-0 items-center gap-space-2 rounded-radius-md pr-space-2 pl-[24px] text-left ${current ? "bg-accent-bg font-semibold" : "hover:bg-bg"}`}
     >
       {children}
     </button>
@@ -110,6 +168,20 @@ export function Sidebar({ projects, sessions, projectId, sessionId, onAddProject
   const homeName = named("Home", needs);
   const here = (id: string) => !atHome && sessionId === null && id === projectId;
   const chats = (id: string | null) => sessions.filter((session) => session.projectId === id);
+  const [closed, setClosed] = useState(storedClosed);
+  const open = (id: string) => !closed.includes(id);
+  const fold = (id: string) => {
+    const next = open(id) ? [...closed, id] : closed.filter((each) => each !== id);
+    setClosed(next);
+    localStorage.setItem(closedKey, JSON.stringify(next));
+  };
+  const chevron = (id: string) => (open(id) ? <ChevronDown size={12} aria-hidden="true" /> : <ChevronRight size={12} aria-hidden="true" />);
+  const section = (id: string, title: string) => (
+    <button type="button" aria-expanded={open(id)} onClick={() => fold(id)} className="flex min-w-0 flex-1 items-center gap-space-1 rounded-radius-md px-space-2 py-space-1 text-left text-ui-label text-ink-2 hover:bg-bg">
+      {chevron(id)}
+      {title}
+    </button>
+  );
   const chatRow = (session: SessionSummary) => (
     <Row key={session.id} current={session.id === sessionId} onClick={() => onOpen(session)}>
       <MessageCircle size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
@@ -196,25 +268,33 @@ export function Sidebar({ projects, sessions, projectId, sessionId, onAddProject
         <BotMessageSquare size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
         Tandem Bot
       </Row>
-      <div className="mt-space-4 flex items-center justify-between px-space-2">
-        <p className="text-ui-label text-ink-2">Projects</p>
+      <div className="mt-space-4 flex items-center gap-space-1 pr-space-2">
+        {section("projects", "Projects")}
         <button type="button" aria-label="Add project folder" onClick={onAddProject} className="flex size-[20px] items-center justify-center text-ink-2">
           <Plus size={14} />
         </button>
       </div>
-      {projects.length === 0 && <p className="px-space-2 text-ui-meta text-ink-2">No projects yet</p>}
-      {projects.map((project) => (
-        <div key={project.id}>
-          <Row current={here(project.id)} label={named(project.name, waitingIn(project.id))} onClick={() => onNewChat(project.id)}>
-            <Folder size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
-            <span className="truncate">{project.name}</span>
-            {badge(waitingIn(project.id), "ml-auto")}
-          </Row>
-          <div className="pl-space-4">{chats(project.id).map(chatRow)}</div>
-        </div>
-      ))}
-      <p className="mt-space-4 px-space-2 text-ui-label text-ink-2">Chats</p>
-      {chats(null).map(chatRow)}
+      {open("projects") && projects.length === 0 && <p className="px-space-2 text-ui-meta text-ink-2">No projects yet</p>}
+      {open("projects") &&
+        projects.map((project) => (
+          <div key={project.id}>
+            <div className="relative">
+              <Row current={here(project.id)} label={named(project.name, waitingIn(project.id))} onClick={() => onNewChat(project.id)}>
+                <Folder size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
+                <span className="truncate">{project.name}</span>
+                {badge(waitingIn(project.id), "ml-auto")}
+              </Row>
+              {chats(project.id).length > 0 && (
+                <button type="button" aria-label={`Chats of ${project.name}`} aria-expanded={open(project.id)} onClick={() => fold(project.id)} className="absolute inset-y-0 left-0 flex w-[24px] items-center justify-center text-ink-2">
+                  {chevron(project.id)}
+                </button>
+              )}
+            </div>
+            {open(project.id) && <div className="pl-[20px]">{chats(project.id).map(chatRow)}</div>}
+          </div>
+        ))}
+      <div className="mt-space-4 flex">{section("chats", "Chats")}</div>
+      {open("chats") && chats(null).map(chatRow)}
       <div className="mt-auto flex items-center gap-space-1 pt-space-4">
         <div className="min-w-0 flex-1">
           <Row current={false} label="Settings" onClick={onSettings}>
