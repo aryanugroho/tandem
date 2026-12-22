@@ -16,7 +16,7 @@ export function Ask({ item, who, running, onAnswer }: Props) {
   const [text, setText] = useState("");
   if (item.escalated && item.answer === null && running) {
     return (
-      <section aria-label={`${who} asks you`} className="flex flex-col gap-space-2 rounded-radius-ml bg-warn-bg p-space-3">
+      <section aria-label={`${who} asks you`} className="flex flex-col gap-space-2 rounded-radius-ml border border-line bg-surface p-space-3">
         <div className="flex items-center gap-space-2">
           <CircleAlert size={14} className="text-warn" aria-hidden="true" />
           <h2 className="text-ui-strong">{who} asks you</h2>

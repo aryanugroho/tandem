@@ -64,7 +64,7 @@ export function Approval({ item, who, running, onAnswer, project, onSaveRule }: 
     );
   }
   return (
-    <section aria-label={`${who} needs you`} className="flex flex-col gap-space-2 rounded-radius-ml bg-warn-bg p-space-3">
+    <section aria-label={`${who} needs you`} className="flex flex-col gap-space-2 rounded-radius-ml border border-line bg-surface p-space-3">
       <div className="flex items-center gap-space-2">
         <CircleAlert size={14} className="text-warn" aria-hidden="true" />
         <h2 className="text-ui-strong">{who} needs you</h2>

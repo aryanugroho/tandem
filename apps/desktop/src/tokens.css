@@ -10,7 +10,7 @@
   --color-art-sage: #9BB59A;
   --color-art-sand: #E8C9A0;
   --color-art-terracotta: #C8654A;
-  --color-bg: #F4F3EF;
+  --color-bg: #F5F5F5;
   --color-brand-anthropic: #191919;
   --color-brand-claude: #D97757;
   --color-brand-cloudflare: #F38020;
@@ -31,9 +31,9 @@
   --color-brand-vercel: #000000;
   --color-danger: #A8261F;
   --color-danger-bg: #FBE9E7;
-  --color-ink: #17181C;
-  --color-ink-2: #5B5E66;
-  --color-line: #E2E0DA;
+  --color-ink: #171717;
+  --color-ink-2: #5F5F5F;
+  --color-line: #E6E6E6;
   --color-mac-close: #FF5F57;
   --color-mac-min: #FEBC2E;
   --color-mac-zoom: #28C840;
@@ -137,15 +137,15 @@
   --text-ui-title: 16px;
   --text-ui-title--line-height: 1.35;
   --text-ui-title--font-weight: 600;
-  --color-warn: #805300;
-  --color-warn-bg: #FAEFD4;
+  --color-warn: #C2410C;
+  --color-warn-bg: #FDEDE6;
   --font-sans: "Geist Variable", system-ui, sans-serif;
   --font-mono: "Geist Mono Variable", ui-monospace, monospace;
 }
 
 /* The window and sidebar, and the main action. The canvas names these ground and primary. */
 @theme {
-  --color-ground: #F4F3EF;
+  --color-ground: #FFFFFF;
   --color-primary: #3550D8;
   --color-on-primary: #FFFFFF;
   --color-island: #FFFFFF;

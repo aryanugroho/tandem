@@ -34,7 +34,7 @@ type CardProps = { goal: GoalState; onKeepGoing(goal: GoalState): void; onAccept
 /** After a check that did not pass: what failed, and what the user can do. Nothing else ends the run. */
 export function GoalCard({ goal, onKeepGoing, onAccept }: CardProps) {
   return (
-    <section aria-label="Goal check" className="flex w-full flex-col gap-space-2 rounded-radius-ml bg-warn-bg p-space-3">
+    <section aria-label="Goal check" className="flex w-full flex-col gap-space-2 rounded-radius-ml border border-line bg-surface p-space-3">
       <div className="flex items-center gap-space-2">
         <CircleAlert size={14} className="text-warn" aria-hidden="true" />
         <h2 className="text-ui-strong">Goal not met yet</h2>

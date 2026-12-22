@@ -105,7 +105,7 @@ function Plan({ item, view, running, onAnswer, onEdit, onOpenThread }: PlanProps
   const waiting = item.approved === null && running;
   const writes = item.tasks.filter((task) => task.edits).length;
   return (
-    <section aria-label="Plan" className={`flex flex-col gap-space-2 rounded-radius-ml p-space-3 ${waiting ? "bg-warn-bg" : "bg-bg"}`}>
+    <section aria-label="Plan" className={`flex flex-col gap-space-2 rounded-radius-ml p-space-3 ${waiting ? "border border-line bg-surface" : "bg-bg"}`}>
       <div className="flex items-center gap-space-2">
         <ListTodo size={14} className="text-ink-2" aria-hidden="true" />
         <h2 className="text-ui-strong">Plan</h2>
