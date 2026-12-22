@@ -84,6 +84,8 @@ function WhereThreadsRun({ runtimes, runtime, onRuntime, open, setOpen }: Runtim
             <Cpu size={14} className="text-ink-2" aria-hidden="true" />
             Runtime
             <select
+              // Opened from the model chooser, which closes under it: focus has to land here for Escape to close.
+              autoFocus
               value={runtime}
               onChange={(event) => onRuntime(event.target.value)}
               className="ml-auto h-[28px] rounded-radius-md border border-line bg-surface px-space-2"
@@ -149,10 +151,11 @@ export function Composer({ client, model, coordinator, onModel, onManageProvider
     const free = () => {
       busy.current = false;
     };
+    // Only what was sent goes: words and files added while the daemon answered stay.
     const clear = () => {
       free();
-      setText("");
-      setFiles([]);
+      setText((now) => (now.startsWith(text) ? now.slice(text.length).trimStart() : now));
+      setFiles((now) => now.filter((file) => !files.includes(file)));
     };
     void Promise.resolve(act(text.trim(), files, clear)).finally(free);
   };

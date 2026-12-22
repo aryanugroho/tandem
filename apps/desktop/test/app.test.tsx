@@ -224,6 +224,11 @@ async function choose(me: ReturnType<typeof userEvent.setup>, name: string, opti
 /** What a combobox shows now. */
 const shown = (name: string) => screen.getByRole("combobox", { name }).textContent;
 const message = () => screen.getByRole("textbox", { name: "Message" });
+/** Where threads run, opened from the model chooser. */
+async function openRunsOn(me: ReturnType<typeof userEvent.setup>) {
+  await me.click(await screen.findByRole("button", { name: /claude-test/ }));
+  await me.click(screen.getByRole("button", { name: /^Runs on/ }));
+}
 
 describe("the app", () => {
   it("starts a conversation in a project, asks before threads run and shows their work", async () => {
@@ -1961,12 +1966,15 @@ describe("header and composer", () => {
   it("explains where threads run", async () => {
     const me = userEvent.setup();
     render(<App client={fakeClient().client} pickFolder={noFolder} />);
-    const chip = screen.getByRole("button", { name: "This Mac" });
-    await me.click(chip);
+    // Tandem's own loop is the usual case, so the box says nothing about it.
+    expect(screen.queryByRole("button", { name: /^This Mac/ })).toBeNull();
+    await openRunsOn(me);
     expect(within(screen.getByRole("dialog", { name: "Where threads run" })).getByText("Pauses when the Mac sleeps")).toBeTruthy();
     await me.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).toBeNull();
-    await me.click(chip);
+    await openRunsOn(me);
+    await me.selectOptions(screen.getByRole("combobox", { name: "Runtime" }), "codex");
+    const chip = screen.getByRole("button", { name: "This Mac · Codex CLI" });
     await me.click(chip);
     expect(screen.queryByRole("dialog")).toBeNull();
     await me.click(chip);
@@ -1980,7 +1988,7 @@ describe("outside agents", () => {
     const me = userEvent.setup();
     const fake = fakeClient();
     render(<App client={fake.client} pickFolder={noFolder} />);
-    await me.click(screen.getByRole("button", { name: "This Mac" }));
+    await openRunsOn(me);
     const where = within(screen.getByRole("dialog", { name: "Where threads run" }));
     expect((await where.findByRole("option", { name: "Gemini CLI (not installed)" })) as HTMLOptionElement).toHaveProperty("disabled", true);
     expect(where.getByText("To add one: npm install -g gemini")).toBeTruthy();
@@ -2661,7 +2669,7 @@ describe("providers and models", () => {
       runtimeModels: vi.fn(async () => ({ models: [], error: "not signed in" })),
     });
     render(<App client={fake.client} pickFolder={noFolder} />);
-    await me.click(await screen.findByRole("button", { name: "This Mac" }));
+    await openRunsOn(me);
     await me.selectOptions(await screen.findByRole("combobox", { name: "Runtime" }), "claude");
     expect(screen.getByText("Tandem keeps its own sign-in for it. Sign in under Settings > Providers.")).toBeTruthy();
     await me.keyboard("{Escape}");
@@ -2831,7 +2839,7 @@ describe("providers and models", () => {
       }),
     });
     // Chosen in the composer, then removed: the composer goes back to Native.
-    await me.click(await screen.findByRole("button", { name: /This Mac/ }));
+    await openRunsOn(me);
     await me.selectOptions(screen.getByRole("combobox", { name: "Runtime" }), "custom-aider");
     expect(screen.getByText(/You added it/)).toBeTruthy();
     await openPage(me);
@@ -2865,7 +2873,7 @@ describe("providers and models", () => {
     await me.click(screen.getByRole("button", { name: "Remove Aider" }));
     await waitFor(() => expect(screen.queryByText("aider --acp · Through ACP")).toBeNull());
     await me.click(screen.getByRole("button", { name: /^Back/ }));
-    await me.click(await screen.findByRole("button", { name: /This Mac/ }));
+    await openRunsOn(me);
     expect((screen.getByRole("combobox", { name: "Runtime" }) as HTMLSelectElement).value).toBe("");
   });
   it("saves a key and keeps the sheet open while it does not work", async () => {
@@ -4874,5 +4882,221 @@ describe("what the menu bar asks for", () => {
     await screen.findByRole("textbox", { name: "Message" });
     view.rerender(<App client={client} pickFolder={noFolder} inbound={{ projectId: null, ask: "hi" }} />);
     expect((await screen.findByRole("alert")).textContent).toContain("no room");
+  });
+});
+
+describe("the message queue", () => {
+  /** A chat whose first turn is still running. */
+  async function busy(fake = fakeClient()) {
+    const me = userEvent.setup();
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await screen.findByRole("option", { name: "tandem" });
+    await me.type(message(), "go{Enter}");
+    await waitFor(() => expect(message().getAttribute("placeholder")).toBe("Message will be queued"));
+    return { me, fake };
+  }
+  const card = () => within(screen.getByRole("region", { name: "Queued messages" }));
+
+  it("keeps what is written while the coordinator is busy, and lets it be changed or deleted", async () => {
+    const { me, fake } = await busy();
+    expect(screen.queryByRole("button", { name: "Queue" })).toBeNull();
+    await me.type(message(), "two{Enter}");
+    await me.type(message(), "three");
+    await me.click(screen.getByRole("button", { name: "Queue" }));
+    expect(card().getByRole("heading").textContent).toBe("Queued · 2");
+    expect((message() as HTMLTextAreaElement).value).toBe("");
+    expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy();
+
+    await me.click(card().getByRole("button", { name: "Edit queued message: two" }));
+    await me.keyboard("{Escape}");
+    expect(card().queryByRole("textbox")).toBeNull();
+    await me.click(card().getByRole("button", { name: "Edit queued message: two" }));
+    await me.click(card().getByRole("button", { name: "Cancel" }));
+    await me.click(card().getByRole("button", { name: "Edit queued message: two" }));
+    const field = card().getByRole("textbox", { name: "Queued message" });
+    await me.clear(field);
+    await me.type(field, "{Enter}");
+    expect(fake.client.editQueued).not.toHaveBeenCalled();
+    await me.type(field, "second{Enter}");
+    expect(fake.client.editQueued).toHaveBeenCalledWith("s1", "q1", "second");
+    expect(await card().findByText("second")).toBeTruthy();
+
+    await me.click(card().getByRole("button", { name: "Delete queued message: three" }));
+    await waitFor(() => expect(card().queryByText("three")).toBeNull());
+    await fake.finish();
+  });
+
+  it("keeps the words in the box when the daemon refuses them, and sends them once when Return is pressed twice", async () => {
+    const { me, fake } = await busy();
+    fake.client.queueMessage.mockRejectedValueOnce(new Error("the queue is full"));
+    await me.type(message(), "one more{Enter}");
+    expect((await screen.findByRole("alert")).textContent).toBe("the queue is full");
+    expect((message() as HTMLTextAreaElement).value).toBe("one more");
+    let free!: () => void;
+    fake.client.queueMessage.mockImplementationOnce(() => new Promise((resolve) => (free = () => resolve({ id: "q9" }))));
+    await me.type(message(), "{Enter}{Enter}");
+    expect(fake.client.queueMessage).toHaveBeenCalledTimes(2);
+    // Typed while the daemon was answering: it is not wiped with what was sent.
+    await me.type(message(), " and this");
+    await act(async () => free());
+    expect((message() as HTMLTextAreaElement).value).toBe("and this");
+    // Rewritten meanwhile: the new words are left as they are.
+    fake.client.queueMessage.mockImplementationOnce(() => new Promise((resolve) => (free = () => resolve({ id: "q10" }))));
+    await me.type(message(), "{Enter}");
+    await me.clear(message());
+    await me.type(message(), "other");
+    await act(async () => free());
+    expect((message() as HTMLTextAreaElement).value).toBe("other");
+    await fake.finish();
+  });
+
+  it("queues files with their message, and sets a goal instead of queueing it", async () => {
+    Object.assign(URL, { createObjectURL: () => "blob:x", revokeObjectURL: () => {} });
+    const { me, fake } = await busy();
+    await me.upload(screen.getByLabelText("Attach files"), new File(["# n"], "notes.md", { type: "" }));
+    await me.type(message(), "read this{Enter}");
+    expect(fake.client.queueMessage.mock.lastCall![4]).toEqual(["id-notes.md"]);
+    await me.type(message(), "/goal the tests pass{Enter}");
+    expect(fake.client.setGoal).toHaveBeenCalledWith("s1", "the tests pass");
+    await me.type(message(), "/goal{Enter}");
+    expect(fake.client.queueMessage).toHaveBeenCalledTimes(1);
+    await fake.finish();
+  });
+
+  it("says why the queue is held, takes a message straight away, and goes on when resumed", async () => {
+    const { me, fake } = await busy();
+    await me.type(message(), "later{Enter}");
+    fake.client.cancel.mockImplementationOnce(async () => {
+      fake.state.queue.held = "stopped";
+      fake.state.running = false;
+      return {};
+    });
+    await me.click(screen.getByRole("button", { name: "Stop" }));
+    await fake.finish();
+    expect((await card().findByRole("status")).textContent).toBe("You stopped the coordinator. Nothing is sent until you resume.");
+    expect(message().getAttribute("placeholder")).toBe("Message the coordinator now. The queue stays held.");
+    await me.click(card().getByRole("button", { name: "Resume" }));
+    expect(fake.client.resumeQueue).toHaveBeenCalledWith("s1");
+    await waitFor(() => expect(card().queryByRole("status")).toBeNull());
+  });
+
+  it("leaves the next edit open when an earlier save answers late", async () => {
+    const { me, fake } = await busy();
+    await me.type(message(), "two{Enter}");
+    await me.type(message(), "three{Enter}");
+    let free!: () => void;
+    fake.client.editQueued.mockImplementationOnce(() => new Promise((resolve) => (free = () => resolve({}))));
+    await me.click(await card().findByRole("button", { name: "Edit queued message: two" }));
+    await me.click(card().getByRole("button", { name: "Save" }));
+    await me.click(card().getByRole("button", { name: "Edit queued message: three" }));
+    await act(async () => free());
+    expect((card().getByRole("textbox", { name: "Queued message" }) as HTMLInputElement).value).toBe("three");
+    await fake.finish();
+  });
+
+  it("never sends an edit of a message that has gone, and keeps the words to copy", async () => {
+    const { me, fake } = await busy();
+    await me.type(message(), "two{Enter}");
+    await me.click(card().getByRole("button", { name: "Edit queued message: two" }));
+    await me.type(card().getByRole("textbox", { name: "Queued message" }), " more");
+    // Sent by the daemon before Save.
+    fake.state.queue.items = [];
+    await me.click(card().getByRole("button", { name: "Save" }));
+    expect((await card().findByRole("alert")).textContent).toContain("already sent");
+    expect((card().getByRole("textbox", { name: "Your edit" }) as HTMLInputElement).value).toBe("two more");
+    await me.click(card().getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByRole("region", { name: "Queued messages" })).toBeNull();
+    expect(fake.client.queueMessage).toHaveBeenCalledTimes(1);
+    await fake.finish();
+  });
+});
+
+describe("the context meter", () => {
+  const meter = () => screen.queryByRole("button", { name: /^Context window/ });
+  const detail = () => screen.queryByRole("group", { name: "Context window" });
+  const use = (used: number, thread: string | null = null, agent = "Codex CLI") => stored({ type: "context-use", agent, used, size: 200_000 }, thread);
+
+  it("says Tandem's own agent does not report it, and opens on pointing, focus or a click", async () => {
+    const me = userEvent.setup();
+    render(<App client={fakeClient().client} pickFolder={noFolder} />);
+    const button = await screen.findByRole("button", { name: "Context window: not reported" });
+    await me.hover(button);
+    expect(detail()!.textContent).toContain("Tandem's own agent does not report");
+    await me.unhover(button);
+    expect(detail()).toBeNull();
+    await me.click(button);
+    await me.unhover(button);
+    expect(detail()).toBeTruthy();
+    await me.keyboard("{Escape}");
+    expect(detail()).toBeNull();
+    await me.keyboard("{Escape}");
+    await me.click(button);
+    await me.click(document.body);
+    expect(detail()).toBeNull();
+    await me.tab();
+    act(() => button.focus());
+    expect(detail()).toBeTruthy();
+    await me.tab();
+    expect(detail()).toBeNull();
+  });
+
+  it("shows the coordinating agent's own reading, warns when nearly full, and each thread's beside its agent", async () => {
+    const me = userEvent.setup();
+    const fake = fakeClient({ model: vi.fn(async () => ({ model: "anthropic:claude-test", coordinator: "agent:codex" })) });
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await screen.findByRole("option", { name: "tandem" });
+    await me.type(message(), "go{Enter}");
+    // It has not said yet, which is not the same as never saying.
+    expect(meter()).toBeNull();
+    fake.emit(user("go"), use(61_000, null, "Gemini CLI"));
+    expect(meter()).toBeNull();
+    fake.emit(use(61_000));
+    expect(meter()!.getAttribute("aria-label")).toBe("Context window: 61k of 200k tokens, 31% used");
+    fake.emit(use(172_000));
+    expect(meter()!.getAttribute("aria-label")).toBe("Context window: 172k of 200k tokens, 86% used, nearly full");
+    await me.click(meter()!);
+    expect(detail()!.textContent).toContain("Nearly full, 86% used");
+    expect(detail()!.textContent).toContain("Coordinator");
+    await me.keyboard("{Escape}");
+
+    fake.emit(
+      stored({ type: "thread-start", title: "Outside", brief: "b", runtime: "Codex CLI" }, "t1"),
+      stored({ type: "thread-start", title: "Modelled", brief: "b", runtime: "Codex CLI", model: "gpt-9" }, "t2"),
+      stored({ type: "thread-start", title: "Own", brief: "b" }, "t3"),
+    );
+    const threads = () => within(screen.getByRole("complementary", { name: "Threads" }));
+    const open = async (title: string) => me.click(await threads().findByRole("button", { name: new RegExp(`${title}`) }));
+    const reading = () => threads().queryByRole("button", { name: /^Context window/ });
+    const back = () => me.click(threads().getByRole("button", { name: "All threads" }));
+    await open("Outside");
+    expect(reading()).toBeNull();
+    fake.emit(use(48_000, "t1"));
+    await me.click(reading()!);
+    expect(threads().getByRole("group", { name: "Context window" }).textContent).toContain("This thread");
+    await back();
+    await open("Modelled");
+    fake.emit(use(1000, "t2"));
+    expect(reading()!.getAttribute("aria-label")).toContain("1k of 200k");
+    await back();
+    await open("Own");
+    expect(reading()!.getAttribute("aria-label")).toBe("Context window: not reported");
+    await fake.finish();
+  });
+});
+
+describe("attachment tiles", () => {
+  it("shows an image as itself and any other file by its extension, with its name", async () => {
+    Object.assign(URL, { createObjectURL: () => "blob:preview", revokeObjectURL: () => {} });
+    const me = userEvent.setup();
+    render(<App client={fakeClient().client} pickFolder={noFolder} />);
+    await screen.findByRole("option", { name: "tandem" });
+    fireEvent.change(screen.getByLabelText("Attach files"), { target: { files: [new File(["p"], "a.png", { type: "image/png" }), new File(["t"], "b.spec.ts", { type: "" }), new File(["m"], "Makefile", { type: "" })] } });
+    const tiles = within(screen.getByRole("group", { name: "Attached files" }));
+    expect((await tiles.findByRole("img", { name: "a.png" })).getAttribute("src")).toBe("blob:preview");
+    expect(tiles.getByText("ts")).toBeTruthy();
+    expect(tiles.getByText("file")).toBeTruthy();
+    expect(tiles.getByText("b.spec.ts")).toBeTruthy();
+    await me.click(tiles.getByRole("button", { name: "Remove Makefile" }));
+    expect(tiles.queryByText("file")).toBeNull();
   });
 });
