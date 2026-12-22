@@ -801,7 +801,7 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
             ) : (
               <p className="truncate text-ui-meta text-ink-2">{!settings && sessionId && project?.folders[0] && tilde(project.folders[0].path)}</p>
             )}
-            <p className={`truncate pl-space-2 text-ui-meta text-ink-2 ${atBot && !settings ? "@max-[560px]:invisible" : "ml-auto"}`}>{!settings && view.tokens > 0 && `${spent(view.cost)} · ${compactCount(view.tokens)} tokens`}</p>
+            <p className={`pl-space-2 text-ui-meta text-ink-2 ${atBot && !settings ? "truncate @max-[560px]:invisible" : "ml-auto shrink-0 whitespace-nowrap"}`}>{!settings && view.tokens > 0 && `${spent(view.cost)} · ${compactCount(view.tokens)} tokens`}</p>
             {atBot && !settings && (
               <button type="button" onClick={() => setSettings({ projectId: null, app: "bot" })} className="flex h-[26px] shrink-0 items-center gap-space-1 rounded-radius-md border border-line px-space-2">
                 <Shield size={14} aria-hidden="true" />
