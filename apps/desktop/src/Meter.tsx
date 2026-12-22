@@ -46,7 +46,7 @@ export function ContextMeter({ reading, model, name, by, scope, up }: Props) {
   return (
     <span
       ref={box}
-      className="relative shrink-0"
+      className="relative shrink-0 @max-[460px]:static"
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
       onBlur={(event) => event.currentTarget.contains(event.relatedTarget) || close()}

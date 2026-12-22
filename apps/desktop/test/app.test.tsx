@@ -4910,6 +4910,8 @@ describe("the message queue", () => {
     await me.click(card().getByRole("button", { name: "Edit queued message: two" }));
     await me.keyboard("{Escape}");
     expect(card().queryByRole("textbox")).toBeNull();
+    // Focus stays on the row rather than dropping to the page.
+    expect(document.activeElement).toBe(card().getByRole("button", { name: "Edit queued message: two" }));
     await me.click(card().getByRole("button", { name: "Edit queued message: two" }));
     await me.click(card().getByRole("button", { name: "Cancel" }));
     await me.click(card().getByRole("button", { name: "Edit queued message: two" }));
@@ -4920,9 +4922,18 @@ describe("the message queue", () => {
     await me.type(field, "second{Enter}");
     expect(fake.client.editQueued).toHaveBeenCalledWith("s1", "q1", "second");
     expect(await card().findByText("second")).toBeTruthy();
+    expect(document.activeElement).toBe(card().getByRole("button", { name: "Edit queued message: second" }));
 
+    // Deleting moves to the row beside it, and from the last one to the message box.
     await me.click(card().getByRole("button", { name: "Delete queued message: three" }));
     await waitFor(() => expect(card().queryByText("three")).toBeNull());
+    expect(document.activeElement).toBe(card().getByRole("button", { name: "Edit queued message: second" }));
+    await me.type(message(), "four{Enter}");
+    await me.click(await card().findByRole("button", { name: "Delete queued message: second" }));
+    expect(document.activeElement).toBe(card().getByRole("button", { name: "Edit queued message: four" }));
+    await waitFor(() => expect(card().queryByText("second")).toBeNull());
+    await me.click(card().getByRole("button", { name: "Delete queued message: four" }));
+    expect(document.activeElement).toBe(message());
     await fake.finish();
   });
 

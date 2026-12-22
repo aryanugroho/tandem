@@ -28,21 +28,23 @@ export function PendingTile({ file, onRemove }: { file: File; onRemove(): void }
     return () => URL.revokeObjectURL(url);
   }, [file]);
   return (
-    <span className="group relative block size-[64px] shrink-0 rounded-radius-md bg-bg">
-      {src ? (
-        <img src={src} alt={file.name} className="size-full rounded-radius-md border border-line object-cover" />
-      ) : (
-        <>
-          <FileText size={16} className="absolute top-[8px] left-[8px] text-ink-2" aria-hidden="true" />
-          <span className="absolute top-[40px] left-[8px] max-w-[48px] truncate text-ui-label uppercase">{file.name.includes(".") ? file.name.split(".").pop() : "file"}</span>
-        </>
-      )}
-      <button type="button" aria-label={`Remove ${file.name}`} onClick={onRemove} className="peer absolute top-0 right-0 flex size-[28px] items-center justify-center rounded-radius-full outline-none!">
-        <span className="flex size-[20px] items-center justify-center rounded-radius-full border border-line bg-surface in-focus-visible:outline-2 in-focus-visible:outline-offset-1 in-focus-visible:outline-accent">
-          <X size={12} aria-hidden="true" />
-        </span>
-      </button>
-      <span className="pointer-events-none invisible absolute bottom-full left-1/2 z-10 mb-space-2 max-w-[160px] -translate-x-1/2 truncate rounded-radius-md bg-surface px-space-2 py-space-1 text-ui-meta shadow-md group-hover:visible group-focus-within:visible">
+    <span className="group relative block size-[64px] shrink-0 rounded-radius-md bg-bg @max-[460px]:static">
+      <span className="relative block size-full">
+        {src ? (
+          <img src={src} alt={file.name} className="size-full rounded-radius-md border border-line object-cover" />
+        ) : (
+          <>
+            <FileText size={16} className="absolute top-[8px] left-[8px] text-ink-2" aria-hidden="true" />
+            <span className="absolute top-[40px] left-[8px] max-w-[48px] truncate text-ui-label uppercase">{file.name.includes(".") ? file.name.split(".").pop() : "file"}</span>
+          </>
+        )}
+        <button type="button" aria-label={`Remove ${file.name}`} onClick={onRemove} className="peer absolute top-0 right-0 flex size-[28px] items-center justify-center rounded-radius-full outline-none!">
+          <span className="flex size-[20px] items-center justify-center rounded-radius-full border border-line bg-surface in-focus-visible:outline-2 in-focus-visible:outline-offset-1 in-focus-visible:outline-accent">
+            <X size={12} aria-hidden="true" />
+          </span>
+        </button>
+      </span>
+      <span className="pointer-events-none invisible absolute bottom-full left-1/2 z-10 mb-space-2 max-w-[160px] -translate-x-1/2 truncate group-first:left-0 group-first:translate-x-0 @max-[460px]:left-0 @max-[460px]:max-w-full @max-[460px]:translate-x-0 rounded-radius-md bg-surface px-space-2 py-space-1 text-ui-meta shadow-md group-hover:visible group-focus-within:visible">
         {file.name}
       </span>
     </span>

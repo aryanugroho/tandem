@@ -1,5 +1,6 @@
 import { CirclePause, Pencil, Play, X } from "@wonderblok/icons/react";
 import { useState } from "react";
+import { flushSync } from "react-dom";
 import type { Queue } from "./api.ts";
 
 const reasons = {
@@ -7,6 +8,9 @@ const reasons = {
   failed: "The last answer failed.",
   removed: "The next message's agent was removed. Delete that message to go on.",
 };
+
+// What had focus goes away with these actions; without this it would drop to the page.
+const focusMessage = () => document.querySelector<HTMLElement>('textarea[aria-label="Message"]')!.focus();
 
 type Props = {
   queue: Queue;
@@ -23,12 +27,17 @@ export function QueueCard({ queue, onSave, onRemove, onResume }: Props) {
   // Sent while it was being edited: the words stay here to be copied, and are never sent a second time.
   const gone = editing && !items.some((item) => item.id === editing.id);
   if (!items.length && !gone) return null;
-  const save = async () => {
+  /** Back from the field to the row's own buttons, unless the user has since gone elsewhere. */
+  const close = (row: Element, id: string) => {
+    flushSync(() => setEditing((now) => (now?.id === id ? null : now)));
+    if (document.activeElement === document.body) row.querySelector("button")?.focus();
+  };
+  const save = async (row: Element) => {
     const { id, draft } = editing!;
-    if (draft.trim() && (await onSave(id, draft))) setEditing((now) => (now?.id === id ? null : now));
+    if (draft.trim() && (await onSave(id, draft))) close(row, id);
   };
   const icon = "flex size-[28px] shrink-0 items-center justify-center rounded-radius-md text-ink-2 hover:bg-bg";
-  const button = "h-[28px] shrink-0 rounded-radius-md px-space-3 text-ui-strong";
+  const button = "h-[28px] shrink-0 rounded-radius-md px-space-3";
   return (
     <section aria-label="Queued messages" className="flex w-full flex-col overflow-hidden rounded-radius-ml border border-line bg-surface text-ui-small">
       {items.length > 0 && (
@@ -42,7 +51,13 @@ export function QueueCard({ queue, onSave, onRemove, onResume }: Props) {
               <p role="status" className="min-w-0 flex-1">
                 {reasons[held]} <span className="text-ink-2">Nothing is sent until you resume.</span>
               </p>
-              <button type="button" onClick={onResume} className={`${button} flex items-center gap-space-1 border border-line bg-bg`}>
+              <button
+                type="button"
+                onClick={() => {
+                  focusMessage();
+                  onResume();
+                }}
+                className={`${button} flex items-center gap-space-1 border border-line bg-bg`}>
                 <Play size={14} aria-hidden="true" />
                 Resume
               </button>
@@ -54,13 +69,13 @@ export function QueueCard({ queue, onSave, onRemove, onResume }: Props) {
       )}
       <ul className="max-h-[200px] overflow-y-auto">
         {items.map((item) => (
-          <li key={item.id} className="flex min-h-[40px] items-center gap-space-2 border-t border-line px-space-3">
+          <li key={item.id} className={`flex min-h-[40px] items-center gap-space-2 border-t border-line px-space-3 ${held ? "" : "first:border-t-0"}`}>
             {editing?.id === item.id ? (
               <form
                 className="flex min-w-0 flex-1 items-center gap-space-2 py-space-1"
                 onSubmit={(event) => {
                   event.preventDefault();
-                  void save();
+                  void save(event.currentTarget.closest("li")!);
                 }}
               >
                 <input
@@ -68,10 +83,10 @@ export function QueueCard({ queue, onSave, onRemove, onResume }: Props) {
                   autoFocus
                   value={editing.draft}
                   onChange={(event) => setEditing({ id: item.id, draft: event.target.value })}
-                  onKeyDown={(event) => event.key === "Escape" && setEditing(null)}
+                  onKeyDown={(event) => event.key === "Escape" && close(event.currentTarget.closest("li")!, item.id)}
                   className="h-[28px] min-w-0 flex-1 rounded-radius-md border border-line bg-surface px-space-2"
                 />
-                <button type="button" onClick={() => setEditing(null)} className={`${button} border border-line bg-bg`}>
+                <button type="button" onClick={(event) => close(event.currentTarget.closest("li")!, item.id)} className={`${button} border border-line bg-bg`}>
                   Cancel
                 </button>
                 <button type="submit" disabled={!editing.draft.trim()} className={`${button} bg-primary text-on-primary disabled:opacity-40`}>
@@ -86,7 +101,15 @@ export function QueueCard({ queue, onSave, onRemove, onResume }: Props) {
                 <button type="button" aria-label={`Edit queued message: ${item.text}`} onClick={() => setEditing({ id: item.id, draft: item.text })} className={icon}>
                   <Pencil size={14} aria-hidden="true" />
                 </button>
-                <button type="button" aria-label={`Delete queued message: ${item.text}`} onClick={() => onRemove(item.id)} className={icon}>
+                <button type="button" aria-label={`Delete queued message: ${item.text}`} onClick={(event) => {
+                    const row = event.currentTarget.closest("li")!;
+                    const next = (row.nextElementSibling ?? row.previousElementSibling)?.querySelector("button");
+                    if (next) next.focus();
+                    else focusMessage();
+                    onRemove(item.id);
+                  }}
+                  className={icon}
+                >
                   <X size={14} aria-hidden="true" />
                 </button>
               </>
@@ -99,7 +122,14 @@ export function QueueCard({ queue, onSave, onRemove, onResume }: Props) {
           <p>That message was already sent, so your edit was not applied. Copy it if you still need it.</p>
           <div className="flex items-center gap-space-2">
             <input aria-label="Your edit" readOnly value={editing.draft} className="h-[28px] min-w-0 flex-1 rounded-radius-md border border-line bg-bg px-space-2" />
-            <button type="button" onClick={() => setEditing(null)} className={`${button} border border-line bg-bg`}>
+            <button
+              type="button"
+              onClick={() => {
+                focusMessage();
+                setEditing(null);
+              }}
+              className={`${button} border border-line bg-bg`}
+            >
               Dismiss
             </button>
           </div>

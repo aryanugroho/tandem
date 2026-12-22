@@ -173,10 +173,11 @@ export function Composer({ client, model, coordinator, onModel, onManageProvider
         event.preventDefault();
         add(event.dataTransfer.files);
       }}
-      className="@container flex w-full flex-col gap-space-3 rounded-radius-lg border border-line bg-surface pt-space-3 pr-space-2 pb-space-2 pl-space-3"
+      // Narrow, the meter's detail hangs from the box itself, so that it stays on screen.
+      className="@container relative flex w-full flex-col gap-space-3 rounded-radius-lg border border-line bg-surface pt-space-3 pr-space-2 pb-space-2 pl-space-3"
     >
       {files.length > 0 && (
-        <div role="group" aria-label="Attached files" className="flex flex-wrap gap-space-2">
+        <div role="group" aria-label="Attached files" className="relative flex flex-wrap gap-space-2">
           {files.map((file, index) => (
             <PendingTile key={`${file.name}-${index}`} file={file} onRemove={() => setFiles(files.filter((_, at) => at !== index))} />
           ))}
@@ -265,7 +266,7 @@ export function Composer({ client, model, coordinator, onModel, onManageProvider
           onClick={running ? onStop : submit}
           className="flex size-[32px] shrink-0 items-center justify-center rounded-radius-full bg-primary text-on-primary disabled:opacity-40"
         >
-          {running ? <Square size={12} /> : <ArrowUp size={16} />}
+          {running ? <Square size={12} fill="currentColor" /> : <ArrowUp size={16} />}
         </button>
       </div>
     </div>
