@@ -34,7 +34,7 @@ function WhereThreadsRun({ runtimes, runtime, onRuntime, open, setOpen }: Runtim
   ] as const;
   const box = useDismiss<HTMLSpanElement>(open, () => setOpen(false));
   return (
-    <span ref={box} className="relative" onKeyDown={(event) => event.key === "Escape" && setOpen(false)}>
+    <span ref={box} onKeyDown={(event) => event.key === "Escape" && setOpen(false)}>
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex items-center gap-space-1 text-ui-meta text-ink-2">
         <Laptop size={12} aria-hidden="true" />
         {chosen ? `This Mac · ${chosen.name}` : "This Mac"}
@@ -43,7 +43,7 @@ function WhereThreadsRun({ runtimes, runtime, onRuntime, open, setOpen }: Runtim
         <div
           role="dialog"
           aria-label="Where threads run"
-          className="absolute bottom-[32px] left-0 flex w-[440px] max-w-[calc(100vw-48px)] flex-col gap-space-3 rounded-radius-ml border border-line bg-surface p-space-3 shadow-lg"
+          className="absolute bottom-full left-0 z-10 mb-space-2 flex w-[440px] max-w-[calc(100vw-48px)] flex-col gap-space-3 rounded-radius-ml border border-line bg-surface p-space-3 shadow-lg"
         >
           <p className="text-ui-meta text-ink-2">Where threads run</p>
           <div className="flex flex-col gap-space-2 rounded-radius-md bg-accent-bg p-space-3">
@@ -159,7 +159,8 @@ export function Composer({ client, model, coordinator, onModel, onManageProvider
         }}
         className="field-sizing-content max-h-[160px] resize-none bg-transparent select-text outline-none! placeholder:text-ink-2"
       />
-      <div className="flex items-center justify-between">
+      {/* The popups hang off the whole row, so a button further along does not push them off the window. */}
+      <div className="relative flex items-center justify-between">
         <div className="flex flex-wrap items-center gap-space-3 px-space-1 text-ui-small">
           <input
             ref={picker}
@@ -177,7 +178,7 @@ export function Composer({ client, model, coordinator, onModel, onManageProvider
             <Paperclip size={14} aria-hidden="true" />
           </button>
           {project}
-          <span ref={chooser} className="relative" onKeyDown={(event) => event.key === "Escape" && setChoosing(false)}>
+          <span ref={chooser} onKeyDown={(event) => event.key === "Escape" && setChoosing(false)}>
             <button type="button" aria-expanded={choosing} onClick={() => setChoosing(!choosing)} className="flex items-center gap-space-1">
               <BrandMark model={kind === "agent" ? `${makers[agentId]}:` : model} />
               {kind === "agent" ? (offered ?? (agentModel || "Default model")) : modelName(model)}
@@ -212,7 +213,7 @@ export function Composer({ client, model, coordinator, onModel, onManageProvider
           aria-label={running ? "Stop" : "Send"}
           disabled={!running && text.trim() === ""}
           onClick={running ? onStop : send}
-          className="flex size-[26px] items-center justify-center rounded-radius-full bg-primary text-on-primary disabled:opacity-40"
+          className="flex size-[26px] shrink-0 items-center justify-center rounded-radius-full bg-primary text-on-primary disabled:opacity-40"
         >
           {running ? <Square size={12} /> : <ArrowUp size={14} />}
         </button>

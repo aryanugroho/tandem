@@ -768,8 +768,8 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
             </button>
           </header>
         ) : (
-          <header data-tauri-drag-region className="flex h-[48px] shrink-0 items-center gap-space-1 pr-space-3 pl-space-4">
-            <h1 className="text-ui-strong">
+          <header data-tauri-drag-region className="@container flex h-[48px] shrink-0 items-center gap-space-1 pr-space-3 pl-space-4">
+            <h1 className="whitespace-nowrap text-ui-strong">
           {atBot && !settings ? (
                 "Tandem Bot"
               ) : atHome && !settings ? (
@@ -796,12 +796,12 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
                     </button>
                   ))}
                 </div>
-                <p className="truncate pl-space-2 text-ui-meta text-ink-2">Runs on this Mac while Tandem is open</p>
+                <p className="truncate pl-space-2 text-ui-meta text-ink-2 @max-[560px]:invisible">Runs on this Mac while Tandem is open</p>
               </>
             ) : (
               <p className="truncate text-ui-meta text-ink-2">{!settings && sessionId && project?.folders[0] && tilde(project.folders[0].path)}</p>
             )}
-            <p className="ml-auto text-ui-meta text-ink-2">{!settings && view.tokens > 0 && `${spent(view.cost)} · ${compactCount(view.tokens)} tokens`}</p>
+            <p className={`ml-auto truncate pl-space-2 text-ui-meta text-ink-2 ${atBot ? "@max-[560px]:invisible" : ""}`}>{!settings && view.tokens > 0 && `${spent(view.cost)} · ${compactCount(view.tokens)} tokens`}</p>
             {atBot && !settings && (
               <button type="button" onClick={() => setSettings({ projectId: null, app: "bot" })} className="flex h-[26px] shrink-0 items-center gap-space-1 rounded-radius-md border border-line px-space-2">
                 <Shield size={14} aria-hidden="true" />
@@ -831,6 +831,7 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
                 aria-label={!wanted && waitingHere ? "Chat, waiting for you" : undefined}
                 aria-current={current ? "page" : undefined}
                 onClick={() => {
+                  setOnJobs(false);
                   setOnThreads(Boolean(wanted));
                   if (wanted) setTab(wanted);
                   setReviewing(null);

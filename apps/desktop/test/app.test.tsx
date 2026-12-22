@@ -3594,6 +3594,21 @@ describe("small window", () => {
     expect(screen.queryByRole("button", { name: /^Show sidebar/ })).toBeNull();
   });
 
+  it("leaves the bot's jobs for its chat in a small window", async () => {
+    window.innerWidth = 1200;
+    const me = userEvent.setup();
+    const fake = fakeClient();
+    fake.client.session.mockImplementation(async () => ({ running: false, messages: [], bot: true }));
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.click(await screen.findByRole("button", { name: "Tandem Bot" }));
+    await me.click(await screen.findByRole("button", { name: "Jobs" }));
+    expect(screen.queryByRole("textbox")).toBeNull();
+    resize(480);
+    await me.click(within(screen.getByRole("navigation", { name: "Views" })).getByRole("button", { name: /Chat/ }));
+    screen.getByRole("textbox");
+    resize(1200);
+  });
+
   it("takes turns between the chat, its threads and a diff", async () => {
     window.innerWidth = 480;
     const me = userEvent.setup();
