@@ -1,6 +1,6 @@
 import type { Run } from "@tandem/providers";
 import { describe, expect, it } from "vitest";
-import { keychainKeep } from "../src/mcp-keychain.ts";
+import { keychainKeep, mcpSecret, saveMcpSecret, secretShape } from "../src/mcp-keychain.ts";
 import { fakeKeychain } from "../../../packages/providers/test/fake-keychain.ts";
 
 describe("a sign-in in the Keychain", () => {
@@ -35,5 +35,16 @@ describe("a sign-in in the Keychain", () => {
     const stuck = keychainKeep(() => "%%%", "k");
     expect(stuck.read()).toEqual({});
     stuck.clear();
+  });
+
+  it("saves a server's key on stdin, and says when it did not stick", () => {
+    const { run, items, calls } = fakeKeychain();
+    expect(mcpSecret(run, "ACME_TOKEN")).toBeUndefined();
+    saveMcpSecret(run, "ACME_TOKEN", "abc-123");
+    expect(items["mcp:ACME_TOKEN"]).toBe("abc-123");
+    expect(mcpSecret(run, "ACME_TOKEN")).toBe("abc-123");
+    expect(calls.flatMap((call) => call.args)).not.toContain("abc-123");
+    expect(() => saveMcpSecret(() => "", "ACME_TOKEN", "abc-123")).toThrow("did not save");
+    expect(['a"b', "a'b", "a b", "a\\b", "a\nb", ""].filter((value) => secretShape.test(value))).toEqual([]);
   });
 });

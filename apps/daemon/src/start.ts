@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
@@ -8,12 +7,12 @@ import { defaultRoots } from "@tandem/importers";
 import path from "node:path";
 import { type McpServer, serverKey } from "@tandem/agent";
 import type { ModelProvider } from "@tandem/core";
-import { keychainService, type ProviderName, resolveModel, type Run, runFile } from "@tandem/providers";
+import { type ProviderName, resolveModel, type Run, runFile } from "@tandem/providers";
 import { openStore } from "@tandem/store";
 import { loadAgentSettings } from "./agents.ts";
 import { type AppOptions, createApp } from "./app.ts";
 import { createMcpService } from "./mcp.ts";
-import { keychainKeep } from "./mcp-keychain.ts";
+import { keychainKeep, mcpSecret, saveMcpSecret } from "./mcp-keychain.ts";
 import { openPage } from "./open.ts";
 import { createBot } from "./bot.ts";
 import { createPermissions } from "./permissions.ts";
@@ -64,16 +63,6 @@ export type StartOptions = ReturnType<typeof defaultPaths> & {
   versions?: AppOptions["versions"];
 };
 
-// Only accounts made for MCP: a server's config can never name one of Tandem's model keys.
-function keychain(name: string): string | undefined {
-  try {
-    const args = ["find-generic-password", "-s", keychainService, "-a", `mcp:${name}`, "-w"];
-    return execFileSync("/usr/bin/security", args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-  } catch {
-    return undefined;
-  }
-}
-
 /** Starts on a free loopback port with a fresh token for this launch. */
 export async function start(options: StartOptions) {
   const { dataDirectory, storageRoot, workspaceRoot } = options;
@@ -108,8 +97,9 @@ export async function start(options: StartOptions) {
   // A test that stands in for the Keychain never reaches the real one, sign-ins included.
   const vault = options.keychain ?? (options.secret ? undefined : runFile);
   const signIns = vault ? { oauth: (server: McpServer) => keychainKeep(vault, serverKey(server)) } : {};
-  const host = { home: path.join(agentHomes, "mcp"), denied, secret: options.secret ?? keychain, env, ...signIns };
-  const mcp = createMcpService({ file: path.join(settings, "mcp.json"), host, store, storageRoot: storage, browse: options.browse ?? openPage });
+  const host = { home: path.join(agentHomes, "mcp"), denied, // Only accounts made for MCP: a server's config can never name one of Tandem's model keys.
+  secret: options.secret ?? ((name: string) => mcpSecret(vault!, name)), env, ...signIns };
+  const mcp = createMcpService({ file: path.join(settings, "mcp.json"), host, store, storageRoot: storage, browse: options.browse ?? openPage, fetch: options.fetch ?? fetch, ...(vault ? { saveSecret: (name: string, value: string) => saveMcpSecret(vault, name, value) } : {}) });
   const handle = createApp({ store, storageRoot: storage, workspaceRoot, chooseStorage: (folder) => chooseStorage(dataDirectory, folder, [dataDirectory, agentHomes, storage]), browse: options.browse ?? openPage, importRoots: defaultRoots(options.userHome ?? homedir()), denied, agentHomes, provider, model, mcp, agentsFile, providers, permissions, ...(options.fetch ? { fetch: options.fetch } : {}), ...(options.converter ? { converter: options.converter } : {}), bot: createBot(path.join(dataDirectory, "bot.json")), ...(options.clock ? { clock: options.clock } : {}), ...(options.gh ? { gh: options.gh } : {}), ...(options.install ? { install: options.install } : {}), ...(options.versions ? { versions: options.versions } : {}), quota: createQuota(store, permissions), customFile: path.join(settings, "custom-agents.json"), secret: host.secret, ...open, ...agents });
   // Unref'd: only the server keeps the daemon alive.
   const timer = setInterval(() => {

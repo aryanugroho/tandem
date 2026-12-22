@@ -6,7 +6,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HatName } from "@tandem/core";
-import type { AgentForm, Background, Client, InboxCard, JobDraft, JobView, WatchDraft, WatchView, McpItem, McpRule, McpList, McpTest } from "../src/api.ts";
+import type { AgentForm, Background, Client, InboxCard, JobDraft, JobView, WatchDraft, WatchView, McpItem, McpRule, McpList, McpTest, CatalogChoice, CatalogEntry, CatalogFound, CatalogPick } from "../src/api.ts";
 import { App, pollMilliseconds } from "../src/App.tsx";
 import { followTheme, saveCompanion } from "../src/prefs.ts";
 import type { ProjectDetails } from "../src/api.ts";
@@ -132,6 +132,11 @@ function fakeClient(overrides: Partial<Client> = {}) {
     runImport: vi.fn(async (): Promise<ImportResult> => ({ imported: 0, unchanged: 0, secrets: [], problems: [] })),
     home: vi.fn(async (): Promise<Home> => ({ name: "", needs: [], running: [], chats: [], threads: [] })),
     testMcp: vi.fn(async (): Promise<McpTest> => ({ status: "connected", tools: [], error: "" })),
+    catalog: vi.fn(async (): Promise<CatalogPick[]> => []),
+    searchCatalog: vi.fn(async (_query: string): Promise<CatalogFound[]> => []),
+    catalogEntry: vi.fn(async (_name: string): Promise<CatalogEntry> => ({ name: "", title: "", brand: null, version: "1.0.0", options: [] })),
+    tryEntry: vi.fn(async (_choice: CatalogChoice): Promise<McpTest> => ({ status: "connected", tools: [], error: "" })),
+    installEntry: vi.fn(async (_choice: CatalogChoice): Promise<McpList> => ({ servers: [], errors: [], coordinator: true, askAll: false, askReads: false })),
     providers: vi.fn(async (): Promise<ProviderInfo[]> => []),
     checkProvider: vi.fn(async (_id: string): Promise<ProviderCheck> => ({ status: "ok", models: [] })),
     saveKey: vi.fn(async (_id: string, _key: string): Promise<ProviderCheck> => ({ status: "ok", models: [] })),
@@ -4524,3 +4529,155 @@ describe("clips", () => {
   });
 });
 
+
+describe("the MCP catalog", () => {
+  const pick = (title: string, category: string, over: Partial<CatalogPick> = {}): CatalogPick => ({ name: `io.test/${title}`, title, about: `About ${title}`, category, brand: null, added: false, ...over });
+  const key = (over: object = {}) => ({ env: "SUPABASE_ACCESS_TOKEN", name: "SUPABASE_ACCESS_TOKEN", required: true, saved: false, ...over });
+  const supabase: CatalogEntry = {
+    name: "com.supabase/mcp",
+    title: "Supabase",
+    brand: "supabase",
+    version: "0.22.0",
+    options: [
+      { kind: "local", line: "npx -y @supabase/mcp-server-supabase@0.22.0", keys: [key()] },
+      { kind: "hosted", line: "https://mcp.supabase.com/mcp", keys: [] },
+    ],
+  };
+  const open = async (fake = fakeClient()) => {
+    const me = userEvent.setup();
+    fake.client.catalog.mockImplementation(async () => [pick("Supabase", "Data and hosting", { brand: "supabase" }), pick("Linear", "Work and design", { added: true })]);
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await screen.findByRole("option", { name: "tandem" });
+    await me.click(screen.getByRole("button", { name: "Settings" }));
+    await me.click(screen.getByRole("button", { name: "Catalog" }));
+    await screen.findByRole("heading", { name: "Catalog" });
+    await screen.findByRole("region", { name: "Data and hosting" });
+    return { me, fake, dialog: () => within(screen.getByRole("dialog", { name: "Review before adding" })) };
+  };
+  const sent = (mock: { mock: { calls: unknown[][] } }) => mock.mock.calls.at(-1)![0];
+
+  it("shows the picks by category and reviews one before adding it turned off", async () => {
+    const fake = fakeClient();
+    fake.client.catalogEntry.mockImplementation(async () => supabase);
+    const { me, dialog } = await open(fake);
+    expect(screen.getByRole("img", { name: "Linear is added" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Review Linear" })).toBeNull();
+    await me.click(screen.getByRole("button", { name: "Review Supabase" }));
+    expect((await screen.findByText("npx -y @supabase/mcp-server-supabase@0.22.0")).textContent).toBeTruthy();
+    const add = () => dialog().getByRole("button", { name: "Add, turned off" }) as HTMLButtonElement;
+    // Nothing can be added or run before the key it needs is given.
+    expect(add().disabled).toBe(true);
+    await me.type(dialog().getByLabelText("Value of SUPABASE_ACCESS_TOKEN"), "sbp_123");
+    await me.selectOptions(dialog().getByRole("combobox"), "p1");
+    fake.client.tryEntry.mockResolvedValueOnce({ status: "connected", tools: [{ name: "read", writes: false }, { name: "write", writes: true }], error: "" });
+    await me.click(dialog().getByRole("button", { name: "Run and test" }));
+    expect((await dialog().findByRole("status")).textContent).toContain("Connected · 2 tools, 1 of them ask first");
+    expect(sent(fake.client.tryEntry)).toEqual({
+      name: "com.supabase/mcp",
+      version: "0.22.0",
+      kind: "local",
+      line: "npx -y @supabase/mcp-server-supabase@0.22.0",
+      projectId: "p1",
+      values: { SUPABASE_ACCESS_TOKEN: "sbp_123" },
+      reuse: [],
+    });
+    fake.client.installEntry.mockRejectedValueOnce(new Error("you already have this server"));
+    await me.click(add());
+    expect((await dialog().findByRole("alert")).textContent).toBe("you already have this server");
+    await me.click(add());
+    expect((await screen.findByText(/Supabase was added, turned off/)).textContent).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await me.click(screen.getByRole("button", { name: "Turn it on in MCP servers" }));
+    expect(await screen.findByRole("heading", { name: "MCP servers" })).toBeTruthy();
+  });
+
+  it("asks before reusing a saved key, and offers the hosted one without any", async () => {
+    const fake = fakeClient();
+    fake.client.catalogEntry.mockImplementation(async () => ({ ...supabase, options: [{ ...supabase.options[0]!, keys: [key({ saved: true })] }, supabase.options[1]!] }));
+    fake.client.tryEntry.mockResolvedValueOnce({ status: "sign-in", tools: [], error: "no" }).mockResolvedValueOnce({ status: "failed", tools: [], error: "no such host" }).mockRejectedValueOnce(new Error("open the review again"));
+    const { me, dialog } = await open(fake);
+    await me.click(screen.getByRole("button", { name: "Review Supabase" }));
+    const reuse = (await screen.findByRole("checkbox", { name: "Use the key already saved as SUPABASE_ACCESS_TOKEN" })) as HTMLInputElement;
+    const value = () => dialog().getByLabelText("Value of SUPABASE_ACCESS_TOKEN") as HTMLInputElement;
+    await me.type(value(), "new");
+    await me.click(reuse);
+    expect(value().value).toBe("");
+    await me.click(reuse);
+    await me.click(reuse);
+    await me.type(value(), "x");
+    expect(reuse.checked).toBe(false);
+    await me.click(reuse);
+    await me.click(dialog().getByRole("button", { name: "Run and test" }));
+    expect((await dialog().findByRole("status")).textContent).toContain("asks you to sign in");
+    expect(sent(fake.client.tryEntry)).toMatchObject({ reuse: ["SUPABASE_ACCESS_TOKEN"], values: { SUPABASE_ACCESS_TOKEN: "" }, projectId: null });
+    await me.click(dialog().getByRole("button", { name: "Hosted by Supabase" }));
+    expect(dialog().queryByRole("status")).toBeNull();
+    expect(dialog().queryByLabelText("Value of SUPABASE_ACCESS_TOKEN")).toBeNull();
+    expect(dialog().getByText(/To sign in through the browser/)).toBeTruthy();
+    expect(dialog().getByText(/Nothing is sent to it/)).toBeTruthy();
+    await me.click(dialog().getByRole("button", { name: "Run and test" }));
+    expect((await dialog().findByText("no such host")).textContent).toBeTruthy();
+    expect(sent(fake.client.tryEntry)).toMatchObject({ kind: "hosted", values: {}, reuse: [] });
+    await me.click(dialog().getByRole("button", { name: "Run and test" }));
+    expect((await dialog().findByRole("alert")).textContent).toBe("open the review again");
+    await me.click(dialog().getByRole("button", { name: "Back" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("lets a hosted server with a token be added without it", async () => {
+    const fake = fakeClient();
+    fake.client.catalogEntry.mockImplementation(async () => ({ ...supabase, options: [{ kind: "hosted", line: "https://mcp.context7.com/mcp", keys: [key({ env: "Authorization", name: "CONTEXT7_MCP_TOKEN", required: false })] }] }));
+    const { me, dialog } = await open(fake);
+    await me.click(screen.getByRole("button", { name: "Review Supabase" }));
+    expect((await screen.findByText("Key, optional")).textContent).toBeTruthy();
+    expect(dialog().getByText(/To sign in through the browser/)).toBeTruthy();
+    expect((dialog().getByRole("button", { name: "Add, turned off" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("says when an entry cannot be read or added", async () => {
+    const fake = fakeClient();
+    fake.client.catalogEntry.mockRejectedValueOnce(new Error("could not read the MCP Registry")).mockResolvedValueOnce({ ...supabase, brand: null, options: [] });
+    const { me, dialog } = await open(fake);
+    await me.click(screen.getByRole("button", { name: "Review Supabase" }));
+    expect((await dialog().findByRole("alert")).textContent).toBe("could not read the MCP Registry");
+    await me.click(dialog().getByRole("button", { name: "Close" }));
+    await me.click(screen.getByRole("button", { name: "Review Supabase" }));
+    expect((await screen.findByText(/Tandem cannot add this one yet/)).textContent).toBeTruthy();
+    expect(dialog().queryByRole("button", { name: "Add, turned off" })).toBeNull();
+  });
+
+  it("searches the registry by name, keeping only the answer to the last words", async () => {
+    const fake = fakeClient();
+    const result = (name: string, over: Partial<CatalogFound> = {}): CatalogFound => ({ name, about: "Does things", supported: true, added: false, ...over });
+    let slow: (results: CatalogFound[]) => void = () => {};
+    fake.client.searchCatalog
+      .mockImplementationOnce(() => new Promise<CatalogFound[]>((resolve) => (slow = resolve)))
+      .mockResolvedValueOnce([result("io.a/one"), result("io.a/two", { supported: false }), result("io.a/three", { added: true })]);
+    const { me } = await open(fake);
+    const box = screen.getByRole("searchbox", { name: "Search the MCP Registry" });
+    await me.type(box, "{Enter}");
+    expect(fake.client.searchCatalog).not.toHaveBeenCalled();
+    await me.type(box, "slow{Enter}");
+    expect(screen.getByRole("status").textContent).toBe("Searching…");
+    await me.clear(box);
+    await me.type(box, "io.a{Enter}");
+    await screen.findByRole("button", { name: "Review io.a/one" });
+    act(() => slow([result("io.slow/late")]));
+    expect(screen.queryByText("io.slow/late")).toBeNull();
+    expect(screen.getByText("Not supported yet")).toBeTruthy();
+    expect(screen.getByRole("img", { name: "io.a/three is added" })).toBeTruthy();
+    // Adding one of the results reads them again.
+    fake.client.catalogEntry.mockImplementation(async () => ({ ...supabase, title: "io.a/one", options: [supabase.options[1]!] }));
+    await me.click(screen.getByRole("button", { name: "Review io.a/one" }));
+    await me.click(await screen.findByRole("button", { name: "Add, turned off" }));
+    await screen.findByText(/io\.a\/one was added/);
+    expect(fake.client.searchCatalog).toHaveBeenCalledTimes(3);
+    await me.clear(box);
+    expect(screen.getByRole("region", { name: "Work and design" })).toBeTruthy();
+    await me.type(box, "zzz{Enter}");
+    expect((await screen.findByText("No server in the registry has “zzz” in its name.")).textContent).toBeTruthy();
+    fake.client.searchCatalog.mockRejectedValueOnce(new Error("could not read the MCP Registry"));
+    await me.type(box, "z{Enter}");
+    expect(await screen.findByText("could not read the MCP Registry")).toBeTruthy();
+  });
+});

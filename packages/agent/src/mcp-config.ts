@@ -29,6 +29,10 @@ export type McpAdded = {
   env: string[];
   /** For HTTP: the variable sent as a bearer token. */
   token: string | null;
+  /** The Keychain name of a variable the server knows by another one. */
+  as?: Record<string, string>;
+  /** The registry entry it was added from. */
+  registry?: string;
 };
 
 export type McpSettings = {
@@ -94,7 +98,7 @@ function server(name: string, raw: unknown, from: string, scope: McpServer["scop
 
 /** The server a form entry describes. */
 export function addedServer(item: McpAdded): McpServer {
-  const env = Object.fromEntries(item.env.map((key) => [key, `\${${key}}`]));
+  const env = Object.fromEntries(item.env.map((key) => [key, `\${${item.as?.[key] ?? key}}`]));
   return server(
     item.name,
     {

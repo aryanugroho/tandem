@@ -13,6 +13,7 @@
   --color-bg: #F4F3EF;
   --color-brand-anthropic: #191919;
   --color-brand-claude: #D97757;
+  --color-brand-cloudflare: #F38020;
   --color-brand-cursor: #000000;
   --color-brand-elevenlabs: #000000;
   --color-brand-figma: #F24E1E;
@@ -25,6 +26,9 @@
   --color-brand-openai: #412991;
   --color-brand-sentry: #362D59;
   --color-brand-supabase: #3FCF8E;
+  --color-brand-paypal: #003087;
+  --color-brand-stripe: #635BFF;
+  --color-brand-vercel: #000000;
   --color-danger: #A8261F;
   --color-danger-bg: #FBE9E7;
   --color-ink: #17181C;
@@ -179,6 +183,9 @@
   --color-brand-notion: #EDEDED;
   --color-brand-ollama: #EDEDED;
   --color-brand-openai: #EDEDED;
+  --color-brand-paypal: #EDEDED;
+  --color-brand-sentry: #EDEDED;
+  --color-brand-vercel: #EDEDED;
   --color-pp-amber-bg: #33291D;
   --color-pp-blue-bg: #272B3A;
   --color-pp-dusk-bg: #272A33;
