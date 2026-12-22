@@ -680,13 +680,15 @@ function threadTool(
       const own = isolated?.policy ?? policy;
       // Its own checkout stands in for the main one, so instructions are not repeated.
       const { sections } = projectSections(isolated ? own : instructed, { ...known(), ...(isolated ? { replaced: project!.folders[0]!.path } : {}) });
+      const uninstalled = isolated?.worktree.missing ? ` Some installed packages could not be put in your checkout: ${isolated.worktree.missing}.` : "";
       const toldFor = (edits: boolean) =>
         [
           edits
             ? "You are a thread that may change files. Do the brief, change no more than it asks, and report what you changed." +
               (isolated
                 ? ` You work in your own git worktree on branch ${isolated.worktree.branch}, made from the last commit. ` +
-                  "Your changes are committed to that branch for you when you finish, so do not commit."
+                  "Your changes are committed to that branch for you when you finish, so do not commit." +
+                  uninstalled
                 : "")
             : "You are a read-only research thread. Do the brief and report what you found, with file references.",
           ...sections,
@@ -814,6 +816,7 @@ function threadTool(
         );
         if (ending.commit) branch = isolated.worktree.branch;
         const on = isolated.worktree.branch;
+        result += uninstalled && `\n\n${uninstalled.trim()}`;
         if (ending.commit) result += `\n\nChanges are committed on branch ${on} (${ending.commit}).`;
         if (ending.uncommitted) result += `\n\nChanges are not committed on ${on}: ${ending.uncommitted}`;
       }

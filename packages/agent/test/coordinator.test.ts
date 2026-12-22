@@ -568,6 +568,20 @@ describe("writing threads in a git project", () => {
     expect(store.threads(session.id)).toEqual([]);
   });
 
+  it("start with the installed packages, and are told which could not be copied", async () => {
+    const repo = repository("packaged");
+    writeFileSync(path.join(repo, ".git", "info", "exclude"), "node_modules/\n");
+    mkdirSync(path.join(repo, "node_modules"));
+    writeFileSync(path.join(repo, "node_modules", "locked"), "x", { mode: 0o000 });
+    const fake = fakeProvider([edits, say("changed"), say("summary")]);
+    const { store, options } = setup(fake.provider);
+    const app = store.createProject("packaged", [{ path: repo, access: "rw", trusted: true }]);
+    await runTurn({ ...options, sessionId: store.createSession(app.id).id });
+    const told = "Some installed packages could not be put in your checkout: node_modules/ (cp: ";
+    expect(fake.requests[1]!.system).toContain(told);
+    expect(JSON.stringify(fake.requests.at(-1)!.messages)).toContain(told);
+  });
+
   it("work on a tandem-bot branch when the bot starts them", async () => {
     const repo = repository("botwork");
     const fake = fakeProvider([edits, callTool("write_file", { path: "a.txt", content: "two" }), say("changed"), say("summary")]);
