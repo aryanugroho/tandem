@@ -36,7 +36,7 @@ type NavProps = { projects: Project[]; page: SettingsPage; backTo: string | unde
 
 export function SettingsNav({ projects, page, backTo, onPage, onBack }: NavProps) {
   return (
-    <nav aria-label="Settings" className="flex w-[248px] shrink-0 flex-col gap-space-1 overflow-y-auto border-r border-line bg-ground px-space-2 pb-space-2">
+    <nav aria-label="Settings" className="flex w-[248px] shrink-0 flex-col overflow-y-auto border-r border-line bg-ground px-space-2 pb-space-2">
       <div data-tauri-drag-region className="h-[48px] shrink-0" />
       <Item current={false} onClick={onBack}>
         <ChevronLeft size={14} className="shrink-0 text-ink-2" aria-hidden="true" />

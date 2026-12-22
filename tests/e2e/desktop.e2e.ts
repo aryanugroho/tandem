@@ -619,7 +619,7 @@ describe("the desktop UI, end to end", () => {
     // The browser notes the requests that were cut off; anything else still counts.
     problems.push(...problems.splice(seen).filter((problem) => !problem.includes("net::ERR_FAILED")));
     // A window that cannot reach a daemon at all says so.
-    const alone = await browser.newPage();
+    const alone = await browser.newPage({ colorScheme });
     await alone.goto(address);
     await alone.getByRole("alertdialog").waitFor();
     if (shots) await alone.screenshot({ path: path.join(shots, "daemon-failed.png") });
@@ -647,7 +647,7 @@ describe("the desktop UI, end to end", () => {
     await shot("home-dark");
     await page.getByRole("button", { name: "Settings" }).click();
     await page.getByRole("navigation", { name: "Settings" }).getByRole("button", { name: "General" }).click();
-    await page.getByRole("button", { name: "Light" }).click();
+    await page.getByRole("button", { name: "System" }).click();
     await page.getByRole("button", { name: /^Back/ }).click();
     // Tandem Bot has its own conversation and rules.
     await page.getByRole("button", { name: "Tandem Bot" }).click();

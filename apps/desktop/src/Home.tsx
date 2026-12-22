@@ -64,7 +64,7 @@ export function HomeScreen({ home, projects, leftAt, quota, onNewChat, onOpen, o
 
           {home.needs.length > 0 ? (
             <section aria-label="Needs you" className="flex flex-col gap-space-2">
-              <h3 className="text-ui-title">
+              <h3 className="text-ui-strong">
                 Needs you <span className="text-ui-meta text-ink-2">{home.needs.length}</span>
               </h3>
               {home.needs.map((need) => (
@@ -88,14 +88,14 @@ export function HomeScreen({ home, projects, leftAt, quota, onNewChat, onOpen, o
             </section>
           ) : (
             <div className={`${card} flex flex-col items-center gap-space-1 px-space-4 py-space-5 text-center`}>
-              <h3 className="text-ui-title">All caught up</h3>
+              <h3 className="text-ui-strong">All caught up</h3>
               <p className="text-ink-2">Nothing needs you.</p>
             </div>
           )}
 
           {news.length > 0 && (
             <section aria-label="From Tandem Bot" className={`${card} flex flex-col px-space-4 py-space-2`}>
-              <h3 className="flex items-center pt-space-2 text-ui-title">
+              <h3 className="flex items-center pt-space-2 text-ui-strong">
                 <span className="flex-1">From Tandem Bot</span>
                 <button type="button" onClick={onBot} className="h-[28px] px-space-2 text-ui-strong">
                   Open Tandem Bot
@@ -107,7 +107,7 @@ export function HomeScreen({ home, projects, leftAt, quota, onNewChat, onOpen, o
 
           {jobsToday.length > 0 && (
             <section aria-label="Jobs today" className="flex flex-col gap-space-1">
-              <h3 className="text-ui-title">Jobs today</h3>
+              <h3 className="text-ui-strong">Jobs today</h3>
               {jobsToday.map((job) => (
                 <p key={job.id} className="flex items-center gap-space-2 text-ink-2">
                   <span className="flex-1 truncate text-ink">{job.name}</span>
@@ -119,7 +119,7 @@ export function HomeScreen({ home, projects, leftAt, quota, onNewChat, onOpen, o
 
           {home.chats.length > 0 && (
             <section aria-label="Recent" className="flex flex-col gap-space-2">
-              <h3 className="text-ui-title">Recent</h3>
+              <h3 className="text-ui-strong">Recent</h3>
               <div className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-space-3">
                 {home.chats.map((chat) => (
                   <button key={chat.sessionId} type="button" onClick={() => onOpen(chat.sessionId, chat.projectId, null)} className={`${card} flex min-w-0 flex-col gap-space-2 p-space-4 text-left`}>
@@ -136,7 +136,7 @@ export function HomeScreen({ home, projects, leftAt, quota, onNewChat, onOpen, o
 
           {home.threads.length > 0 && (
             <section aria-label="Timeline" className="flex flex-col gap-space-2">
-              <h3 className="text-ui-title">Timeline</h3>
+              <h3 className="text-ui-strong">Timeline</h3>
               <div role="group" aria-label="Project" className="flex flex-wrap gap-space-1">
                 {[{ id: null, name: "All projects" }, ...inTimeline].map((project) => (
                   <button
@@ -167,7 +167,7 @@ export function HomeScreen({ home, projects, leftAt, quota, onNewChat, onOpen, o
         </div>
 
         <section aria-label="Running now" className="flex min-w-[260px] flex-1 flex-col gap-space-2">
-          <h3 className="text-ui-title">
+          <h3 className="text-ui-strong">
             Running now <span className="text-ui-meta text-ink-2">{home.running.length}</span>
           </h3>
           <div className={`${card} flex flex-col p-space-2`}>
