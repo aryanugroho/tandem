@@ -2,6 +2,7 @@ import type { ProviderInfo, Quota, Spend } from "@tandem/core";
 import { Gauge } from "@wonderblok/icons/react";
 import { useEffect, useState } from "react";
 import type { Client, RuntimeChoice } from "./api.ts";
+import { useDismiss } from "./parts.tsx";
 import { QuotaBar } from "./QuotaBar.tsx";
 import { filled, openWindows, resetText, usedText, windowName } from "./windows.ts";
 
@@ -21,6 +22,7 @@ export function QuotaMonitor({ client, quota, runtimes, onRefresh, onProviders, 
   const [shown, setShown] = useState(false);
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [spend, setSpend] = useState<Spend>();
+  const box = useDismiss<HTMLDivElement>(shown, () => setShown(false));
   const read = () => {
     onRefresh();
     client.providers().then(setProviders, onError);
@@ -37,7 +39,7 @@ export function QuotaMonitor({ client, quota, runtimes, onRefresh, onProviders, 
   };
   // The popover is fixed, so the sidebar's own scrolling does not clip it.
   return (
-    <div>
+    <div ref={box}>
       <button type="button" aria-label="Quota" aria-expanded={shown} onClick={toggle} className="flex size-[28px] items-center justify-center rounded-radius-md text-ink-2 hover:bg-surface">
         <Gauge size={14} aria-hidden="true" />
       </button>

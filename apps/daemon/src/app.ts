@@ -7,7 +7,7 @@ import { type Attachment, type ImportMode, maxAttachmentBytes, maxAttachmentsPer
 import type { Roots } from "@tandem/importers";
 import { createImports } from "./imports.ts";
 import { storageUse } from "./storage.ts";
-import { type AgentModel, type Contender, findInstructions, readAccount, readCodexAccount, readCodexQuota, readUsage, signOut, type OwnOptions, findProgram, installPackage, type PreparedRuntime, type Runtime, runtimes as installable, type SteerKind, runAcp, signInCommand, runTurn, type TurnOptions } from "@tandem/agent";
+import { type AgentModel, type Contender, findInstructions, findMemory, readAccount, readCodexAccount, readCodexQuota, readUsage, signOut, type OwnOptions, findProgram, installPackage, type PreparedRuntime, type Runtime, runtimes as installable, type SteerKind, runAcp, signInCommand, runTurn, type TurnOptions } from "@tandem/agent";
 import { type AgentEvent, type Answer, cardOf, describeSchedule, type FixKind, fixRecords, goalMet, goalSettled, goalsOf, type GoalState, parseGoal, showCheck, type HatName, hatOf, isHat, lastRun, type ModelProvider, nextRun, parseSchedule, type ProjectSettings, replyLanguages, type UndoMode, type WatchEvent, type WatchKind, watchKinds } from "@tandem/core";
 import { isModelSpec, type KeyName, providerNames, voiceProviders } from "@tandem/providers";
 import { type PreviewError, readPreview } from "./preview.ts";
@@ -697,6 +697,7 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
       ...project,
       settings: store.projectSettings(id),
       instructions: project.folders.flatMap((folder) => (existsSync(folder.path) ? findInstructions(folder.path) : [])),
+      memoryFiles: project.folders.flatMap((folder) => (existsSync(folder.path) ? findMemory(folder.path) : [])),
       memories: listMemory(storageRoot, project.name).length,
       git: main !== undefined && existsSync(path.join(main.path, ".git")),
     };

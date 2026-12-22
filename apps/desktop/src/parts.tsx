@@ -1,6 +1,6 @@
 import { CircleAlert, CircleCheck, CircleDashed, CirclePause, CircleStop, Copy, FileText, Folder, LoaderCircle, Plug, Search, SquarePen, Terminal } from "@wonderblok/icons/react";
 import { brandMarks } from "./brand-marks.ts";
-import { useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { commandResult, duration, type Step, type ThreadState } from "./view.ts";
 
 /** The vendor of a "vendor:model" spec, as its mark. Vendors without one show nothing. */
@@ -11,6 +11,33 @@ export function BrandMark({ model }: { model: string }) {
     <svg viewBox="0 0 24 24" className="size-[12px] shrink-0" aria-hidden="true">
       <path d={mark.path} fill={mark.color} />
     </svg>
+  );
+}
+
+/** Closes a popup on a press outside it. The ref goes around the popup and its own button, or that button would open it again. */
+export function useDismiss<T extends HTMLElement>(open: boolean, close: () => void) {
+  const box = useRef<T>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (event: Event) => void (box.current!.contains(event.target as Node) || close());
+    document.addEventListener("pointerdown", away, true);
+    return () => document.removeEventListener("pointerdown", away, true);
+  }, [open, close]);
+  return box;
+}
+
+/** The shade behind a form. A press on it closes the form, unless something was typed: a stray click must not throw that away. */
+export function Modal({ onClose, onKeyDown, children }: { onClose(): void; onKeyDown?: (event: KeyboardEvent) => void; children: ReactNode }) {
+  const typed = useRef(false);
+  return (
+    <div
+      className="fixed inset-0 z-20 flex items-center justify-center bg-shadow"
+      onInput={() => (typed.current = true)}
+      onPointerDown={(event) => event.target === event.currentTarget && !typed.current && onClose()}
+      onKeyDown={onKeyDown}
+    >
+      {children}
+    </div>
   );
 }
 

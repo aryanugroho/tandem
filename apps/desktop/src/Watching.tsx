@@ -4,7 +4,7 @@ import { CalendarClock, CircleAlert, RefreshCw, Trash, X } from "@wonderblok/ico
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import type { Client, InboxCard, JobView, McpItem, WatchView } from "./api.ts";
 import { Companion } from "./Companion.tsx";
-import { Toggle } from "./parts.tsx";
+import { Modal, Toggle } from "./parts.tsx";
 
 type Place = { id: string; name: string };
 const field = "h-[32px] rounded-radius-md border border-line bg-surface px-space-2";
@@ -100,7 +100,7 @@ function AddWatch({ client, places, onClose, onAdded, onError }: { client: Clien
     );
   };
   return (
-    <div className="fixed inset-0 z-20 flex items-center justify-center bg-shadow">
+    <Modal onClose={onClose}>
       <form role="dialog" aria-modal="true" aria-label="New watch" onSubmit={add} className="flex max-h-[90vh] w-[480px] flex-col gap-space-3 overflow-y-auto rounded-radius-ml bg-surface p-space-5 shadow-xl">
         <div className="flex items-start gap-space-3">
           <div className="flex-1">
@@ -186,7 +186,7 @@ function AddWatch({ client, places, onClose, onAdded, onError }: { client: Clien
           </button>
         </div>
       </form>
-    </div>
+    </Modal>
   );
 }
 

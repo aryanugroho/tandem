@@ -440,7 +440,7 @@ function threadTool(
   instructed: Policy,
 ) {
   // Read when each thread starts, so it includes what was saved earlier in this turn.
-  const known = () => ({ ...(options.workspaceRoot ? { apart: options.workspaceRoot } : { documents: documentsOf(options.storageRoot, project) }), ...(project ? { memory: listMemory(options.storageRoot, project.name), settings: store.projectSettings(project.id), brought: broughtInto(store, project.id) } : {}) });
+  const known = () => ({ storage: options.storageRoot, ...(options.workspaceRoot ? { apart: options.workspaceRoot } : { documents: documentsOf(options.storageRoot, project) }), ...(project ? { memory: listMemory(options.storageRoot, project.name), settings: store.projectSettings(project.id), brought: broughtInto(store, project.id) } : {}) });
   const { store, provider, sessionId, runtime, mcp } = options;
   const servers = mcp?.session.servers ?? [];
 
@@ -1265,7 +1265,7 @@ export async function runTurn(asked: TurnOptions): Promise<void> {
   };
 
   const memory = project ? listMemory(options.storageRoot, project.name) : [];
-  const { system: built, files } = buildContext(instructed, { memory, ...(options.workspaceRoot ? { apart: options.workspaceRoot } : { documents: documentsOf(options.storageRoot, project) }), ...(project ? { settings: store.projectSettings(project.id), brought: broughtInto(store, project.id) } : {}) });
+  const { system: built, files } = buildContext(instructed, { memory, storage: options.storageRoot, ...(options.workspaceRoot ? { apart: options.workspaceRoot } : { documents: documentsOf(options.storageRoot, project) }), ...(project ? { settings: store.projectSettings(project.id), brought: broughtInto(store, project.id) } : {}) });
   if (project && memory.length) files.push(memoryFolder(options.storageRoot, project.name));
   emit(null, { type: "context", files });
   const system = options.bot ? [built, botBrief, ...(seen.length ? [`Their projects, to read:\n${seen.map((folder) => `- ${JSON.stringify(folder.path)}`).join("\n")}`] : [])].join("\n\n") : built;

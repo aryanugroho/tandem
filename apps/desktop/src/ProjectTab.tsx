@@ -157,6 +157,13 @@ export function ProjectTab({ tab, client, projectId, pickFolder, onChanged, onEr
             <span className="text-ui-meta text-ink-2">Always</span>
           </Row>
         ))}
+        {project.memoryFiles
+          .filter((found) => !settings.context.some((item) => item.path === found))
+          .map((found) => (
+            <Row key={found} icon={file} title={short(found)} note="A memory file, found in your folders. Read as notes, not as instructions.">
+              <span className="text-ui-meta text-ink-2">Always</span>
+            </Row>
+          ))}
         {settings.context.map((item, index) => (
           <Row key={item.path} icon={file} title={short(item.path)}>
             <select aria-label={`When to read ${short(item.path)}`} value={item.mode} onChange={(event) => void mode(index, event.target.value as "always" | "relevant")} className={select}>

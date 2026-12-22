@@ -1102,12 +1102,14 @@ describe("project settings", () => {
     mkdirSync(other);
     writeFileSync(path.join(own, "AGENTS.md"), "rules");
     writeFileSync(path.join(own, "docs", "prd.md"), "prd");
+    writeFileSync(path.join(own, "docs", "MEMORY.md"), "noted");
     writeFileSync(path.join(own, ".env"), "TOKEN=1");
     const made = await call("/projects", { body: { name: "settled", folders: [{ path: own, access: "rw", trusted: true }] } });
     const route = `/projects/${made.body.id}`;
     const shown = (await call(route)).body;
     expect(shown).toMatchObject({ git: true, memories: 0, settings: { language: null, worktrees: true, context: [] } });
     expect(shown.instructions).toEqual([path.join(own, "AGENTS.md")]);
+    expect(shown.memoryFiles).toEqual([path.join(own, "docs", "MEMORY.md")]);
 
     const changed = await call(route, {
       body: {
