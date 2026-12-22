@@ -529,7 +529,7 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
       {running && peeks && !quiet && !waitingHere && (
         // Not while an approval waits. Out of the flow, so nothing moves when a turn starts or ends.
         <div className="pointer-events-none absolute -top-[34px] right-space-4">
-          <Companion size={56} motion="peek" />
+          <Companion size={56} motion="peek" playful />
         </div>
       )}
       <Composer
@@ -933,7 +933,7 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
                   {atBot && news.length > 0 && <BriefCard cards={news} places={projects} busy={running} onFix={fixCard} onShow={showCard} onDismiss={dismissCard} />}
                   {atBot && view.items.length === 0 && (
                     <div className="flex items-center gap-space-2 pt-space-4">
-                      <Companion size={36} />
+                      <Companion size={36} playful />
                       <p>Hand me a task, or ask what happened in your projects.</p>
                     </div>
                   )}
@@ -1050,7 +1050,7 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
           <div className="flex flex-1 flex-col justify-center gap-space-4 px-space-6 pb-space-7">
             <div className="mx-auto flex w-full max-w-[680px] flex-col gap-space-4">
               <div className="flex flex-col gap-space-1">
-                <Companion size={72} />
+                <Companion size={72} playful />
                 <h2 className="text-ui-heading">What are we working on?</h2>
                 <p className="text-ink-2">
                   {project ? `In ${project.name} I can use its instructions and threads for code.` : "A plain chat, without a project."}

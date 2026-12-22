@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Companion, CompanionSettings, Face } from "../src/Companion.tsx";
 import { cast } from "../src/companion-art.ts";
 import { saveCompanion } from "../src/prefs.ts";
@@ -21,6 +21,53 @@ describe("the companion", () => {
     for (const member of Object.values(cast)) {
       expect(member.body).toContain("<");
       for (const mood of Object.values(member.moods)) expect(mood).toContain("<");
+    }
+  });
+
+  it("turns shy as the pointer comes near and laughs when clicked", () => {
+    vi.useFakeTimers();
+    render(<Companion size={56} playful />);
+    const face = screen.getByRole("button", { name: "Tickle Duo" });
+    face.getBoundingClientRect = () => ({ left: 100, top: 100, width: 56, height: 56 }) as DOMRect;
+    const blush = () => Number(face.style.getPropertyValue("--blush"));
+    fireEvent.pointerMove(window, { clientX: 160, clientY: 128 });
+    expect(blush()).toBeGreaterThan(0.5);
+    // It looks and leans away from a pointer on its right.
+    expect(face.style.getPropertyValue("--ex").startsWith("-")).toBe(true);
+    fireEvent.pointerMove(window, { clientX: 900, clientY: 128 });
+    expect(blush()).toBe(0);
+    // Right on top of it there is no direction to look away in.
+    fireEvent.pointerMove(window, { clientX: 128, clientY: 128 });
+    expect(blush()).toBe(0.85);
+    fireEvent.pointerLeave(document);
+    expect(blush()).toBe(0);
+
+    fireEvent.click(face);
+    expect(face.classList.contains("tickled")).toBe(true);
+    expect(face.textContent).toBe("hehe");
+    // A second click while laughing starts it over.
+    act(() => vi.advanceTimersByTime(600));
+    fireEvent.click(face);
+    act(() => vi.advanceTimersByTime(600));
+    expect(face.classList.contains("tickled")).toBe(true);
+    act(() => vi.advanceTimersByTime(300));
+    expect(face.classList.contains("tickled")).toBe(false);
+    expect(face.textContent).toBe("");
+
+    // Peeking, only the head takes the click.
+    cleanup();
+    render(<Companion size={56} motion="peek" playful />);
+    expect(screen.getByRole("button").className).toContain("h-[34px]");
+    vi.useRealTimers();
+  });
+
+  it("has cheeks and a laugh for every character, hat and all", () => {
+    for (const id of Object.keys(cast) as (keyof typeof cast)[]) {
+      const { container } = render(<Face id={id} size={56} hat="CI Watch" reacts />);
+      expect(container.querySelectorAll(".companion-blush ellipse")).toHaveLength(2);
+      expect(container.querySelector(".companion-laugh path")).toBeTruthy();
+      expect(container.innerHTML).not.toContain("NaN");
+      cleanup();
     }
   });
 
