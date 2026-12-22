@@ -72,3 +72,15 @@ export function useCompanion() {
   const text = useSyncExternalStore((heard) => (listeners.add(heard), () => void listeners.delete(heard)), storedCompanion);
   return parseCompanion(text);
 }
+
+/** macOS would "correct" names, paths and code as they are typed, so each box says not to as it is stepped into. */
+export function typeAsTyped(): () => void {
+  const plain = ({ target }: Event) => {
+    if (!(target instanceof HTMLElement)) return;
+    target.setAttribute("spellcheck", "false");
+    target.setAttribute("autocorrect", "off");
+    target.setAttribute("autocapitalize", "off");
+  };
+  document.addEventListener("focusin", plain);
+  return () => document.removeEventListener("focusin", plain);
+}

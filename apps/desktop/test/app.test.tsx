@@ -39,6 +39,7 @@ const details = (over: Partial<ProjectDetails> = {}): ProjectDetails => ({
   ...project,
   settings: { language: null, worktrees: true, context: [] },
   instructions: [],
+  memoryFiles: [],
   memories: 0,
   git: false,
   ...over,
@@ -1458,6 +1459,9 @@ describe("plan windows", () => {
     await me.click(screen.getByRole("button", { name: "Quota" }));
     expect(screen.queryByRole("region", { name: "Quota" })).toBeNull();
     await me.click(screen.getByRole("button", { name: "Quota" }));
+    await me.click(document.body);
+    expect(screen.queryByRole("region", { name: "Quota" })).toBeNull();
+    await me.click(screen.getByRole("button", { name: "Quota" }));
     await me.keyboard("a");
     await me.click(screen.getByRole("button", { name: "Open Providers" }));
     expect((await screen.findAllByRole("heading", { name: "Providers" })).length).toBeGreaterThan(0);
@@ -1927,6 +1931,9 @@ describe("header and composer", () => {
     await me.click(chip);
     await me.click(chip);
     expect(screen.queryByRole("dialog")).toBeNull();
+    await me.click(chip);
+    await me.click(document.body);
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
 
@@ -1967,6 +1974,8 @@ describe("outside agents", () => {
     await me.click(panel.getByRole("button", { name: "ACP · own tools" }));
     expect(panel.getByText("Cannot change your project")).toBeTruthy();
     expect(panel.getByText(/Researcher · This Mac · cost unknown/)).toBeTruthy();
+    await me.click(document.body);
+    expect(panel.queryByRole("dialog")).toBeNull();
   });
 });
 
@@ -2081,11 +2090,15 @@ describe("project settings", () => {
       folders: [folder("tandem")],
       instructions: ["/code/tandem/AGENTS.md", "/elsewhere/AGENTS.md"],
       memories: 2,
+      memoryFiles: ["/code/tandem/MEMORY.md", "/code/tandem/notes.md"],
       settings: { language: null, worktrees: true, context: [{ path: "/code/tandem/docs/prd.md", mode: "always" }, { path: "/code/tandem/notes.md", mode: "always" }] },
     });
     const { me, fake, sent } = await open(start);
     expect(await screen.findByText("AGENTS.md")).toBeTruthy();
     expect(screen.getByText("2 remembered")).toBeTruthy();
+    // A memory file found in a folder is listed by itself; one already pinned keeps the row it has.
+    expect(screen.getByText("MEMORY.md")).toBeTruthy();
+    expect(screen.getAllByText("notes.md")).toHaveLength(1);
     await me.selectOptions(screen.getByRole("combobox", { name: "Language" }), "English");
     expect(sent()).toEqual({ language: "English" });
     await me.selectOptions(screen.getByRole("combobox", { name: "Language" }), "");
@@ -2637,6 +2650,8 @@ describe("providers and models", () => {
     expect(screen.queryByRole("dialog", { name: "Model" })).toBeNull();
     await me.click(screen.getByRole("button", { name: /claude-test/ }));
     expect(within(chooser()).getByRole("button", { name: /^Codex CLI/ }).textContent).toContain("installed");
+    await me.click(document.body);
+    expect(screen.queryByRole("dialog", { name: "Model" })).toBeNull();
   });
   it("picks an agent's model for one message, and shows the agent that plans when nothing is picked", async () => {
     const { me, fake } = await setup({

@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Check, ChevronLeft, CircleAlert, GitBranch, MessageCircle, X } from "@wonderblok/icons/react";
 import { useState } from "react";
 import type { Background } from "./api.ts";
-import { BrandMark, modelName, StateIcon, StepRow, stateLabel } from "./parts.tsx";
+import { BrandMark, modelName, StateIcon, StepRow, stateLabel, useDismiss } from "./parts.tsx";
 import { clock, duration, type FindingItem, type TaskView, type ThreadView, tilde } from "./view.ts";
 
 type Props = {
@@ -97,6 +97,7 @@ function Checkout({ thread, onOpen, onRemove }: { thread: ThreadView } & Pick<Pr
 /** Who runs the thread, and what Tandem can and cannot hold it to. */
 function OutsideAgent({ thread, name }: { thread: ThreadView; name: string }) {
   const [open, setOpen] = useState(false);
+  const box = useDismiss<HTMLDivElement>(open, () => setOpen(false));
   const held = [
     thread.worktree ? `Writes only in its worktree, ${thread.worktree.branch}, and Tandem's profile of it` : "Cannot change your project",
     "Cannot read your never-read files, such as .env, *.pem and keys/",
@@ -108,7 +109,7 @@ function OutsideAgent({ thread, name }: { thread: ThreadView; name: string }) {
     "Cost and quota: unknown",
   ];
   return (
-    <div className="flex flex-col gap-space-2">
+    <div ref={box} className="flex flex-col gap-space-2">
       <p className="flex flex-wrap items-center gap-space-2 text-ui-meta text-ink-2">
         {name} · {thread.edits ? "Coder" : "Researcher"} · This Mac · cost unknown
         <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="rounded-radius-full bg-warn-bg px-space-2 font-semibold text-warn">

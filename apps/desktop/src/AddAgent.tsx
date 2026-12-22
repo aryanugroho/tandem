@@ -1,5 +1,6 @@
 import { CircleCheck, RefreshCw, X } from "@wonderblok/icons/react";
 import { type FormEvent, useState } from "react";
+import { Modal } from "./parts.tsx";
 import type { Client } from "./api.ts";
 
 const field = "h-[32px] rounded-radius-md border border-line bg-surface px-space-3";
@@ -24,7 +25,7 @@ export function AddAgent({ client, onClose, onAdded, onError }: Props) {
     client.testAgent(agent()).then(setTested, (cause) => (setTested(null), onError(cause)));
   };
   return (
-    <div className="fixed inset-0 z-20 flex items-center justify-center bg-shadow">
+    <Modal onClose={onClose}>
       <form role="dialog" aria-modal="true" aria-label="Add an ACP agent" onSubmit={add} className="flex max-h-[90vh] w-[480px] flex-col gap-space-3 overflow-y-auto rounded-radius-ml bg-surface p-space-5 shadow-xl">
         <div className="flex items-start gap-space-3">
           <div className="flex-1">
@@ -75,6 +76,6 @@ export function AddAgent({ client, onClose, onAdded, onError }: Props) {
           </button>
         </div>
       </form>
-    </div>
+    </Modal>
   );
 }

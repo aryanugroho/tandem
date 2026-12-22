@@ -1,7 +1,7 @@
 import type { Attachment, BotPrefs, HatName, Schedule, TriageLabel, WatchKind, Answer, CheckpointFile, ProjectSettings, UndoMode, AgentSettings, ProviderCheck, ProviderInfo, PermissionSettings, BotRules, Spend, Quota, SearchResults, Home, Message, ImportFound, ImportMode, ImportResult, StorageUse, Artifact, FixRecord, Preview } from "@tandem/core";
 import type { Job, JobRun, Watch, Memory, Project, Rule, Session, SessionSummary, StoredEvent } from "@tandem/store";
 
-export type ProjectDetails = Project & { settings: ProjectSettings; instructions: string[]; memories: number; git: boolean };
+export type ProjectDetails = Project & { settings: ProjectSettings; instructions: string[]; memoryFiles: string[]; memories: number; git: boolean };
 
 /** What the user decides about a job. */
 export type JobDraft = { name: string; prompt: string; schedule: Schedule; projectId: string | null };

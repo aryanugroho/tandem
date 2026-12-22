@@ -315,6 +315,29 @@ describe("runTurn", () => {
     rmSync(mine, { recursive: true });
   });
 
+  it("keeps the memory files of the folders in context, as data and never as conventions", () => {
+    const mine = path.join(root, "workspace6");
+    const app = path.join(mine, "Projects", "app");
+    mkdirSync(path.join(app, "docs"), { recursive: true });
+    writeFileSync(path.join(mine, "memory.md"), "from the top");
+    writeFileSync(path.join(mine, "Projects", "Memory.md"), "from between");
+    writeFileSync(path.join(app, "docs", "MEMORY.md"), "from the app");
+    const own = path.join(app, "MEMORY.md");
+    writeFileSync(own, "pinned by name");
+    const folders = [{ path: app, access: "rw" as const, trusted: true }, { path: mine, access: "rw" as const, trusted: false }];
+    const policy = { folders, rules: [], allowedHosts: [] };
+    const built = buildContext(policy, { apart: mine });
+    for (const text of ["from the top", "from between", "from the app", "pinned by name"]) expect(built.system).toContain(text);
+    expect(built.system).toContain("Files the user keeps in context:");
+    expect(built.system).not.toContain("Project instruction files");
+    expect(built.files).toHaveLength(4);
+    // A mode set for one holds.
+    const later = buildContext(policy, { apart: mine, settings: { language: null, worktrees: true, context: [{ path: own, mode: "relevant" }] } });
+    expect(later.system).not.toContain("pinned by name");
+    expect(later.system).toContain(`- ${own}`);
+    rmSync(mine, { recursive: true });
+  });
+
   it("makes a change wait until the instructions of its folder were seen", async () => {
     const mine = path.join(root, "workspace4");
     mkdirSync(path.join(mine, "sub"), { recursive: true });

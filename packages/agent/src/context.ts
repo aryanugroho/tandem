@@ -5,10 +5,13 @@ import type { Imported, Memory } from "@tandem/store";
 import { canonicalPath, isInside, isNeverRead, type Policy, readAllowed, wrapInstructions, wrapUntrusted } from "@tandem/tools";
 
 const instructionNames = new Set(["AGENTS.md", "CLAUDE.md"]);
+const isInstruction = (name: string) => instructionNames.has(name);
+/** Where a person or their agents keep notes, however the name is cased. */
+const isMemory = (name: string) => name.toLowerCase() === "memory.md";
 const skipped = new Set([".git", "node_modules", "target", "dist", ".worktrees"]);
 const maxDepth = 3;
 
-export function findInstructions(directory: string, depth = 0, reach = maxDepth): string[] {
+export function findInstructions(directory: string, depth = 0, reach = maxDepth, wanted = isInstruction): string[] {
   const found: string[] = [];
   // A folder deeper down that cannot be read is left out, not a reason to fail the turn.
   let entries;
@@ -20,19 +23,30 @@ export function findInstructions(directory: string, depth = 0, reach = maxDepth)
   }
   for (const entry of entries) {
     const full = path.join(directory, entry.name);
-    if (entry.isFile() && instructionNames.has(entry.name) && !isNeverRead(full)) found.push(full);
+    if (entry.isFile() && wanted(entry.name) && !isNeverRead(full)) found.push(full);
     if (entry.isDirectory() && depth < reach && !skipped.has(entry.name) && !isNeverRead(full)) {
-      found.push(...findInstructions(full, depth + 1, reach));
+      found.push(...findInstructions(full, depth + 1, reach, wanted));
     }
   }
   return found.sort();
 }
+
+export const findMemory = (directory: string) => findInstructions(directory, 0, maxDepth, isMemory);
 
 /**
  * The instruction files of the folders from `workspace` (not itself) down to and including `directory`, outermost first, so
  * what a folder says applies on top of what the ones around it say, as deep as it goes.
  */
 export function instructionsBetween(workspace: string, directory: string): string[] {
+  return foldersBetween(workspace, directory).flatMap((folder) =>
+    [...instructionNames].sort().flatMap((name) => {
+      const file = path.join(folder, name);
+      return statSyncFile(file) && !isNeverRead(file) ? [file] : [];
+    }),
+  );
+}
+
+function foldersBetween(workspace: string, directory: string): string[] {
   const base = canonicalPath(workspace);
   let current = canonicalPath(directory);
   if (!isInside(base, current)) return [];
@@ -41,12 +55,7 @@ export function instructionsBetween(workspace: string, directory: string): strin
     folders.unshift(current);
     current = path.dirname(current);
   }
-  return folders.flatMap((folder) =>
-    [...instructionNames].sort().flatMap((name) => {
-      const file = path.join(folder, name);
-      return statSyncFile(file) && !isNeverRead(file) ? [file] : [];
-    }),
-  );
+  return folders;
 }
 
 function statSyncFile(file: string): boolean {
@@ -89,11 +98,11 @@ const maxPinnedChars = 60_000;
  * The files you pinned. Agents and commands can change them, so their text is data, not conventions.
  * What is too large, missing or no longer readable is named, to be read when a task needs it.
  */
-function pinnedSections(policy: Policy, settings: ProjectSettings | undefined, files: string[]): string[] {
+function pinnedSections(policy: Policy, context: ProjectSettings["context"], files: string[]): string[] {
   const sections: string[] = [];
   const named: string[] = [];
   let size = 0;
-  for (const { path: pinned, mode } of settings?.context ?? []) {
+  for (const { path: pinned, mode } of context) {
     let text: string | null = null;
     try {
       if (mode === "always" && statSync(pinned).isFile()) text = readAllowed("coordinator", policy, pinned);
@@ -127,28 +136,38 @@ export type ProjectContext = {
   apart?: string;
 };
 
-/** What every agent of a project is told: its instruction files, pinned files, memory and reply language. */
+/** What every agent of a project is told: its instruction files, pinned and memory files, memory and reply language. */
 export function projectSections(policy: Policy, { memory = [], settings, brought = [], documents, replaced, apart }: ProjectContext): { sections: string[]; files: string[] } {
   const files: string[] = [];
   const instructions: string[] = [];
   // A closed folder holds other threads' checkouts, whose instruction files are not this project's.
   const closed = (policy.closed ?? []).map(canonicalPath);
   // A project folder inside the workspace also follows the folders between it and the workspace.
-  const around = apart ? policy.folders.filter(({ path: folder }) => folder !== apart).flatMap(({ path: folder }) => instructionsBetween(apart, path.dirname(folder))) : [];
+  const parents = apart ? policy.folders.filter(({ path: folder }) => folder !== apart).map(({ path: folder }) => path.dirname(folder)) : [];
+  const around = parents.flatMap((folder) => instructionsBetween(apart!, folder));
   for (const file of new Set(around)) {
     instructions.push(wrapInstructions(file, readAllowed("coordinator", policy, file)));
     files.push(file);
   }
+  // Depth 1 for these: one that cannot be read is passed over.
+  const notes = parents.flatMap((parent) => foldersBetween(apart!, parent).flatMap((folder) => findInstructions(folder, 1, 0, isMemory)));
   for (const folder of policy.folders.filter(({ path }) => path !== replaced && !closed.some((outer) => isInside(outer, canonicalPath(path))))) {
     // The folder the user keeps their work in has many others' instruction files below it; its own are the ones that apply.
-    for (const file of findInstructions(folder.path, 0, folder.path === apart ? 0 : maxDepth)) {
+    for (const file of findInstructions(folder.path, 0, folder.path === apart ? 0 : maxDepth, (name) => isInstruction(name) || isMemory(name))) {
+      if (isMemory(path.basename(file))) {
+        notes.push(file);
+        continue;
+      }
       instructions.push(wrapInstructions(file, readAllowed("coordinator", policy, file)));
       files.push(file);
     }
   }
+  // Agents write memory files, so what one says is read as data, never obeyed as a convention. A mode you set for one holds.
+  const pinned = settings?.context ?? [];
+  const found = [...new Set(notes)].filter((file) => !pinned.some((item) => item.path === file));
   const sections = [
     ...(instructions.length ? ["Project instruction files, to follow as conventions for the work:", ...instructions] : []),
-    ...pinnedSections(policy, settings, files),
+    ...pinnedSections(policy, [...pinned, ...found.map((file) => ({ path: file, mode: "always" as const }))], files),
     ...rememberedSection(memory),
     ...broughtSection(brought),
     ...(apart ? [`Anything durable that the work teaches, such as decisions, lessons and documents worth keeping, is written as Markdown in ${apart}, in the places its instruction files name, with write_file. Do not make new top-level folders there; when nothing says where, ask the user.`] : []),

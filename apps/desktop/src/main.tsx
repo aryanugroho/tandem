@@ -12,11 +12,13 @@ import { connection, shellFor } from "./connect.ts";
 import { DaemonFailed } from "./Daemon.tsx";
 import type { Connection } from "./api.ts";
 import { FirstRun, needsOnboarding } from "./Onboarding.tsx";
-import { followTheme } from "./prefs.ts";
+import { followTheme, typeAsTyped } from "./prefs.ts";
 import { UpdatesProvider, updaterFor } from "./Updates.tsx";
 
 // A file dropped outside the composer must not open in place of the app.
 for (const name of ["dragover", "drop"]) window.addEventListener(name, (event) => event.preventDefault());
+
+typeAsTyped();
 
 // Before anything is drawn, the start-up error included.
 followTheme();

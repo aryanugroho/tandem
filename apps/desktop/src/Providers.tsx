@@ -3,7 +3,7 @@ import { Cpu, Eye, EyeOff, KeyRound, Server, X } from "@wonderblok/icons/react";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { AddAgent } from "./AddAgent.tsx";
 import type { Client, RuntimeAccount, RuntimeChoice } from "./api.ts";
-import { BrandMark } from "./parts.tsx";
+import { BrandMark, Modal } from "./parts.tsx";
 import { type ProviderRow, usable, useProviders } from "./useProviders.ts";
 
 const row = "flex min-h-[58px] items-center gap-space-3 px-space-3 py-space-2 [&+&]:border-t [&+&]:border-line";
@@ -68,7 +68,7 @@ export function KeySheet({ client, provider, onDone, onClose }: SheetProps) {
     });
   const problem = failed || (result && result.status !== "ok" ? `${provider.name} said ${result.message ?? result.status}` : "");
   return (
-    <div className="fixed inset-0 z-20 flex items-center justify-center bg-shadow" onKeyDown={(event) => event.key === "Escape" && onClose()}>
+    <Modal onClose={onClose} onKeyDown={(event) => event.key === "Escape" && onClose()}>
       <form
         role="dialog"
         aria-modal="true"
@@ -129,7 +129,7 @@ export function KeySheet({ client, provider, onDone, onClose }: SheetProps) {
           </button>
         </div>
       </form>
-    </div>
+    </Modal>
   );
 }
 

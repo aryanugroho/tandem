@@ -2,7 +2,7 @@ import type { Project } from "@tandem/store";
 import { CircleCheck, Plug, Plus, RefreshCw, Settings, Trash, X } from "@wonderblok/icons/react";
 import { type FormEvent, type ReactNode, useCallback, useEffect, useState } from "react";
 import type { Client, McpItem, McpList, McpTest } from "./api.ts";
-import { BrandMark, Toggle } from "./parts.tsx";
+import { BrandMark, Modal, Toggle } from "./parts.tsx";
 
 const select = "h-[26px] rounded-radius-md border border-line bg-surface px-space-2";
 const plain = "flex h-[26px] items-center gap-space-1 rounded-radius-md px-space-2";
@@ -152,7 +152,7 @@ function AddServer({ client, projectId, onClose, onAdded, onError }: FormProps) 
   const writes = tested && tested !== "testing" ? tested.tools.filter((tool) => tool.writes).map((tool) => tool.name) : [];
   const named = variable.trim().split(/[\s,]+/).filter(Boolean);
   return (
-    <div className="fixed inset-0 z-20 flex items-center justify-center bg-shadow">
+    <Modal onClose={onClose}>
       <form role="dialog" aria-modal="true" aria-label="Add an MCP server" onSubmit={add} className="flex max-h-[90vh] w-[480px] flex-col gap-space-3 overflow-y-auto rounded-radius-ml bg-surface p-space-5 shadow-xl">
         <div className="flex items-start gap-space-3">
           <span className="flex size-[28px] shrink-0 items-center justify-center rounded-radius-md bg-accent-bg text-accent">
@@ -232,7 +232,7 @@ function AddServer({ client, projectId, onClose, onAdded, onError }: FormProps) 
           </button>
         </div>
       </form>
-    </div>
+    </Modal>
   );
 }
 

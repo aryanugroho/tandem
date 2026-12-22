@@ -5,7 +5,7 @@ import type { Client, RuntimeChoice } from "./api.ts";
 import { makers } from "./Agents.tsx";
 import { attachable, PendingChip } from "./Attachments.tsx";
 import { ModelChooser } from "./ModelChooser.tsx";
-import { BrandMark, modelName, vendorName } from "./parts.tsx";
+import { BrandMark, modelName, useDismiss, vendorName } from "./parts.tsx";
 import { useAgentModels } from "./useProviders.ts";
 
 type Runtimes = {
@@ -32,8 +32,9 @@ function WhereThreadsRun({ runtimes, runtime, onRuntime, open, setOpen }: Runtim
     [GitBranch, "Worktree in ~/Tandem/.worktrees"],
     [Moon, "Pauses when the Mac sleeps"],
   ] as const;
+  const box = useDismiss<HTMLSpanElement>(open, () => setOpen(false));
   return (
-    <span className="relative" onKeyDown={(event) => event.key === "Escape" && setOpen(false)}>
+    <span ref={box} className="relative" onKeyDown={(event) => event.key === "Escape" && setOpen(false)}>
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex items-center gap-space-1 text-ui-meta text-ink-2">
         <Laptop size={12} aria-hidden="true" />
         {chosen ? `This Mac · ${chosen.name}` : "This Mac"}
@@ -104,6 +105,7 @@ export function Composer({ client, model, coordinator, onModel, onManageProvider
   const [menu, setMenu] = useState<"model" | "where" | null>(null);
   const choosing = menu === "model";
   const setChoosing = (open: boolean) => setMenu(open ? "model" : null);
+  const chooser = useDismiss<HTMLSpanElement>(choosing, () => setChoosing(false));
   const [files, setFiles] = useState<File[]>([]);
   const picker = useRef<HTMLInputElement>(null);
   const [kind, agentId = "", ...rest] = model.split(":");
@@ -174,7 +176,7 @@ export function Composer({ client, model, coordinator, onModel, onManageProvider
           <button type="button" aria-label="Attach" onClick={() => picker.current!.click()} className="flex size-[22px] items-center justify-center text-ink-2">
             <Paperclip size={14} aria-hidden="true" />
           </button>
-          <span className="relative" onKeyDown={(event) => event.key === "Escape" && setChoosing(false)}>
+          <span ref={chooser} className="relative" onKeyDown={(event) => event.key === "Escape" && setChoosing(false)}>
             <button type="button" aria-expanded={choosing} onClick={() => setChoosing(!choosing)} className="flex items-center gap-space-1">
               <BrandMark model={kind === "agent" ? `${makers[agentId]}:` : model} />
               {kind === "agent" ? (offered ?? (agentModel || "Default model")) : modelName(model)}

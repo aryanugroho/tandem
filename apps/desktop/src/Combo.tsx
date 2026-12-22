@@ -1,5 +1,6 @@
 import { Check, ChevronDown } from "@wonderblok/icons/react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useState } from "react";
+import { useDismiss } from "./parts.tsx";
 import { ProviderMark } from "./Providers.tsx";
 
 export type ComboOption = { value: string; label: string; note?: string };
@@ -23,15 +24,7 @@ type Props = {
 export function Combo({ label, value, first = [], groups, onChange, disabled, custom, className = "" }: Props) {
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState("");
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const away = (event: MouseEvent) => {
-      if (!box.current?.contains(event.target as Node)) setOpen(false);
-    };
-    document.addEventListener("mousedown", away);
-    return () => document.removeEventListener("mousedown", away);
-  }, [open]);
+  const box = useDismiss<HTMLDivElement>(open, () => setOpen(false));
   const all = [...first.map((option) => ({ option, mark: undefined as string | undefined })), ...groups.flatMap((group) => group.options.map((option) => ({ option, mark: group.mark })))];
   const current = all.find((each) => each.option.value === value);
   const pick = (next: string) => {
