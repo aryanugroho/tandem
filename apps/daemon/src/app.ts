@@ -292,9 +292,11 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
       });
     let servers: Awaited<ReturnType<McpService["open"]>>;
     const modelReady = keyed();
-    const picked = chosenModel ?? (reports && pickedFor.get(reports.planId));
+    const wanted = chosenModel ?? (reports && pickedFor.get(reports.planId));
     // An agent picked with its model plans the message and runs its threads; a model picked with a key is Tandem's own agent on it.
-    const agent = picked === undefined ? undefined : agentPick(picked);
+    const agent = wanted === undefined ? undefined : agentPick(wanted);
+    // An agent taken out since it was picked is passed over, so the reports of its threads are still read.
+    const picked = wanted && (agent || !wanted.startsWith("agent:")) ? wanted : undefined;
     const apiModel = agent ? undefined : picked;
     const coordinator = store.isBot(sessionId) ? undefined : agent ? outsideAgent(agent.id, agent.model) : coordinatorFor(picked, runtime, modelReady);
     // With no model to run threads on, they go to the same agent.

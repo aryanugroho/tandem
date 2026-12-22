@@ -257,17 +257,18 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
       setRunning(true);
       setStreaming(true);
       try {
-        // A picked model is for one message.
+        // A picked model is for one message. Tandem Bot runs on its own agent only, and held threads go where the card says.
+        const model = (atBot || from) && picked.startsWith("agent:") ? "" : picked;
         setPicked("");
         const onEvent = (event: StoredEvent) => {
           if (shown.current === id) setEvents((known) => merge(known, [event]));
         };
         // The bot runs on the native runtime only.
         const where = atBot ? undefined : on || undefined;
-        if (from) await client.resume(id, onEvent, where, picked || undefined, from);
-        else if (attached.length) await client.send(id, text, onEvent, where, picked || undefined, hat, attached.map((each) => each.id));
-        else if (hat) await client.send(id, text, onEvent, where, picked || undefined, hat);
-        else await client.send(id, text, onEvent, where, picked || undefined);
+        if (from) await client.resume(id, onEvent, where, model || undefined, from);
+        else if (attached.length) await client.send(id, text, onEvent, where, model || undefined, hat, attached.map((each) => each.id));
+        else if (hat) await client.send(id, text, onEvent, where, model || undefined, hat);
+        else await client.send(id, text, onEvent, where, model || undefined);
       } finally {
         if (shown.current === id) {
           setStreaming(false);
@@ -507,12 +508,20 @@ export function App({ client, pickFolder, start, shell, notify }: { client: Clie
         // The bot runs on the native runtime only, so there is nothing to choose.
         runtimes={atBot ? [] : runtimes}
         runtime={atBot ? "" : runtime}
-        onRuntime={setRuntime}
+        // An agent picked for the next message and threads sent elsewhere would contradict each other: the last one said holds.
+        onRuntime={(id) => {
+          setRuntime(id);
+          if (picked.startsWith("agent:")) setPicked("");
+        }}
         client={client}
         // The bot runs on Tandem's own agent, on a model with a key.
-        model={picked || (atBot ? model : standing)}
+        // shortcut: with no key and no coordinator set, "Threads only on X" also has X plan and this still names the first agent; have the daemon say so when someone mixes agents that way.
+        model={(atBot && picked.startsWith("agent:") ? "" : picked) || (atBot ? model : standing)}
         coordinator={atBot ? model : standing}
-        onModel={setPicked}
+        onModel={(next) => {
+          setPicked(next);
+          if (next.startsWith("agent:")) setRuntime("");
+        }}
         onManageProviders={() => setSettings({ projectId: null, app: "providers" })}
         onError={fail}
         running={running}
