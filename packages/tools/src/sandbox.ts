@@ -139,6 +139,9 @@ const noKeychain = [
   '(deny process-exec (literal "/usr/bin/security"))',
 ];
 
+/** A profile that closes only the Keychain, for a sign-in that has to be saved to a file the sandboxed agent can read and renew. */
+export const keychainClosed = ["(version 1)", "(allow default)", ...noKeychain].join("");
+
 /**
  * The profile an agent with its own tools runs under, together with everything it starts. It needs the
  * network and its own sign-in, so unlike a command's it is open except for writes, secrets and ways out

@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -10,6 +11,7 @@ import {
   type Policy,
   type Role,
   agentProfile,
+  keychainClosed,
   sandboxProfile,
   showCommand,
 } from "../src/index.ts";
@@ -86,6 +88,14 @@ describe("sandboxProfile files-only folders", () => {
     expect(profile).toContain(`(deny file-write* (subpath "${at("work")}"))`);
     expect(profile.split("\n").filter((line) => line === `(allow file-write* (subpath "${at("work")}"))`)).toEqual([]);
     expect(profile).toContain(`(allow file-write* (subpath "${at("work", "app")}"))`);
+  });
+});
+
+describe("keychainClosed", () => {
+  it("is a profile macOS accepts, under which the security tool cannot run", () => {
+    const under = (program: string, ...args: string[]) => spawnSync("/usr/bin/sandbox-exec", ["-p", keychainClosed, program, ...args]).status;
+    expect(under("/usr/bin/true")).toBe(0);
+    expect(under("/usr/bin/security", "list-keychains")).not.toBe(0);
   });
 });
 

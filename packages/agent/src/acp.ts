@@ -5,7 +5,7 @@ import path from "node:path";
 import { Readable, Writable } from "node:stream";
 import { client, ndJsonStream, PROTOCOL_VERSION, type RequestPermissionRequest, type RequestPermissionResponse } from "@agentclientprotocol/sdk";
 import type { Answer, AgentEvent, Tool } from "@tandem/core";
-import { agentProfile, commandEnvironment, isDenied, isNeverRead, type Policy, redact } from "@tandem/tools";
+import { agentProfile, commandEnvironment, isDenied, isNeverRead, keychainClosed, type Policy, redact } from "@tandem/tools";
 import { serveTools } from "./mcp-proxy.ts";
 import { killTree, visible } from "./process.ts";
 import { quotaWindows } from "./quota.ts";
@@ -81,10 +81,12 @@ export const runtimes = {
     env: { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" },
     locked: ["settings.json", "settings.local.json", "CLAUDE.md", "hooks", "agents", "commands", "skills", "plugins", "rules", "output-styles"],
     moveWith: { variable: "CLAUDE_CONFIG_DIR" },
-    signIn: "claude auth login",
+    // Its sandbox cannot write the Keychain, so a sign-in kept there could never be renewed. With the Keychain
+    // closed Claude keeps it in a file in its profile instead, at sign-in and in every turn.
+    signIn: `/usr/bin/sandbox-exec -p '${keychainClosed}' claude auth login`,
     status: ["claude", "auth", "status", "--json"],
     signOut: ["claude", "auth", "logout"],
-    securityTool: true,
+    securityTool: false,
   },
   codex: {
     name: "Codex CLI",
