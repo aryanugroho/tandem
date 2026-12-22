@@ -16,7 +16,7 @@ export type InboxCard = { id: number; at: number; label: TriageLabel; kind: Watc
 export type AgentForm = { name: string; command: string; env: string[] };
 /** Who an agent is signed in as for Tandem; `error` says why that could not be told. */
 export type RuntimeAccount = { signedIn: boolean; waiting?: boolean; failed?: string; email?: string; error?: string };
-export type RuntimeChoice = { id: string; name: string; installed: boolean; install: string; installable: boolean; signIn: string; browserSignIn?: boolean; freeQuota?: boolean; added?: { line: string; missing: string[] } };
+export type RuntimeChoice = { id: string; name: string; installed: boolean; install: string; installable: boolean; signIn: string; browserSignIn?: boolean; signedOut?: boolean; freeQuota?: boolean; added?: { line: string; missing: string[] } };
 
 export type McpRule = { projectId: string; project: string; key: string; name: string; line: string; origin: string; at: number };
 

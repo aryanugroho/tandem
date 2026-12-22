@@ -268,8 +268,8 @@ export function Providers({ client, onError }: { client: Client; onError(cause: 
             <span className={`${chip} bg-accent-bg text-accent`}>Default</span>
           </li>
           {runtimes.map((runtime) => (
-            <li key={runtime.id} className={row}>
-              <div className="mr-auto flex min-w-0 flex-col">
+            <li key={runtime.id} className={`${row} flex-wrap`}>
+              <div className="mr-auto flex min-w-0 flex-1 basis-[200px] flex-col">
                 <span>{runtime.name}</span>
                 <span className="selectable text-ui-meta break-all text-ink-2">
                   {runtime.added ? `${runtime.added.line} · ` : ""}
@@ -277,7 +277,7 @@ export function Providers({ client, onError }: { client: Client; onError(cause: 
                   {runtime.added?.missing.length ? ` · not in the Keychain: ${runtime.added.missing.join(", ")}` : ""}
                 </span>
                 {accounts[runtime.id]?.waiting && <span className="text-ui-meta text-ink-2">Approve in your browser. Tandem finishes by itself.</span>}
-                {accounts[runtime.id]?.failed && <span role="alert" className="selectable text-ui-meta break-all text-danger">{accounts[runtime.id]!.failed}</span>}
+                {accounts[runtime.id]?.failed && <span role="alert" className="selectable text-ui-meta break-words text-danger">{accounts[runtime.id]!.failed}</span>}
               </div>
               {runtime.installed && <span className={`${chip} bg-ok-bg text-ok`}>Installed</span>}
               {runtime.installed && !runtime.added && (

@@ -1274,7 +1274,9 @@ describe("plan windows", () => {
     const { me, fake } = await start([reading(), reading({ agent: "Gemini", used: 0.3 })]);
     const agy = { id: "agy", name: "Antigravity", installed: true, install: "", installable: false, signIn: "" };
     const gemini = { id: "gemini", name: "Gemini", installed: true, install: "", installable: false, signIn: "" };
-    fake.client.runtimes.mockResolvedValue([claude, codex, gemini, agy]);
+    // One with no sign-in is not offered.
+    const out = { ...agy, id: "out", name: "Signed out", signedOut: true };
+    fake.client.runtimes.mockResolvedValue([claude, codex, gemini, agy, out]);
     cleanup();
     render(<App client={fake.client} pickFolder={noFolder} />);
     await me.type(message(), "fix it{Enter}");

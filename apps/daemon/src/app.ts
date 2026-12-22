@@ -532,8 +532,10 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
     if (id === undefined || !Object.hasOwn(runtimes(), id) || (model !== undefined && !modelName.test(model))) return undefined;
     return { id, ...(model === undefined ? {} : { model }) };
   };
+  /** One known to have no sign-in: no work goes to it that the user did not send there. */
+  const signedOut = (id: string, runtime: Runtime) => runtime.tokenVariable !== undefined && tokens?.get(id) === undefined;
   /** The first installed agent: it coordinates when no model has a key. */
-  const firstAgent = () => Object.entries(runtimes()).find(([, runtime]) => !runtime.fresh && findProgram(runtime.command[0]!) !== null)?.[0];
+  const firstAgent = () => Object.entries(runtimes()).find(([id, runtime]) => !runtime.fresh && findProgram(runtime.command[0]!) !== null && !signedOut(id, runtime))?.[0];
   /** What plans a message with nothing picked for it, as the composer shows it. */
   const standing = () => {
     const { coordinator: set, coordinatorModel } = loadAgentSettings(agentsFile);
@@ -738,7 +740,7 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
       Math.max(0, ...windows.filter((window) => window.agent === name && Number(window.resetsAt) > Date.now()).map((window) => Number(window.used)));
     const [best] = Object.entries(runtimes())
       // Nor one the user added: it may be billed per use, and reports no window.
-      .filter(([, runtime]) => !runtime.fresh && runtime.name !== agent && findProgram(runtime.command[0]!) !== null && quota.held(runtime.name) === null)
+      .filter(([id, runtime]) => !runtime.fresh && runtime.name !== agent && findProgram(runtime.command[0]!) !== null && quota.held(runtime.name) === null && !signedOut(id, runtime))
       .sort(([, a], [, b]) => used(a.name) - used(b.name));
     return best ? outsideAgent(best[0]) : null;
   }
@@ -978,6 +980,7 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
             installable: Object.hasOwn(builtIn, name) && installPackage(runtime) !== null,
             signIn: runtime.signIn ? signInCommand(runtime, path.join(agentHomes, name)) : "",
             ...(runtime.tokenVariable ? { browserSignIn: true } : {}),
+            ...(signedOut(name, runtime) ? { signedOut: true } : {}),
             ...(runtime.appServer || runtime.usage ? { freeQuota: true } : {}),
           })),
         );

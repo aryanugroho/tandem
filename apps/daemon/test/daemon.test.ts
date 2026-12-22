@@ -1333,7 +1333,7 @@ describe("outside agents", () => {
     try {
       const account = async (id: string) => (await call(`/runtimes/${id}/account`)).body as { signedIn: boolean; waiting?: boolean; failed?: string };
       expect(await account("good")).toEqual({ signedIn: false });
-      expect(((await call("/runtimes")).body as object[])[0]).toMatchObject({ signIn: "", browserSignIn: true });
+      expect(((await call("/runtimes")).body as object[])[0]).toMatchObject({ signIn: "", browserSignIn: true, signedOut: true });
       // It answers at once; the account says it is waiting until the user approves.
       expect((await call("/runtimes/good/sign-in", { body: { command: "rm -rf /" } })).body).toEqual({ ok: true });
       expect(await account("good")).toEqual({ signedIn: false, waiting: true });
@@ -1342,6 +1342,7 @@ describe("outside agents", () => {
       approve(token);
       await until(async () => (await account("good")).signedIn);
       expect(await account("good")).toEqual({ signedIn: true });
+      expect(((await call("/runtimes")).body as object[])[0]).not.toHaveProperty("signedOut");
       expect(chain.items).toEqual({ "agent:good": token });
       // It is what the agent is started with from then on.
       expect((await call("/runtimes/good/quota", { body: {} })).body).not.toHaveProperty("error");
