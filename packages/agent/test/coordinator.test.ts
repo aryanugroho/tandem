@@ -708,7 +708,7 @@ describe("writing threads in a git project", () => {
 
   it("run on an outside agent inside their own checkout, asking the user", async () => {
     const repo = repository("outside");
-    const steps = [{ ask: { toolCallId: "1", title: "Run tests", kind: "execute" } }, { write: { path: "a.txt", text: "two" } }];
+    const steps = [{ ask: { toolCallId: "1", title: "Run tests", kind: "execute", rawInput: { command: "npm test" } } }, { ask: { toolCallId: "2", title: "Fetch", kind: "fetch" } }, { write: { path: "a.txt", text: "two" } }];
     const fake = fakeProvider([brief(steps, true), say("summary")]);
     const { store, events, options } = setup(fake.provider);
     const app = store.createProject("outside", [{ path: repo, access: "rw", trusted: true }]);
@@ -721,7 +721,10 @@ describe("writing threads in a git project", () => {
     expect(readFileSync(path.join(started.worktree!.path, "a.txt"), "utf8")).toBe("two");
     expect(readFileSync(path.join(repo, "a.txt"), "utf8")).toBe("one");
     const asked = events.find((entry) => entry.event.type === "approval")!.event;
-    expect(asked).toMatchObject({ tool: "agent", reason: "Fake asks before it acts", preview: "Run tests" });
+    expect(asked).toMatchObject({ tool: "agent", reason: "Fake asks before it acts", preview: 'Run tests\n{\n  "command": "npm test"\n}', command: "npm test" });
+    // No argv, so the app offers no rule to save for it.
+    expect(asked).not.toHaveProperty("argv");
+    expect(events.filter((entry) => entry.event.type === "approval")[1]!.event).not.toHaveProperty("command");
     expect(events.map((entry) => entry.event.type)).toContain("approval-answer");
     expect(store.threads(own.id)[0]).toMatchObject({ status: "completed" });
     // It may have changed things without asking.
