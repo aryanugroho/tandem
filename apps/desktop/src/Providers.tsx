@@ -267,24 +267,33 @@ export function Providers({ client, onError }: { client: Client; onError(cause: 
             </div>
             <span className={`${chip} bg-accent-bg text-accent`}>Default</span>
           </li>
-          {runtimes.map((runtime) => (
+          {runtimes.map((runtime) => {
+            const account = accounts[runtime.id];
+            // One that signs in through the browser says where that stands under its name.
+            const browser = runtime.browserSignIn === true && runtime.installed;
+            const standing = !browser || !account ? null : account.signedIn ? "Logged in for Tandem with your Claude subscription" : account.waiting ? "Approve in your browser. Tandem finishes by itself." : account.failed ? null : "Not logged in";
+            return (
             <li key={runtime.id} className={`${row} flex-wrap`}>
               <div className="mr-auto flex min-w-0 flex-1 basis-[200px] flex-col">
                 <span>{runtime.name}</span>
-                <span className="selectable text-ui-meta break-all text-ink-2">
-                  {runtime.added ? `${runtime.added.line} · ` : ""}
-                  {runtime.installed ? "Through ACP" : `Not installed. ${runtime.install}`}
-                  {runtime.added?.missing.length ? ` · not in the Keychain: ${runtime.added.missing.join(", ")}` : ""}
-                </span>
-                {accounts[runtime.id]?.waiting && <span className="text-ui-meta text-ink-2">Approve in your browser. Tandem finishes by itself.</span>}
-                {accounts[runtime.id]?.failed && <span role="alert" className="selectable text-ui-meta break-words text-danger">{accounts[runtime.id]!.failed}</span>}
+                {browser && account && !account.signedIn && account.failed ? (
+                  <span role="alert" className="selectable text-ui-meta break-words text-danger first-letter:uppercase">{account.failed}</span>
+                ) : standing !== null ? (
+                  <span className="text-ui-meta text-ink-2">{standing}</span>
+                ) : (
+                  <span className="selectable text-ui-meta break-all text-ink-2">
+                    {runtime.added ? `${runtime.added.line} · ` : ""}
+                    {runtime.installed ? "Through ACP" : `Not installed. ${runtime.install}`}
+                    {runtime.added?.missing.length ? ` · not in the Keychain: ${runtime.added.missing.join(", ")}` : ""}
+                  </span>
+                )}
               </div>
-              {runtime.installed && <span className={`${chip} bg-ok-bg text-ok`}>Installed</span>}
+              {browser ? account?.signedIn && <span className={`${chip} bg-ok-bg text-ok`}>Connected</span> : runtime.installed && <span className={`${chip} bg-ok-bg text-ok`}>Installed</span>}
               {runtime.installed && !runtime.added && (
                 <>
                   {accounts[runtime.id]?.signedIn ? (
                     <>
-                      <span className="text-ui-meta text-ink-2">{accounts[runtime.id]!.email ? `Logged in as ${accounts[runtime.id]!.email}` : "Logged in"}</span>
+                      {!browser && <span className="text-ui-meta text-ink-2">{accounts[runtime.id]!.email ? `Logged in as ${accounts[runtime.id]!.email}` : "Logged in"}</span>}
                       <button type="button" aria-label={`Disconnect ${runtime.name}`} title={runtime.browserSignIn ? "Removes the token Tandem keeps for it. Sign in again any time." : "Signs it out with its own command (Antigravity signs out on this whole Mac). Sign in again any time."} onClick={() => disconnect(runtime)} className={button}>
                         Disconnect
                       </button>
@@ -319,16 +328,18 @@ export function Providers({ client, onError }: { client: Client; onError(cause: 
                       </>
                     )
                   )}
-                  <button
-                    type="button"
-                    disabled={refreshing !== null}
-                    aria-label={`Refresh quota of ${runtime.name}`}
-                    title={runtime.freeQuota ? "Asks the agent for its plan windows. Costs nothing." : "Sends one short prompt, which costs a few tokens."}
-                    onClick={() => refresh(runtime)}
-                    className={button}
-                  >
-                    {refreshing === runtime.id ? "Asking…" : "Refresh quota"}
-                  </button>
+                  {(!browser || account?.signedIn) && (
+                    <button
+                      type="button"
+                      disabled={refreshing !== null}
+                      aria-label={`Refresh quota of ${runtime.name}`}
+                      title={runtime.freeQuota ? "Asks the agent for its plan windows. Costs nothing." : "Sends one short prompt, which costs a few tokens."}
+                      onClick={() => refresh(runtime)}
+                      className={button}
+                    >
+                      {refreshing === runtime.id ? "Asking…" : "Refresh quota"}
+                    </button>
+                  )}
                 </>
               )}
               {runtime.installable && (!runtime.installed || updates[runtime.id]) && (
@@ -342,7 +353,8 @@ export function Providers({ client, onError }: { client: Client; onError(cause: 
                 </button>
               )}
             </li>
-          ))}
+            );
+          })}
         </ul>
         {runtimes.some((runtime) => runtime.browserSignIn) && (
           <p className="text-ui-meta text-ink-2">For Claude Code, Tandem keeps a one-year token in the Keychain, made just for it. Your own Claude login is not read.</p>

@@ -2660,6 +2660,9 @@ describe("providers and models", () => {
     await openPage(me);
     expect(screen.getByText(/Tandem keeps a one-year token in the Keychain/)).toBeTruthy();
     const signIn = await screen.findByRole("button", { name: "Sign in Claude Code" });
+    expect(screen.getByText("Not logged in")).toBeTruthy();
+    // Its plan cannot be read before it is signed in.
+    expect(screen.queryByRole("button", { name: "Refresh quota of Claude Code" })).toBeNull();
     expect(signIn.title).toBe("Opens your browser to approve it, for Tandem only");
     await me.click(signIn);
     expect(await screen.findByText("Waiting for your browser…")).toBeTruthy();
@@ -2676,7 +2679,9 @@ describe("providers and models", () => {
     await me.click(screen.getByRole("button", { name: "Sign in Claude Code" }));
     await screen.findByText("Waiting for your browser…");
     account = { signedIn: true };
-    expect(await screen.findByText("Logged in", undefined, { timeout: 4000 })).toBeTruthy();
+    expect(await screen.findByText("Logged in for Tandem with your Claude subscription", undefined, { timeout: 4000 })).toBeTruthy();
+    expect(within(screen.getByText("Logged in for Tandem with your Claude subscription").closest("li")!).getByText("Connected")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Refresh quota of Claude Code" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Disconnect Claude Code" }).title).toBe("Removes the token Tandem keeps for it. Sign in again any time.");
     // Refusals are reported like the other buttons'.
     account = { signedIn: false };

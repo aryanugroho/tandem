@@ -1326,7 +1326,7 @@ describe("outside agents", () => {
         refuse = reject;
       });
     };
-    const settings = { userHome: root, provider, setupToken: setup, runtimes: { good: made(["quota"]), bad: made(["signed-out"]), spent: made(["limit"]), gone: made([], { cli: { variable: "FAKE_CLI", command: "no-such-program" } }) } };
+    const settings = { userHome: root, provider, setupToken: setup, runtimes: { good: made(["quota"]), bad: made(["signed-out"]), spent: made(["limit"]), mute: made(["unanswered"]), gone: made([], { cli: { variable: "FAKE_CLI", command: "no-such-program" } }) } };
     const other = await start({ ...settings, dataDirectory: path.join(root, "data-token"), storageRoot: path.join(root, "Tandem-token"), keychain: chain.run });
     const before = daemon;
     daemon = other;
@@ -1361,6 +1361,12 @@ describe("outside agents", () => {
       approve(token);
       await until(async () => (await account("bad")).failed !== undefined);
       expect((await account("bad")).signedIn).toBe(false);
+      expect(chain.items).toEqual({});
+      // Nor one a prompt never answered, though nothing failed.
+      await call("/runtimes/mute/sign-in", { body: {} });
+      approve(token);
+      await until(async () => (await account("mute")).failed !== undefined);
+      expect(await account("mute")).toEqual({ signedIn: false, failed: "no answer came back with the new sign-in" });
       expect(chain.items).toEqual({});
       // Nor is one that was never approved.
       await call("/runtimes/good/sign-in", { body: {} });

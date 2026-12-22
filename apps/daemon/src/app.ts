@@ -555,6 +555,7 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
     const empty = mkdtempSync(path.join(tmpdir(), "tandem-try-"));
     const windows: QuotaWindow[] = [];
     let error: string | undefined;
+    let answered = false;
     try {
       const policy = { folders: [{ path: empty, access: "ro" as const, trusted: false }], rules: [], allowedHosts: [], denied };
       if (agent.appServer || agent.usage) {
@@ -565,6 +566,7 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
         const events = runAcp({ runtime: agent, policy, cwd: empty, prompt: "Reply with the single word ok. Do not use any tool.", edits: false, signal: AbortSignal.any([AbortSignal.timeout(60_000), ...(cancelled ? [cancelled] : [])]) });
         for await (const event of events) {
           if (event.type === "quota") windows.push(...event.windows);
+          if (event.type === "done") answered = true;
           if (event.type === "failed") error = event.reason.split("\n")[0]!.slice(0, 300);
         }
       }
@@ -572,7 +574,7 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
       rmSync(empty, { recursive: true, force: true });
     }
     if (windows.length) store.recordQuota(agent.name, windows);
-    return { windows, error };
+    return { windows, error, answered };
   };
   /** The browser sign-ins under way, or why the last one of an agent did not finish. */
   const signingIn = new Map<string, { controller: AbortController; failed?: string }>();
@@ -594,10 +596,10 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
     signingIn.set(id, { controller });
     const approve = async () => {
       const token = await setupToken({ program, profile: agent.profile, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(600_000)]) });
-      const { windows, error } = await tryAgent({ ...agent, token }, controller.signal);
+      const { windows, error, answered } = await tryAgent({ ...agent, token }, controller.signal);
       if (controller.signal.aborted) return;
-      // A used-up plan window stops the prompt, not the sign-in.
-      if (error !== undefined && !windows.some((window) => window.blocked)) throw new Error(error);
+      // Only an answer shows the token works; a used-up plan window stops the prompt, not the sign-in.
+      if (!answered && !windows.some((window) => window.blocked)) throw new Error(error ?? "no answer came back with the new sign-in");
       tokens.save(id, token);
       offers.delete(id);
       signingIn.delete(id);

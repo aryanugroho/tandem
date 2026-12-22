@@ -81,6 +81,8 @@ agent({ name: "fake" })
         await send({ sessionUpdate: "usage_update", used: 1, size: 2, _meta: { "_claude/rateLimit": { status: "rejected", rateLimitType: "five_hour", utilization: 1, resetsAt: 2051222400 } } });
         throw new RequestError(-32000, "usage limit reached");
       }
+      // Ends the turn without ever answering.
+      if (process.argv.includes("unanswered")) return { stopReason: "cancelled" as const };
       if (process.argv.includes("signed-out")) throw new RequestError(-32000, "Authentication required: sign in first");
       await say(`prompt: ${prompt}`);
       return { stopReason: "end_turn" };
