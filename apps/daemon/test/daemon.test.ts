@@ -248,6 +248,84 @@ describe("turns", () => {
     expect((await call(`/sessions/${other}`)).body.threads).toEqual([]);
   });
 
+  it("queues what is written while it is busy, one turn each, and holds it after a stop or a failure", async () => {
+    const plan: ModelEvent[] = [{ type: "tool-call", call: { id: "1", name: "start_threads", input: { tasks: [{ title: "t", brief: "b" }] } } }];
+    const planIn = async (id: string) => (await eventsOf(id)).findLast((entry) => entry.event.type === "plan")?.event.planId;
+    const stateOf = async (id: string) => (await call(`/sessions/${id}`)).body;
+    const asked = async (id: string) => (await stateOf(id)).messages.flatMap((message: any) => (message.role === "user" ? [message.text] : []));
+    const queue = (id: string, body: unknown) => call(`/sessions/${id}/queue`, { body });
+    const change = (id: string, action: string, body: unknown = {}) => call(`/sessions/${id}/queue-${action}`, { body });
+    const idle = async (id: string) => !(await stateOf(id)).running;
+
+    reply(plan);
+    const id = await newSession();
+    const first = call(`/sessions/${id}/messages`, { body: { text: "go" } });
+    await until(async () => (await planIn(id)) !== undefined);
+    const two = (await queue(id, { text: "two", model: "openai:gpt-5" })).body.id;
+    const three = (await queue(id, { text: "three" })).body.id;
+    const gone = (await queue(id, { text: "gone" })).body.id;
+    expect((await change(id, "edit", { id: three, text: "third" })).status).toBe(200);
+    expect((await change(id, "remove", { id: gone })).status).toBe(200);
+    expect((await stateOf(id)).queue).toEqual({ held: false, items: [{ id: two, text: "two" }, { id: three, text: "third" }] });
+    await call(`/approvals/${await planIn(id)}`, { body: { approved: true } });
+    await first;
+    await until(async () => (await asked(id)).length === 3 && (await idle(id)));
+    expect(await asked(id)).toEqual(["go", "two", "third"]);
+    expect(askedModels).toContain("openai:gpt-5");
+    expect((await stateOf(id)).queue).toEqual({ held: false, items: [] });
+
+    // Nothing running: it is sent at once.
+    await queue(id, { text: "now" });
+    await until(async () => (await asked(id)).includes("now") && (await idle(id)));
+
+    // Stopped: what waits stays until resumed.
+    reply(plan);
+    const other = await newSession();
+    const second = call(`/sessions/${other}/messages`, { body: { text: "go" } });
+    await until(async () => (await planIn(other)) !== undefined);
+    await queue(other, { text: "later" });
+    await call(`/sessions/${other}/cancel`, { method: "POST" });
+    await second;
+    expect((await stateOf(other)).queue).toMatchObject({ held: true, items: [{ text: "later" }] });
+    // A message sent straight away still goes, and the queue stays held after it.
+    await call(`/sessions/${other}/messages`, { body: { text: "straight" } });
+    expect((await stateOf(other)).queue.held).toBe(true);
+    expect((await change(other, "resume")).status).toBe(200);
+    await until(async () => (await asked(other)).includes("later") && (await idle(other)));
+
+    // Failed: held the same way.
+    let fail!: () => void;
+    const failing = new Promise<void>((resolve) => (fail = resolve));
+    script = async function* () {
+      await failing;
+      throw new Error("broken");
+    };
+    const third = await newSession();
+    const broken = call(`/sessions/${third}/messages`, { body: { text: "go" } });
+    await until(async () => (await stateOf(third)).running);
+    for (let n = 0; n < 20; n++) expect((await queue(third, { text: `${n}` })).status).toBe(201);
+    expect((await queue(third, { text: "one too many" })).status).toBe(409);
+    fail();
+    await broken;
+    expect((await stateOf(third)).queue.held).toBe(true);
+    expect((await stateOf(third)).queue.items).toHaveLength(20);
+
+    expect((await change(third, "edit", { id: "nope", text: "x" })).status).toBe(404);
+    expect((await change(await newSession(), "remove", { id: "nope" })).status).toBe(404);
+    expect((await change("nope", "resume")).status).toBe(404);
+    expect((await change(await newSession(), "resume")).status).toBe(200);
+    expect((await queue(third, {})).status).toBe(400);
+    expect((await queue(third, { text: "x", model: "nope" })).status).toBe(400);
+    const botSession = (await call("/bot-session", { body: {} })).body.id;
+    expect((await queue(botSession, { text: "x" })).status).toBe(400);
+    const lone = await newSession();
+    await queue(third, { text: "x" });
+    for (const item of (await stateOf(third)).queue.items) await change(third, "remove", { id: item.id });
+    expect((await stateOf(third)).queue).toEqual({ held: false, items: [] });
+    expect((await stateOf(lone)).queue).toEqual({ held: false, items: [] });
+    reply();
+  });
+
   it("ends what is still running when it stops, and writes that down first", async () => {
     reply([{ type: "tool-call", call: { id: "1", name: "start_threads", input: { tasks: [{ title: "t", brief: "b" }] } } }]);
     const data = path.join(root, "stopping");

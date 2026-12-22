@@ -177,6 +177,8 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
   const leases = new Map<string, Set<{ close(): Promise<void> }>>();
   /** What the threads of an ended plan reported while the conversation was busy; the coordinator gets it after. */
   const waitingReports = new Map<string, { planId: string; text: string }[]>();
+  /** Messages written while a conversation was busy, sent one turn each. `held` after a stop or a failure, until resumed. Kept in memory: a restart drops them. */
+  const queues = new Map<string, { held: boolean; items: { id: string; text: string; runtime: PreparedRuntime | undefined; model: string | undefined; attached: AttachedFile[] }[] }>();
   /** The model picked for the message that started a plan: the turn that reads its threads' reports keeps it. */
   const pickedFor = new Map<string, string>();
   let stopping = false;
@@ -268,7 +270,10 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
     activity.begin(sessionId);
     // Threads that go on after this turn still emit, to the store only: the client's stream has ended by then.
     let open = true;
+    /** Stopped or failed, so that what waits in the queue is not sent after it. */
+    let broke = false;
     const emit = (threadId: string | null, event: AgentEvent) => {
+      if (threadId === null && (event.type === "failed" || event.type === "cancelled")) broke = true;
       activity.note(sessionId, threadId, event);
       if (event.type === "approval") askedBy.set(event.approvalId, { sessionId, threadId });
       if (event.type === "approval-answer") askedBy.delete(event.approvalId);
@@ -355,10 +360,22 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
       activity.end(sessionId);
       ends.delete(end.promise);
       end.resolve();
-      // What threads reported while this turn ran goes to the coordinator now.
+      const queue = queues.get(sessionId);
+      if (queue && broke) queue.held = true;
+      // What threads reported while this turn ran goes to the coordinator now, ahead of what the user queued.
       const next = waitingReports.get(sessionId)?.shift();
       if (next && !stopping) void turn(sessionId, "", undefined, undefined, () => {}, false, undefined, undefined, [], true, next, openGoal(sessionId, next.planId));
+      else drain(sessionId);
     }
+  }
+
+  /** Starts a turn with the oldest queued message, when the conversation is free and the queue is not held. */
+  function drain(sessionId: string) {
+    const queue = queues.get(sessionId);
+    if (!queue || queue.held || stopping || running.has(sessionId)) return;
+    const { text, runtime, model, attached } = queue.items.shift()!;
+    if (!queue.items.length) queues.delete(sessionId);
+    void turn(sessionId, text, runtime, model, () => {}, false, undefined, undefined, attached, true);
   }
 
   const attachments = createAttachments(storageRoot);
@@ -376,6 +393,25 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
       if (!found) throw new HttpError(404, "unknown attachment");
       return found;
     });
+  };
+  /** The agent and model a message asks for, checked. */
+  const sentWith = (sessionId: string, body: Record<string, unknown>) => {
+    const chosen = body["runtime"];
+    // Its tools are the ones the broker sees; an outside agent brings its own.
+    if (chosen !== undefined && store.isBot(sessionId)) throw new HttpError(400, "Tandem Bot runs only on Tandem's own agent");
+    const runtime = typeof chosen === "string" && Object.hasOwn(runtimes(), chosen) ? outsideAgent(chosen) : undefined;
+    if (chosen !== undefined && !runtime) throw new HttpError(400, "unknown runtime");
+    const model = body["model"];
+    const picksAgent = typeof model === "string" && agentPick(model) !== undefined && !store.isBot(sessionId);
+    if (model !== undefined && !picksAgent && !isModelSpec(model)) throw new HttpError(400, "unknown model");
+    return { runtime, model: model as string | undefined };
+  };
+  /** The message of a queue a request names. */
+  const queuedIn = (sessionId: string, itemId: unknown) => {
+    const queue = queues.get(sessionId);
+    const index = queue?.items.findIndex((item) => item.id === itemId) ?? -1;
+    if (!queue || index < 0) throw new HttpError(404, "no such queued message");
+    return { queue, index, item: queue.items[index]! };
   };
   const jobs = createJobs({ store, clock, busy: (id) => working(id), run: (id, text, chosen, write) => turn(id, text, undefined, chosen, write) });
   const jobView = (job: Job) => ({ ...job, summary: describeSchedule(job.schedule), next: job.enabled ? nextRun(job.schedule, clock()) : null, runs: store.runs(job.id, 3) });
@@ -1304,6 +1340,7 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
           background: background.state(id!),
           pending: [...approvals, ...asks].filter(([, waiting]) => waiting.sessionId === id).map(([waitingId]) => waitingId),
           messages: store.messages(id!),
+          queue: { held: queues.get(id!)?.held ?? false, items: queues.get(id!)?.items.map(({ id: itemId, text: queued }) => ({ id: itemId, text: queued })) ?? [] },
           threads: store.threads(id!),
         });
       case "GET sessions/:id/events":
@@ -1318,14 +1355,7 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
         if (resume && background.working(id!)) throw new HttpError(409, "threads of this conversation are still working");
         const message = resume ? "" : text(body["text"], "text");
         const from = body["from"] === undefined ? undefined : text(body["from"], "from");
-        const chosen = body["runtime"];
-        // Its tools are the ones the broker sees; an outside agent brings its own.
-        if (chosen !== undefined && store.isBot(id!)) throw new HttpError(400, "Tandem Bot runs only on Tandem's own agent");
-        const runtime = typeof chosen === "string" && Object.hasOwn(runtimes(), chosen) ? outsideAgent(chosen) : undefined;
-        if (chosen !== undefined && !runtime) throw new HttpError(400, "unknown runtime");
-        const chosenModel = body["model"];
-        const picksAgent = typeof chosenModel === "string" && agentPick(chosenModel) !== undefined && !store.isBot(id!);
-        if (chosenModel !== undefined && !picksAgent && !isModelSpec(chosenModel)) throw new HttpError(400, "unknown model");
+        const { runtime, model } = sentWith(id!, body);
         const hat = body["hat"];
         if (hat !== undefined && (!isHat(hat) || !store.isBot(id!))) throw new HttpError(400, "unknown hat");
         if (resume && body["attachments"] !== undefined) throw new HttpError(400, "a held thread is carried on without new files");
@@ -1335,18 +1365,55 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
         const inBackground = body["background"] === true && !store.isBot(id!) && !resume && hat === undefined;
         if (resume && !store.threads(id!).some((thread) => thread.status === "held")) throw new HttpError(409, "nothing is waiting here");
         response.writeHead(200, { "content-type": "application/x-ndjson" });
-        await turn(id!, message, runtime, chosenModel as string | undefined, (line) => void (response.destroyed || response.write(line)), resume, from, hat, attached, inBackground);
+        await turn(id!, message, runtime, model, (line) => void (response.destroyed || response.write(line)), resume, from, hat, attached, inBackground);
         response.end();
         return;
       }
-      case "POST sessions/:id/cancel":
+      case "POST sessions/:id/queue": {
         session(id!);
+        // The bot's chat takes turns of its own (cards, fixes), which a queued message must not cut into.
+        if (store.isBot(id!)) throw new HttpError(400, "Tandem Bot does not queue messages");
+        const body = await readBody(request);
+        const message = { id: randomUUID(), text: text(body["text"], "text"), ...sentWith(id!, body), attached: attachedFiles(body["attachments"]) };
+        const queue = queues.get(id!) ?? { held: false, items: [] };
+        if (queue.items.length >= 20) throw new HttpError(409, "the queue is full");
+        queue.items.push(message);
+        queues.set(id!, queue);
+        // The turn it was written during may have just ended.
+        drain(id!);
+        return sendJson(response, 201, { id: message.id });
+      }
+      case "POST sessions/:id/queue-edit": {
+        const body = await readBody(request);
+        const { item } = queuedIn(id!, body["id"]);
+        item.text = text(body["text"], "text");
+        return sendJson(response, 200, { ok: true });
+      }
+      case "POST sessions/:id/queue-remove": {
+        const body = await readBody(request);
+        const { queue, index } = queuedIn(id!, body["id"]);
+        queue.items.splice(index, 1);
+        if (!queue.items.length) queues.delete(id!);
+        return sendJson(response, 200, { ok: true });
+      }
+      case "POST sessions/:id/queue-resume": {
+        session(id!);
+        const queue = queues.get(id!);
+        if (queue) queue.held = false;
+        drain(id!);
+        return sendJson(response, 200, { ok: true });
+      }
+      case "POST sessions/:id/cancel": {
+        session(id!);
+        const queue = queues.get(id!);
+        if (queue) queue.held = true;
         running.get(id!)?.abort();
         // The threads stop with the conversation, and no one answers for them.
         background.cancel(id!);
         refuse(id!);
         waitingReports.delete(id!);
         return sendJson(response, 200, { ok: true });
+      }
       case "POST sessions/:id/goal": {
         session(id!);
         const said = text((await readBody(request))["text"], "text");
