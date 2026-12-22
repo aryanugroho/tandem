@@ -239,12 +239,18 @@ describe("runAcp", () => {
     expect(said).toBe("refused EPERM refused EPERM refused EPERM refused EPERM written ");
   });
 
-  it("keeps Claude's sign-in out of the Keychain, which its sandbox cannot write", () => {
-    expect(runtimes.claude.securityTool).toBe(false);
-    const line = signInCommand(runtimes.claude, "/p");
-    expect(line).toContain("CLAUDE_CONFIG_DIR='/p' /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny mach-lookup");
-    expect(line).toContain("com.apple.SecurityServer");
-    expect(line).toMatch(/ claude auth login$/);
+  it("hands Claude the token Tandem keeps, never its Keychain, and shows it nowhere", async () => {
+    expect(runtimes.claude).toMatchObject({ securityTool: false, tokenVariable: "CLAUDE_CODE_OAUTH_TOKEN", env: { CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1" } });
+    const signed = runtime(undefined, { tokenVariable: "FAKE_TOKEN", token: "tok-0123456789" });
+    const { said } = await run([{ env: "FAKE_TOKEN" }], { runtime: signed });
+    expect(said).toContain("FAKE_TOKEN=");
+    expect(said).not.toContain("0123456789");
+    const refused = await run([{ crash: "Authentication required tok-0123456789" }], { runtime: signed });
+    const { reason } = refused.last as Extract<AgentEvent, { type: "failed" }>;
+    expect(reason).toContain("Sign in again under Settings > Providers.");
+    expect(reason).not.toContain("0123456789");
+    // With no token it is not started at all.
+    expect((await run([], { runtime: runtime(undefined, { tokenVariable: "FAKE_TOKEN" }) })).events).toEqual([{ type: "failed", reason: "Fake is not signed in. Sign in under Settings > Providers." }]);
   });
 
   it("tells an agent where its profile is, by variable or flag", async () => {

@@ -77,6 +77,10 @@ agent({ name: "fake" })
     if (!line) {
       // Without a line to follow: reports a plan window, or says it is signed out, when started to.
       if (process.argv.includes("quota")) await send({ sessionUpdate: "usage_update", used: 1, size: 2, _meta: { "_claude/rateLimit": { status: "allowed", rateLimitType: "five_hour", utilization: 0.5, resetsAt: 2051222400 } } });
+      if (process.argv.includes("limit")) {
+        await send({ sessionUpdate: "usage_update", used: 1, size: 2, _meta: { "_claude/rateLimit": { status: "rejected", rateLimitType: "five_hour", utilization: 1, resetsAt: 2051222400 } } });
+        throw new RequestError(-32000, "usage limit reached");
+      }
       if (process.argv.includes("signed-out")) throw new RequestError(-32000, "Authentication required: sign in first");
       await say(`prompt: ${prompt}`);
       return { stopReason: "end_turn" };

@@ -85,7 +85,14 @@ export function Agents({ client, onError }: { client: Client; onError(cause: unk
         {installed.filter((each) => offers[each.id]?.error).map((each) => (
           <div key={each.id} role="note" className={`${row} text-ui-meta text-ink-2`}>
             <span className="selectable break-all">
-              {each.name} did not list its models: {offers[each.id]!.error}. Sign it in once for Tandem, in Terminal: <span className="font-mono">{each.signIn}</span>
+              {each.name} did not list its models: {offers[each.id]!.error}.{" "}
+              {each.browserSignIn ? (
+                "Sign it in under Settings > Providers."
+              ) : (
+                <>
+                  Sign it in once for Tandem, in Terminal: <span className="font-mono">{each.signIn}</span>
+                </>
+              )}
             </span>
           </div>
         ))}
