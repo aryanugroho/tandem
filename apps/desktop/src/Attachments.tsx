@@ -18,8 +18,8 @@ function Thumb({ src, name }: { src: string | null; name: string }) {
   );
 }
 
-/** A file waiting to be sent: shown from the file itself, with a button to take it out. */
-export function PendingChip({ file, onRemove }: { file: File; onRemove(): void }) {
+/** A file waiting to be sent, as a square: an image shows itself, any other file its extension. The name shows on hover and focus. */
+export function PendingTile({ file, onRemove }: { file: File; onRemove(): void }) {
   const [src, setSrc] = useState<string | null>(null);
   useEffect(() => {
     if (!typeOf(file).startsWith("image/")) return;
@@ -28,12 +28,23 @@ export function PendingChip({ file, onRemove }: { file: File; onRemove(): void }
     return () => URL.revokeObjectURL(url);
   }, [file]);
   return (
-    <span className="flex h-[32px] items-center gap-space-2 rounded-radius-full border border-line bg-bg pr-space-1 pl-space-2 text-ui-small">
-      <Thumb src={src} name={file.name} />
-      <span className="max-w-[160px] truncate">{file.name}</span>
-      <button type="button" aria-label={`Remove ${file.name}`} onClick={onRemove} className="flex size-[22px] items-center justify-center rounded-radius-full text-ink-2">
-        <X size={12} aria-hidden="true" />
+    <span className="group relative block size-[64px] shrink-0 rounded-radius-md bg-bg">
+      {src ? (
+        <img src={src} alt={file.name} className="size-full rounded-radius-md border border-line object-cover" />
+      ) : (
+        <>
+          <FileText size={16} className="absolute top-[8px] left-[8px] text-ink-2" aria-hidden="true" />
+          <span className="absolute top-[40px] left-[8px] max-w-[48px] truncate text-ui-label uppercase">{file.name.includes(".") ? file.name.split(".").pop() : "file"}</span>
+        </>
+      )}
+      <button type="button" aria-label={`Remove ${file.name}`} onClick={onRemove} className="peer absolute top-0 right-0 flex size-[28px] items-center justify-center rounded-radius-full outline-none!">
+        <span className="flex size-[20px] items-center justify-center rounded-radius-full border border-line bg-surface in-focus-visible:outline-2 in-focus-visible:outline-offset-1 in-focus-visible:outline-accent">
+          <X size={12} aria-hidden="true" />
+        </span>
       </button>
+      <span className="pointer-events-none invisible absolute bottom-full left-1/2 z-10 mb-space-2 max-w-[160px] -translate-x-1/2 truncate rounded-radius-md bg-surface px-space-2 py-space-1 text-ui-meta shadow-md group-hover:visible group-focus-within:visible">
+        {file.name}
+      </span>
     </span>
   );
 }

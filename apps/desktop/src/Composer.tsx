@@ -1,12 +1,14 @@
 import { maxAttachmentsPerMessage } from "@tandem/core";
-import { ArrowUp, Check, Cpu, GitBranch, Laptop, Moon, Paperclip, Square } from "@wonderblok/icons/react";
+import { ArrowUp, Check, ChevronDown, CornerDownLeft, Cpu, GitBranch, Laptop, Moon, Plus, Square } from "@wonderblok/icons/react";
 import { type ReactNode, useRef, useState } from "react";
 import type { Client, RuntimeChoice } from "./api.ts";
 import { makers } from "./Agents.tsx";
-import { attachable, PendingChip } from "./Attachments.tsx";
+import { attachable, PendingTile } from "./Attachments.tsx";
+import { ContextMeter } from "./Meter.tsx";
 import { ModelChooser } from "./ModelChooser.tsx";
 import { BrandMark, modelName, useDismiss, vendorName } from "./parts.tsx";
 import { useAgentModels } from "./useProviders.ts";
+import type { ContextUse } from "./view.ts";
 
 type Runtimes = {
   runtimes: RuntimeChoice[];
@@ -23,8 +25,23 @@ type Models = {
   onManageProviders(): void;
   onError(cause: unknown): void;
 };
-type Props = Runtimes & Models & { running: boolean; placeholder?: string | undefined; /** Picks the project, in the box, where one can still be picked. */ project?: ReactNode; /** `clear` empties the box once the files are safely with the daemon; until then a failure leaves them to try again. */
-  onSend(text: string, files: File[], clear: () => void): void; onStop(): void };
+/** `clear` empties the box once the daemon has the message; until then a failure leaves it to try again. */
+type Submit = (text: string, files: File[], clear: () => void) => unknown;
+type Props = Runtimes &
+  Models & {
+    running: boolean;
+    placeholder?: string | undefined;
+    /** Picks the project, in the box, where one can still be picked. */
+    project?: ReactNode;
+    onSend: Submit;
+    /** Keeps a message for after the running turn. Without it, nothing can be written then. */
+    onQueue?: Submit | undefined;
+    /** Messages wait in a held queue. */
+    held?: boolean;
+    /** What the coordinator's agent last said about its context window. */
+    context?: ContextUse | undefined;
+    onStop(): void;
+  };
 
 function WhereThreadsRun({ runtimes, runtime, onRuntime, open, setOpen }: Runtimes & { open: boolean; setOpen(open: boolean): void }) {
   const chosen = runtimes.find((candidate) => candidate.id === runtime);
@@ -35,10 +52,13 @@ function WhereThreadsRun({ runtimes, runtime, onRuntime, open, setOpen }: Runtim
   const box = useDismiss<HTMLSpanElement>(open, () => setOpen(false));
   return (
     <span ref={box} onKeyDown={(event) => event.key === "Escape" && setOpen(false)}>
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex items-center gap-space-1 text-ui-meta text-ink-2">
-        <Laptop size={12} aria-hidden="true" />
-        {chosen ? `This Mac · ${chosen.name}` : "This Mac"}
-      </button>
+      {/* The native loop is the usual case and says nothing; the model chooser opens this too. */}
+      {chosen && (
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex items-center gap-space-1 text-ui-meta text-ink-2">
+          <Laptop size={12} aria-hidden="true" />
+          This Mac · {chosen.name}
+        </button>
+      )}
       {open && (
         <div
           role="dialog"
@@ -102,7 +122,7 @@ function WhereThreadsRun({ runtimes, runtime, onRuntime, open, setOpen }: Runtim
   );
 }
 
-export function Composer({ client, model, coordinator, onModel, onManageProviders, onError, running, placeholder = "Ask the coordinator, or start threads", project, onSend, onStop, ...where }: Props) {
+export function Composer({ client, model, coordinator, onModel, onManageProviders, onError, running, placeholder = "Ask the coordinator, or start threads", project, onSend, onQueue, held, context, onStop, ...where }: Props) {
   const [text, setText] = useState("");
   const [menu, setMenu] = useState<"model" | "where" | null>(null);
   const choosing = menu === "model";
@@ -120,13 +140,27 @@ export function Composer({ client, model, coordinator, onModel, onManageProvider
     const added = [...more];
     setFiles((known) => [...known, ...added].slice(0, maxAttachmentsPerMessage));
   };
-  const send = () => {
-    if (running || text.trim() === "") return;
-    onSend(text.trim(), files, () => {
+  // One at a time: a second Return before the daemon answers would send the same words twice.
+  const busy = useRef(false);
+  const submit = () => {
+    const act = running ? onQueue : onSend;
+    if (!act || busy.current || text.trim() === "") return;
+    busy.current = true;
+    const free = () => {
+      busy.current = false;
+    };
+    const clear = () => {
+      free();
       setText("");
       setFiles([]);
-    });
+    };
+    void Promise.resolve(act(text.trim(), files, clear)).finally(free);
   };
+  const label = kind === "agent" ? (offered ?? (agentModel || "Default model")) : modelName(model);
+  const by = kind === "agent" ? (agent?.name ?? agentId) : vendorName(model);
+  const mark = kind === "agent" ? `${makers[agentId]}:` : model;
+  // An agent that has not said yet shows no meter: that is not the same as never saying.
+  const reading = kind === "agent" ? (context && context.agent === agent?.name ? context : undefined) : model ? null : undefined;
   return (
     <div
       onDragOver={(event) => event.preventDefault()}
@@ -136,18 +170,18 @@ export function Composer({ client, model, coordinator, onModel, onManageProvider
         event.preventDefault();
         add(event.dataTransfer.files);
       }}
-      className="flex w-full flex-col gap-space-2 rounded-radius-ml border border-line bg-surface pt-space-3 pr-space-2 pb-space-2 pl-space-3"
+      className="@container flex w-full flex-col gap-space-3 rounded-radius-lg border border-line bg-surface pt-space-3 pr-space-2 pb-space-2 pl-space-3"
     >
       {files.length > 0 && (
         <div role="group" aria-label="Attached files" className="flex flex-wrap gap-space-2">
           {files.map((file, index) => (
-            <PendingChip key={`${file.name}-${index}`} file={file} onRemove={() => setFiles(files.filter((_, at) => at !== index))} />
+            <PendingTile key={`${file.name}-${index}`} file={file} onRemove={() => setFiles(files.filter((_, at) => at !== index))} />
           ))}
         </div>
       )}
       <textarea
         aria-label="Message"
-        placeholder={placeholder}
+        placeholder={running && onQueue ? "Message will be queued" : held && !running ? "Message the coordinator now. The queue stays held." : placeholder}
         rows={1}
         value={text}
         onChange={(event) => setText(event.target.value)}
@@ -161,35 +195,38 @@ export function Composer({ client, model, coordinator, onModel, onManageProvider
           // Enter while an input method is composing belongs to the input method.
           if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
           event.preventDefault();
-          send();
+          submit();
         }}
         className="field-sizing-content max-h-[160px] resize-none bg-transparent select-text outline-none! placeholder:text-ink-2"
       />
       {/* The popups hang off the whole row, so a button further along does not push them off the window. */}
-      <div className="relative flex items-center justify-between">
-        <div className="flex flex-wrap items-center gap-space-3 px-space-1 text-ui-small">
-          <input
-            ref={picker}
-            type="file"
-            multiple
-            hidden
-            aria-label="Attach files"
-            accept={attachable}
-            onChange={(event) => {
-              add(event.target.files!);
-              event.target.value = "";
-            }}
-          />
-          <button type="button" aria-label="Attach" onClick={() => picker.current!.click()} className="flex size-[22px] items-center justify-center text-ink-2">
-            <Paperclip size={14} aria-hidden="true" />
+      <div className="relative flex items-center gap-space-2 text-ui-small">
+        <input
+          ref={picker}
+          type="file"
+          multiple
+          hidden
+          aria-label="Attach files"
+          accept={attachable}
+          onChange={(event) => {
+            add(event.target.files!);
+            event.target.value = "";
+          }}
+        />
+        <button type="button" aria-label="Attach" onClick={() => picker.current!.click()} className="flex size-[28px] shrink-0 items-center justify-center rounded-radius-md text-ink-2 hover:bg-bg">
+          <Plus size={16} aria-hidden="true" />
+        </button>
+        {project}
+        <WhereThreadsRun {...where} open={menu === "where"} setOpen={(open) => setMenu(open ? "where" : null)} />
+        <span className="ml-auto" />
+        {reading !== undefined && <ContextMeter reading={reading} model={mark} name={label} by={by} scope="Coordinator" up />}
+        <span ref={chooser} className="min-w-0" onKeyDown={(event) => event.key === "Escape" && setChoosing(false)}>
+          <button type="button" aria-expanded={choosing} onClick={() => setChoosing(!choosing)} className="flex h-[28px] max-w-full min-w-0 items-center gap-space-1 rounded-radius-md px-space-1">
+            <BrandMark model={mark} />
+            <span className="truncate">{label}</span>
+            <span className="sr-only">{by}</span>
+            <ChevronDown size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
           </button>
-          {project}
-          <span ref={chooser} className="min-w-0" onKeyDown={(event) => event.key === "Escape" && setChoosing(false)}>
-            <button type="button" aria-expanded={choosing} onClick={() => setChoosing(!choosing)} className="flex min-w-0 items-center gap-space-1">
-              <BrandMark model={kind === "agent" ? `${makers[agentId]}:` : model} />
-              <span className="truncate">{kind === "agent" ? (offered ?? (agentModel || "Default model")) : modelName(model)}</span>
-              <span className="text-ui-meta text-ink-2">{kind === "agent" ? (agent?.name ?? agentId) : vendorName(model)}</span>
-            </button>
             {choosing && (
               <ModelChooser
                 client={client}
@@ -211,17 +248,21 @@ export function Composer({ client, model, coordinator, onModel, onManageProvider
                 onError={onError}
               />
             )}
-          </span>
-          <WhereThreadsRun {...where} open={menu === "where"} setOpen={(open) => setMenu(open ? "where" : null)} />
-        </div>
+        </span>
+        {running && onQueue && text.trim() !== "" && (
+          <button type="button" onClick={submit} className="flex h-[32px] shrink-0 items-center gap-space-1 rounded-radius-full border border-line bg-bg px-space-3">
+            Queue
+            <CornerDownLeft size={14} aria-hidden="true" />
+          </button>
+        )}
         <button
           type="button"
           aria-label={running ? "Stop" : "Send"}
           disabled={!running && text.trim() === ""}
-          onClick={running ? onStop : send}
-          className="flex size-[26px] shrink-0 items-center justify-center rounded-radius-full bg-primary text-on-primary disabled:opacity-40"
+          onClick={running ? onStop : submit}
+          className="flex size-[32px] shrink-0 items-center justify-center rounded-radius-full bg-primary text-on-primary disabled:opacity-40"
         >
-          {running ? <Square size={12} /> : <ArrowUp size={14} />}
+          {running ? <Square size={12} /> : <ArrowUp size={16} />}
         </button>
       </div>
     </div>

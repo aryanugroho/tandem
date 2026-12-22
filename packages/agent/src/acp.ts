@@ -359,7 +359,7 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
         const { used, size } = update;
         if (size > 0 && filled !== `${used}/${size}`) {
           filled = `${used}/${size}`;
-          yield { type: "context-use", used, size };
+          yield { type: "context-use", agent: runtime.name, used, size };
         }
       }
       if (update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update") {

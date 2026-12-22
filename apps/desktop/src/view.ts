@@ -39,6 +39,7 @@ export type ThreadView = {
   pause?: "requested" | "paused";
   /** What it asked the coordinator and the notes it left, in order. */
   talk: (AskItem | NoteItem | SteerItem)[];
+  context?: ContextUse;
 };
 /** A thread's question to the coordinator. It may reach the user when the coordinator cannot answer. */
 export type AskItem = { kind: "ask"; seq: number; at: number; threadId: string; askId: string; question: string; escalated: boolean; answer: string | null; source: "coordinator" | "you" | "none" | null };
@@ -85,7 +86,9 @@ export type Item =
   | { kind: "handoff"; seq: number; from: string; to: string };
 
 /** `cost` is null once any part of the conversation ran on a model without a known price. */
-export type View = { items: Item[]; threads: Map<string, ThreadView>; tokens: number; cost: number | null; goals: GoalState[] };
+/** How full an outside agent last said its context window is. */
+export type ContextUse = { agent: string; used: number; size: number };
+export type View = { items: Item[]; threads: Map<string, ThreadView>; tokens: number; cost: number | null; goals: GoalState[]; context?: ContextUse };
 
 /** Everything the chat and the threads panel show, built from the session's event log. */
 export function deriveView(events: StoredEvent[], running: boolean): View {
@@ -94,6 +97,7 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
   let tokens = 0;
   let cost: number | null = 0;
   let originAt = 0;
+  let context: ContextUse | undefined;
   let hat: HatName | undefined;
   let plan: Extract<Item, { kind: "plan" }> | undefined;
   const coordinatorSteps: Step[] = [];
@@ -216,6 +220,12 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
       if (threadId) waiting(threadId, -1);
       continue;
     }
+    if (event.type === "context-use") {
+      const { type: _, ...use } = event;
+      if (threadId) threads.get(threadId)!.context = use;
+      else context = use;
+      continue;
+    }
     if (threadId) {
       const thread = threads.get(threadId)!;
       if (event.type === "text") thread.report += event.text;
@@ -283,7 +293,7 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
 
   // A thread with no end in a session that is not working was cut off with the daemon.
   if (!running) for (const thread of threads.values()) if (thread.status === "running") thread.status = "interrupted";
-  return { items, threads, tokens, cost, goals: goalsOf(events.map((stored) => stored.event)) };
+  return { items, threads, tokens, cost, goals: goalsOf(events.map((stored) => stored.event)), ...(context ? { context } : {}) };
 }
 
 /** A path under the home folder, the way people read it. */
