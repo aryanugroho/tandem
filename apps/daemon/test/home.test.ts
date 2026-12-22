@@ -103,6 +103,13 @@ describe("activity", () => {
       activity.note(session.id, "t1", approval("a2", { argv }));
       expect(activity.home(store).needs[0]!.command, argv.join(" ")).toBe("");
     }
+    // An outside agent's command, under the same limits.
+    activity.note(session.id, "t1", approval("a2", { tool: "agent", path: "/p", command: "npm run lint -- --fix" }));
+    expect(activity.home(store).needs[0]).toMatchObject({ title: "Trace restore wants to run a command", command: "npm run lint -- --fix" });
+    for (const command of ["echo a\nrm -rf .", "echo a‮b", "x".repeat(200), `curl sk-${"a".repeat(30)}`]) {
+      activity.note(session.id, "t1", approval("a2", { tool: "agent", path: "/p", command }));
+      expect(activity.home(store).needs[0], command).toMatchObject({ command: "", title: "Trace restore wants your OK for /p" });
+    }
     activity.note(session.id, "t1", approval("a2", { tool: "write_file", path: "/p/x" }));
     expect(activity.home(store).needs[0]!.title).toBe("Trace restore wants to write x");
     activity.note(session.id, "t1", approval("a2", { tool: "edit_file", path: `/elsewhere/${"d/".repeat(60)}end.ts` }));

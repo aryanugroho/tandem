@@ -142,7 +142,7 @@ export function findProgram(command: string, env: NodeJS.ProcessEnv = process.en
   );
 }
 
-export type AcpRequest = { title: string; path: string; preview: string };
+export type AcpRequest = { title: string; path: string; preview: string; /** A shell command that is all the agent asks for. */ command?: string };
 
 export type AcpOptions = {
   runtime: PreparedRuntime;
@@ -188,6 +188,15 @@ function describe(call: ToolCallDetail, secrets?: readonly string[]): string {
     }
   }
   return visible(redact(parts.join("\n"), secrets));
+}
+
+// A card with one line can allow only a request that is nothing but that line. Any other field could change what
+// running it means (another folder, more permissions, no sandbox), so an unknown one is one field too many.
+function commandLine(call: ToolCallDetail, cwd: string, secrets: readonly string[]): string | undefined {
+  if (call.kind !== "execute" || !call.rawInput) return;
+  const { command, description: _, timeout: __, cwd: at = cwd, ...rest } = call.rawInput as Record<string, unknown>;
+  const plain = at === cwd && Object.values(rest).every((value) => value === false || value === null);
+  return plain && typeof command === "string" && redact(command, secrets) === command ? command : undefined;
 }
 
 /** Runs one brief with an outside agent, confined to the policy's folders, and reports what it does. */
@@ -261,7 +270,8 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
     if (preview.length > maxPreview) return answer("reject_once");
     const key = JSON.stringify([toolCall.kind, files, preview]);
     if (!allowed.has(key)) {
-      const said = !options.approve ? "deny" : await options.approve({ title: visible(hidden(toolCall.title ?? "an action")), path: files[0] ?? cwd, preview });
+      const command = commandLine(toolCall, cwd, secrets);
+      const said = !options.approve ? "deny" : await options.approve({ title: visible(hidden(toolCall.title ?? "an action")), path: files[0] ?? cwd, preview, ...(command ? { command } : {}) });
       if (said === "deny") return answer("reject_once");
       if (said === "turn") allowed.add(key);
     }
