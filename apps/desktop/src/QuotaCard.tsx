@@ -42,7 +42,7 @@ export function QuotaCard({ client, agent, runtimes, current, onContinue, onSwit
   const options = window ? choices(quota, runtimes, agent) : [];
   const chosen = options.find((each) => each.id === picked) ?? options[0];
   return (
-    <section aria-label="Quota guard" className="flex flex-col gap-space-2 rounded-radius-ml bg-warn-bg p-space-3">
+    <section aria-label="Quota guard" className="flex flex-col gap-space-2 rounded-radius-ml border border-line bg-surface p-space-3">
       <p className="flex items-center gap-space-2 text-ui-strong">
         <CirclePause size={14} className="text-warn" aria-hidden="true" />
         Held back: {agent}'s usage window

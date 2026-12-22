@@ -19,7 +19,7 @@ export function HeldCard({ client, current, onContinue, onLimit, onError }: Prop
   useEffect(() => void client.spend().then(setSpend, onError), [client, onError]);
   const allow = () => client.allowSpend().then(onContinue, onError);
   return (
-    <section aria-label="Held back" className="flex flex-col gap-space-2 rounded-radius-ml bg-warn-bg p-space-3">
+    <section aria-label="Held back" className="flex flex-col gap-space-2 rounded-radius-ml border border-line bg-surface p-space-3">
       <p className="flex items-center gap-space-2 text-ui-strong">
         <CirclePause size={14} className="text-warn" aria-hidden="true" />
         Held back by the spend limit

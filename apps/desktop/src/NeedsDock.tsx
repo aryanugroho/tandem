@@ -82,7 +82,7 @@ export function NeedsDock({ needs, onSend }: Props) {
   };
   const small = "h-[26px] rounded-radius-md border border-line bg-surface px-space-3";
   return (
-    <section ref={root} tabIndex={-1} aria-label="Needs you" onKeyDown={keys} className="flex w-full flex-col gap-space-2 rounded-radius-ml bg-warn-bg p-space-3 outline-none focus-visible:ring-2 focus-visible:ring-accent">
+    <section ref={root} tabIndex={-1} aria-label="Needs you" onKeyDown={keys} className="flex w-full flex-col gap-space-2 rounded-radius-ml border border-line bg-surface p-space-3 outline-none focus-visible:ring-2 focus-visible:ring-accent">
       <div className="flex items-center gap-space-2">
         <CircleAlert size={14} className="text-warn" aria-hidden="true" />
         <h2 className="text-ui-strong">
