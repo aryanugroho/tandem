@@ -121,13 +121,36 @@ describe("runAcp", () => {
     const once = await run([{ ask }, { ask }]);
     expect(once.asked).toHaveLength(2);
     expect(once.said).toBe("allow_once allow_once ");
-    expect(once.asked[0]).toEqual({ title: "Run tests", path: at("project"), preview: 'Run tests\n{\n  "command": "npm test\\u{200b}"\n}' });
+    // The command goes as it is: what a card will not show in one plain line is for its reader to refuse.
+    expect(once.asked[0]).toEqual({ title: "Run tests", path: at("project"), preview: 'Run tests\n{\n  "command": "npm test\\u{200b}"\n}', command: "npm test\u200b" });
 
     const turn = await run([{ ask }, { ask }], {}, "turn");
     expect(turn.asked).toHaveLength(1);
     expect((await run([{ ask }], {}, "deny")).said).toBe("reject_once ");
     // Without a one-time choice there is nothing safe to select.
     expect((await run([{ ask, offer: ["allow_always"] }])).said).toBe("cancelled ");
+  });
+
+  it("names a command only when the request is nothing but that command", async () => {
+    const ask = (rawInput: unknown, kind = "execute") => ({ ask: { toolCallId: "1", title: "t", kind, rawInput } });
+    const command = "npm test";
+    const { asked } = await run([
+      // As claude-agent-acp and codex-acp send it.
+      ask({ command, description: "Run the tests", timeout: 1000, run_in_background: false }),
+      ask({ command, cwd: at("project") }),
+      // Each of these changes what running it means, or is not a command.
+      ask({ command, cwd: at("home") }),
+      ask({ command, dangerouslyDisableSandbox: true }),
+      ask({ command, additionalPermissions: { network: true } }),
+      ask({ command, url: "https://example.com" }),
+      ask({ command: ["npm", "test"] }),
+      ask({ command }, "other"),
+      ask(undefined),
+    ]);
+    expect(asked.map((each) => each.command)).toEqual([command, command, ...Array(7).fill(undefined)]);
+    // A stored key in it: the card cannot show it whole.
+    const keyed = await run([ask({ command: "echo hunter2-value" })], { runtime: runtime("default,yolo yolo", { secrets: ["hunter2-value"] }) });
+    expect(keyed.asked).toEqual([expect.not.objectContaining({ command: expect.anything() })]);
   });
 
   it("shows a diff when there is no input, and names what little it is told", async () => {

@@ -462,10 +462,10 @@ function threadTool(
       tools: offered,
       unreachable,
       held: () => options.held?.(agent.name) ?? null,
-      async approve({ path: at, preview }) {
+      async approve({ path: at, preview, command }) {
         const approvalId = randomUUID();
         const reason = `${agent.name} asks before it acts`;
-        options.emit(thread, { type: "approval", approvalId, tool: "agent", path: at, reason, preview });
+        options.emit(thread, { type: "approval", approvalId, tool: "agent", path: at, reason, preview, ...(command ? { command } : {}) });
         const answer = await options.approve(approvalId);
         options.emit(thread, { type: "approval-answer", approvalId, answer });
         return answer;

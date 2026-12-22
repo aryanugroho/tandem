@@ -22,10 +22,10 @@ function stepOf(call: ToolCall): string {
 }
 
 // Allowing from Home shows one line, so it must be the whole command, with nothing that can hide part of it.
-function commandOf(argv: string[] | undefined): string {
-  if (!argv?.every((part) => /^[ -~]*$/.test(part))) return "";
-  const line = argv.map((part) => (/^[\w@%+=:,./-]+$/.test(part) ? part : JSON.stringify(part))).join(" ");
-  return line.length <= 160 && redact(line) === line ? line : "";
+function commandOf({ argv, command }: { argv?: string[]; command?: string }): string {
+  const line = argv ? argv.map((part) => (/^[\w@%+=:,./-]+$/.test(part) ? part : JSON.stringify(part))).join(" ") : (command ?? "");
+  const readable = (argv ?? [line]).every((part) => /^[ -~]*$/.test(part));
+  return readable && line.length <= 160 && redact(line) === line ? line : "";
 }
 
 /** The file as the user knows it: from its project's folder, or else its end, which names it. */
@@ -38,7 +38,7 @@ function shortPath(file: string, folders: string[]): string {
 function titleOf(event: Asked["event"], folders: string[]): string {
   if (event.type === "thread-escalate") return "asks you a question";
   if (event.type === "plan") return `wants to start ${event.tasks.length} ${event.tasks.length === 1 ? "thread" : "threads"}`;
-  if (event.argv) return "wants to run a command";
+  if (event.argv || commandOf(event)) return "wants to run a command";
   if (event.tool === "remember") return "wants to remember something";
   // For an MCP call the path names the server and the tool.
   if (event.tool === "mcp") return redact(`wants to call ${event.path}`).slice(0, 100);
@@ -140,7 +140,7 @@ export function createActivity() {
             threadId,
             title: `${who} ${titleOf(event, project?.folders.map((folder) => folder.path) ?? [])}`,
             reason: [why, project?.name].filter(Boolean).join(" · "),
-            command: event.type === "approval" ? commandOf(event.argv) : "",
+            command: event.type === "approval" ? commandOf(event) : "",
             at,
           };
         }),
