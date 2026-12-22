@@ -204,6 +204,17 @@ const shot = async (name: string) => {
   if (shots) await page.screenshot({ path: path.join(shots, `${name}.png`) });
 };
 
+/** The menu bar's panel is the same page in its own window: opened here at its size, beside the app. */
+const panelShows = async (region: string, name: string) => {
+  const menu = await browser.newPage({ viewport: { width: 420, height: 600 }, deviceScaleFactor: 2 });
+  menu.on("pageerror", (error) => problems.push(error.message));
+  await menu.addInitScript((connection) => Object.assign(globalThis, { __TANDEM__: connection }), { port: daemon.port, token: daemon.token });
+  await menu.goto(`${address}/?menubar`);
+  await menu.getByRole("region", { name: region }).waitFor();
+  if (shots) await menu.screenshot({ path: path.join(shots, `${name}.png`) });
+  await menu.close();
+};
+
 describe("the desktop UI, end to end", () => {
   it("runs a conversation with approved threads and keeps it after a reload", async () => {
     await page.goto(address);
@@ -245,6 +256,7 @@ describe("the desktop UI, end to end", () => {
     const card = page.getByRole("region", { name: "Coordinator needs you" });
     await card.waitFor();
     await shot("approval");
+    await panelShows("Needs you", "menubar-needs-you");
     await page.getByRole("button", { name: "Home, 1 waiting" }).click();
     const needs = page.getByRole("region", { name: "Needs you" });
     await needs.getByText(/wants to/).waitFor();
@@ -360,6 +372,7 @@ describe("the desktop UI, end to end", () => {
     const guard = page.getByRole("region", { name: "Quota guard" });
     await guard.getByRole("button", { name: "Continue on Tandem's own agent" }).waitFor();
     await shot("quota-held");
+    await panelShows("Quota", "menubar-quota");
     await guard.getByRole("button", { name: "Continue on Tandem's own agent" }).click();
     await page.getByText('Carried on: "Write the report" completed.').waitFor();
     await shot("quota-switched");
@@ -602,6 +615,13 @@ describe("the desktop UI, end to end", () => {
     // The same chat in the dark theme, then Home.
     await page.getByRole("button", { name: "Settings" }).click();
     await page.getByRole("navigation", { name: "Settings" }).getByRole("button", { name: "General" }).click();
+    for (const width of [900, 480]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.waitForTimeout(300);
+      await page.getByRole("switch", { name: "Show Tandem in the menu bar" }).waitFor();
+      await shot(`general-${width}`);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
     await page.getByRole("button", { name: "Dark" }).click();
     await shot("general-dark");
     await page.getByRole("button", { name: /^Back/ }).click();

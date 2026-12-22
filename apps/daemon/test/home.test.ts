@@ -13,6 +13,59 @@ describe("firstName", () => {
 });
 
 describe("activity", () => {
+  it("tells how far a plan and each thread's tasks are, and what a thread asks", () => {
+    const store = openStore(":memory:");
+    const session = store.createSession(null);
+    const activity = createActivity();
+    const task = { title: "a", brief: "b" };
+    activity.begin(session.id);
+    activity.note(session.id, null, { type: "plan", planId: "p", tasks: [task, task] });
+    expect(activity.home(store).needs[0]).toMatchObject({ kind: "plan", question: "" });
+    activity.note(session.id, null, { type: "plan-answer", planId: "p", approved: true });
+    activity.note(session.id, "t1", { type: "thread-start", title: "Trace", brief: "", tasks: [{ title: "x" }, { title: "y" }] });
+    activity.note(session.id, "t2", { type: "thread-start", title: "Tests", brief: "" });
+    activity.note(session.id, "t1", { type: "task-start", n: 2 });
+    activity.note(session.id, "t1", { type: "task-added", n: 3, title: "z", brief: "", edits: false });
+    activity.note(session.id, "t2", { type: "thread-ask", askId: "q", question: "Where should the test go?" });
+    activity.note(session.id, "t2", { type: "thread-escalate", askId: "q" });
+    expect(activity.home(store).needs).toEqual([expect.objectContaining({ kind: "question", question: "Where should the test go?" })]);
+    expect(activity.home(store).running.map((run) => run.task)).toEqual([{ n: 2, total: 3 }, undefined]);
+    activity.note(session.id, "t2", { type: "thread-answer", askId: "q", answer: "here", source: "you", waitedMs: 1 });
+    activity.note(session.id, "t1", { type: "thread-end", status: "completed" });
+    expect(activity.home(store).plans).toEqual([{ sessionId: session.id, projectId: null, done: 1, total: 2 }]);
+    // The plan goes once every task of it is over.
+    activity.note(session.id, "t2", { type: "thread-end", status: "failed" });
+    expect(activity.home(store).plans).toEqual([]);
+    activity.end(session.id);
+
+    // One after another in the background: between them nothing runs, and the progress is still there after.
+    activity.begin(session.id);
+    activity.note(session.id, null, { type: "plan", planId: "bg", tasks: [task, task] });
+    activity.note(session.id, null, { type: "plan-answer", planId: "bg", approved: true });
+    activity.end(session.id);
+    activity.note(session.id, "b1", { type: "thread-start", title: "First", brief: "" });
+    activity.note(session.id, "b1", { type: "thread-end", status: "completed" });
+    expect(activity.home(store).plans).toEqual([]);
+    activity.note(session.id, "b2", { type: "thread-start", title: "Second", brief: "" });
+    expect(activity.home(store).plans).toMatchObject([{ done: 1, total: 2 }]);
+    // A message sent while it runs keeps it; one sent after it stopped drops it.
+    activity.begin(session.id);
+    activity.end(session.id);
+    expect(activity.home(store).plans).toHaveLength(1);
+    activity.note(session.id, "b2", { type: "thread-end", status: "held" });
+    activity.begin(session.id);
+    expect(activity.home(store).plans).toEqual([]);
+    activity.end(session.id);
+    // A refused plan has no progress.
+    activity.begin(session.id);
+    activity.note(session.id, null, { type: "plan", planId: "no", tasks: [task] });
+    activity.note(session.id, null, { type: "plan-answer", planId: "no", approved: false });
+    expect(activity.home(store).plans).toEqual([]);
+    // A question whose words were never seen is still listed.
+    activity.note(session.id, null, { type: "thread-escalate", askId: "lost" });
+    expect(activity.home(store).needs[0]!.question).toBe("");
+  });
+
   it("tells what runs, what waits and what finished", () => {
     const store = openStore(":memory:");
     const project = store.createProject("app", [{ path: "/p", access: "rw", trusted: true }]);

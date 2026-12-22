@@ -281,16 +281,21 @@ export type Home = {
   needs: {
     /** The approval or plan that is waiting. */
     id: string;
+    kind: "approval" | "plan" | "question";
     sessionId: string;
     projectId: string | null;
     threadId: string | null;
     title: string;
     reason: string;
+    /** What a thread asks, when `kind` is "question". */
+    question: string;
     /** A command in full, only when it is short and plain enough to be allowed from here. */
     command: string;
     at: number;
   }[];
-  running: { sessionId: string; projectId: string | null; threadId: string | null; title: string; step: string; startedAt: number; waiting: boolean }[];
+  running: { sessionId: string; projectId: string | null; threadId: string | null; title: string; step: string; startedAt: number; waiting: boolean; /** Which of the thread's tasks it is on. */ task?: { n: number; total: number } }[];
+  /** How far each running plan is. */
+  plans: { sessionId: string; projectId: string | null; done: number; total: number }[];
   chats: SearchResults["chats"];
   /** Finished threads, newest first. */
   threads: SearchResults["threads"];

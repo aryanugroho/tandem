@@ -25,6 +25,38 @@ export type Shell = {
   openLog(): Promise<unknown>;
 };
 
+/** What the menu bar's panel asks the main window to show, or to send. */
+export type Inbound = { projectId: string | null; sessionId?: string; threadId?: string | null; ask?: string };
+
+/** The menu bar item and its panel. */
+export type MenuShell = {
+  /** The words beside the mark, or null to take the item out of the menu bar. */
+  tray(text: string | null): Promise<unknown>;
+  /** Brings the main window up on this. */
+  open(target: Inbound): Promise<unknown>;
+  listen(heard: (target: Inbound) => void): () => void;
+  resize(height: number): Promise<unknown>;
+  hide(): Promise<unknown>;
+  /** Whether ⌥Space opens the panel: another app may hold the keys. */
+  shortcut(): Promise<boolean>;
+};
+
+type Listen = (event: string, heard: (event: { payload: unknown }) => void) => Promise<() => void>;
+
+export function menuShellFor(invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown>, listen: Listen): MenuShell {
+  return {
+    tray: (text) => invoke("menubar_tray", { text }),
+    open: (target) => invoke("menubar_open", { target }),
+    listen: (heard) => {
+      const stopping = listen("menubar-open", (event) => heard(event.payload as Inbound));
+      return () => void stopping.then((stop) => stop());
+    },
+    resize: (height) => invoke("menubar_resize", { height }),
+    hide: () => invoke("menubar_hide"),
+    shortcut: async () => (await invoke("menubar_shortcut")) as boolean,
+  };
+}
+
 /** `daemon` is the address the client reads, so a new one is written into it. */
 export function shellFor(invoke: Invoke, daemon: Partial<Connection>): Shell {
   return {
