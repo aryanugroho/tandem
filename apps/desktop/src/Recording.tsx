@@ -106,7 +106,7 @@ export function Recording({ set, client, projectId, running, onMore, onError }: 
           type="button"
           disabled={running}
           onClick={() => onMore(`Record line ${chosen + 1} of that script again, in the same voice (${set.voice ?? "the same one"}).`)}
-          className="h-[26px] rounded-radius-md border border-line bg-surface px-space-3 disabled:opacity-50"
+          className="h-[28px] rounded-radius-md border border-line bg-surface px-space-3 disabled:opacity-50"
         >
           Redo line {chosen + 1}
         </button>
@@ -114,7 +114,7 @@ export function Recording({ set, client, projectId, running, onMore, onError }: 
           type="button"
           disabled={running}
           onClick={() => onMore(`Record that script again in another voice (not ${set.voice ?? "this one"}).`)}
-          className="h-[26px] rounded-radius-md border border-line bg-surface px-space-3 disabled:opacity-50"
+          className="h-[28px] rounded-radius-md border border-line bg-surface px-space-3 disabled:opacity-50"
         >
           Another voice
         </button>
@@ -123,7 +123,7 @@ export function Recording({ set, client, projectId, running, onMore, onError }: 
           disabled={!projectId || busy || saved !== null}
           title={projectId ? undefined : "Open a project to keep a recording in it"}
           onClick={() => void keep()}
-          className="h-[26px] rounded-radius-md bg-primary px-space-3 text-ui-strong text-on-primary disabled:opacity-50"
+          className="h-[28px] rounded-radius-md bg-primary px-space-3 text-ui-strong text-on-primary disabled:opacity-50"
         >
           Save
         </button>

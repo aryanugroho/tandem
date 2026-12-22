@@ -55,7 +55,7 @@ function Checkout({ thread, onOpen, onRemove }: { thread: ThreadView } & Pick<Pr
   if (inPlace) return <p className="text-ui-meta text-ink-2">Edits files in the project folder itself: {inPlace}.</p>;
   if (!worktree) return null;
   return (
-    <section aria-label="Worktree" className="flex flex-col gap-space-2 rounded-radius-ml border border-line p-space-3">
+    <section aria-label="Worktree" className="flex flex-col gap-space-2 rounded-radius-ml border border-line bg-surface p-space-3">
       <p className="flex items-center gap-space-2">
         <GitBranch size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
         <code className="truncate font-mono text-ui-code">{worktree.branch}</code>
@@ -72,7 +72,7 @@ function Checkout({ thread, onOpen, onRemove }: { thread: ThreadView } & Pick<Pr
             if (event.target.value === "copy") void navigator.clipboard.writeText(worktree.path);
             else onOpen(thread.id, event.target.value);
           }}
-          className="h-[26px] rounded-radius-md bg-primary px-space-2 text-ui-strong text-on-primary"
+          className="h-[28px] rounded-radius-md bg-primary px-space-2 text-ui-strong text-on-primary"
         >
           <option value="" disabled>
             Open in
@@ -85,7 +85,7 @@ function Checkout({ thread, onOpen, onRemove }: { thread: ThreadView } & Pick<Pr
           <option value="copy">Copy path</option>
         </select>
         {thread.status !== "running" && (
-          <button type="button" onClick={() => onRemove(thread.id)} className="h-[26px] rounded-radius-md border border-line bg-surface px-space-3">
+          <button type="button" onClick={() => onRemove(thread.id)} className="h-[28px] rounded-radius-md border border-line bg-surface px-space-3">
             Remove worktree
           </button>
         )}
@@ -111,12 +111,12 @@ function OutsideAgent({ thread, name }: { thread: ThreadView; name: string }) {
     <div className="flex flex-col gap-space-2">
       <p className="flex flex-wrap items-center gap-space-2 text-ui-meta text-ink-2">
         {name} · {thread.edits ? "Coder" : "Researcher"} · This Mac · cost unknown
-        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="rounded-radius-full bg-warn-bg px-space-2 font-semibold text-warn">
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="rounded-radius-full bg-warn-bg px-space-2 font-semibold text-warn-ink">
           ACP · own tools
         </button>
       </p>
       {open && (
-        <div role="dialog" aria-label={`${name} brings its own tools`} className="flex flex-col gap-space-2 rounded-radius-ml border border-line p-space-3">
+        <div role="dialog" aria-label={`${name} brings its own tools`} className="flex flex-col gap-space-2 rounded-radius-ml border border-line bg-surface p-space-3">
           <p className="text-ui-strong">{name} brings its own tools</p>
           <ul className="flex flex-col gap-space-1 text-ui-small">
             {held.map((line) => (
@@ -132,7 +132,7 @@ function OutsideAgent({ thread, name }: { thread: ThreadView; name: string }) {
               </li>
             ))}
           </ul>
-          <button type="button" onClick={() => setOpen(false)} className="h-[26px] self-end rounded-radius-md border border-line px-space-3">
+          <button type="button" onClick={() => setOpen(false)} className="h-[28px] self-end rounded-radius-md border border-line px-space-3">
             Got it
           </button>
         </div>
@@ -262,7 +262,7 @@ function ThreadMenu({ thread, onStop, onPause, onCoordinator }: { thread: Thread
               }}
             >
               <input aria-label="What to tell it" autoFocus value={words} onChange={(event) => setWords(event.target.value)} className="min-w-0 flex-1 rounded-radius-md border border-line px-space-2" />
-              <button type="submit" className="rounded-radius-full bg-accent px-space-2 text-ui-meta text-white">
+              <button type="submit" className="rounded-radius-full bg-primary px-space-2 text-ui-meta text-on-primary">
                 Send
               </button>
             </form>
@@ -286,7 +286,7 @@ function Detail({ thread, model, stoppable, onSelect, onOpen, onRemove, onStop, 
   return (
     <>
       <header className="flex h-[48px] shrink-0 items-center gap-space-2 px-space-3">
-        <button type="button" aria-label="All threads" onClick={() => onSelect(null)} className="flex size-[26px] items-center justify-center">
+        <button type="button" aria-label="All threads" onClick={() => onSelect(null)} className="flex size-[28px] items-center justify-center">
           <ChevronLeft size={16} />
         </button>
         <h2 className="truncate text-ui-strong">{thread.title}</h2>
@@ -342,7 +342,7 @@ export function ThreadsPanel({ threads, selected, model, now, full, tabs, backgr
           <header className={`flex h-[48px] shrink-0 items-center justify-between px-space-3 ${full ? "sr-only" : ""}`}>
             {tabs}
             {!full && (
-              <button type="button" aria-label="Close threads" onClick={onClose} className="flex size-[26px] items-center justify-center">
+              <button type="button" aria-label="Close threads" onClick={onClose} className="flex size-[28px] items-center justify-center">
                 <X size={16} />
               </button>
             )}

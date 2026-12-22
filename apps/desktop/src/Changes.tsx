@@ -144,7 +144,7 @@ export function ChangesCard(props: Common & { onReview(): void }) {
       {undone.length < files.length && <Undo {...props} label={undone.length ? "Undo the rest" : "Undo"} className={button} />}
       <ul className="w-full">
         {files.map((file) => (
-          <li key={file.path} className="flex min-h-[26px] items-center gap-space-2" title={tilde(file.path)}>
+          <li key={file.path} className="flex min-h-[28px] items-center gap-space-2" title={tilde(file.path)}>
             {file.created ? <FilePlus size={14} className="text-ink-2" aria-hidden="true" /> : <FileText size={14} className="text-ink-2" aria-hidden="true" />}
             <span className="truncate">{short(file.path, root)}</span>
             <span className="ml-auto flex items-center gap-space-2 text-ui-meta text-ink-2">
@@ -201,11 +201,11 @@ export function ChangesPanel(props: Common & { full: boolean; onClose(): void })
   return (
     <aside aria-label="Changes" className={full ? "flex min-h-0 flex-1 flex-col" : "flex w-[520px] shrink-0 flex-col border-l border-line"}>
       <header className="flex h-[48px] shrink-0 items-center gap-space-2 px-space-3">
-        <button type="button" aria-label={full ? "Back" : "Back to threads"} onClick={props.onClose} className="flex size-[26px] items-center justify-center">
+        <button type="button" aria-label={full ? "Back" : "Back to threads"} onClick={props.onClose} className="flex size-[28px] items-center justify-center">
           <ChevronLeft size={16} />
         </button>
         <h2 className="text-ui-strong">Changes · {clock(props.at)}</h2>
-        <button type="button" aria-label="Close changes" onClick={props.onClose} className="ml-auto flex size-[26px] items-center justify-center">
+        <button type="button" aria-label="Close changes" onClick={props.onClose} className="ml-auto flex size-[28px] items-center justify-center">
           <X size={16} />
         </button>
       </header>

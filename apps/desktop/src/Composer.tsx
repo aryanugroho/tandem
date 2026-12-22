@@ -66,7 +66,7 @@ function WhereThreadsRun({ runtimes, runtime, onRuntime, open, setOpen }: Runtim
             <select
               value={runtime}
               onChange={(event) => onRuntime(event.target.value)}
-              className="ml-auto h-[26px] rounded-radius-md border border-line bg-surface px-space-2"
+              className="ml-auto h-[28px] rounded-radius-md border border-line bg-surface px-space-2"
             >
               <option value="">Native</option>
               {runtimes.map((each) => (

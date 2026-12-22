@@ -57,10 +57,10 @@ export function GoalCard({ goal, onKeepGoing, onAccept }: CardProps) {
       </ul>
       <p className="text-ui-meta text-ink-2">The run is not complete until the goal is met or you accept it as unmet. To change the goal, type /goal and the new text.</p>
       <div className="flex items-center gap-space-2">
-        <button type="button" onClick={() => onKeepGoing(goal)} className="h-[26px] rounded-radius-md bg-primary px-space-3 text-ui-strong text-on-primary">
+        <button type="button" onClick={() => onKeepGoing(goal)} className="h-[28px] rounded-radius-md bg-primary px-space-3 text-ui-strong text-on-primary">
           Keep going
         </button>
-        <button type="button" onClick={() => onAccept(goal.goalId)} className="h-[26px] rounded-radius-md border border-line bg-surface px-space-3">
+        <button type="button" onClick={() => onAccept(goal.goalId)} className="h-[28px] rounded-radius-md border border-line bg-surface px-space-3">
           Accept as unmet
         </button>
       </div>

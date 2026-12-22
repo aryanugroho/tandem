@@ -63,7 +63,7 @@ export function Agents({ client, onError }: { client: Client; onError(cause: unk
   return (
     <div className="flex flex-col gap-space-2">
       <h3 className="text-ui-label text-ink-2">Coordinator</h3>
-      <div className="flex flex-col rounded-radius-ml border border-line">
+      <div className="flex flex-col rounded-radius-ml border border-line bg-surface">
         <div className={row}>
           <div className="flex min-w-0 flex-col">
             <span>Model</span>
@@ -112,7 +112,7 @@ export function Agents({ client, onError }: { client: Client; onError(cause: unk
       </div>
       <p className="text-ui-meta text-ink-2">Threads that change files still run one at a time.</p>
       <h3 className="mt-space-3 text-ui-label text-ink-2">Routing by task</h3>
-      <div className="flex flex-col rounded-radius-ml border border-line">
+      <div className="flex flex-col rounded-radius-ml border border-line bg-surface">
         {kinds.map(([kind, label]) => {
           const rule = settings.routing?.[kind];
           // Each row keeps its own choice, and an agent's model is part of it: "Agent|model".

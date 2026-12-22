@@ -25,6 +25,8 @@ git("add", "restore.ts");
 git("commit", "-qm", "restore");
 const address = "http://localhost:1420";
 const shots = process.env["TANDEM_SHOTS"];
+// The app follows the system theme: "dark" walks the same screens in it.
+const colorScheme = process.env["TANDEM_SCHEME"] === "dark" ? "dark" : "light";
 
 const call = (id: string, name: string, input: unknown): ModelEvent => ({ type: "tool-call", call: { id, name, input } });
 function reply(request: ModelRequest): ModelEvent[] {
@@ -184,7 +186,7 @@ beforeAll(async () => {
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   browser = await chromium.launch({ channel: "chrome" });
-  page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+  page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, colorScheme });
   page.on("console", (message) => message.type() === "error" && problems.push(message.text()));
   page.on("pageerror", (error) => problems.push(error.message));
   await page.addInitScript((connection) => Object.assign(globalThis, { __TANDEM__: connection }), {
@@ -206,7 +208,7 @@ const shot = async (name: string) => {
 
 /** The menu bar's panel is the same page in its own window: opened here at its size, beside the app. */
 const panelShows = async (region: string, name: string) => {
-  const menu = await browser.newPage({ viewport: { width: 420, height: 600 }, deviceScaleFactor: 2 });
+  const menu = await browser.newPage({ viewport: { width: 420, height: 600 }, deviceScaleFactor: 2, colorScheme });
   menu.on("pageerror", (error) => problems.push(error.message));
   await menu.addInitScript((connection) => Object.assign(globalThis, { __TANDEM__: connection }), { port: daemon.port, token: daemon.token });
   await menu.goto(`${address}/?menubar`);
@@ -217,7 +219,7 @@ const panelShows = async (region: string, name: string) => {
 
 /** The notch is the same page again. A browser has no panel to put it in, so it draws in the page. */
 const notchShows = async (name: string) => {
-  const notch = await browser.newPage({ viewport: { width: 420, height: 320 }, deviceScaleFactor: 2 });
+  const notch = await browser.newPage({ viewport: { width: 420, height: 320 }, deviceScaleFactor: 2, colorScheme });
   notch.on("pageerror", (error) => problems.push(error.message));
   await notch.addInitScript((connection) => Object.assign(globalThis, { __TANDEM__: connection }), { port: daemon.port, token: daemon.token });
   await notch.goto(`${address}/?notch`);
@@ -779,7 +781,7 @@ describe("the desktop UI, end to end", () => {
       origins: [address],
       runtimes: {},
     });
-    const first = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+    const first = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, colorScheme });
     const failed: string[] = [];
     first.on("console", (message) => message.type() === "error" && failed.push(message.text()));
     first.on("pageerror", (error) => failed.push(error.message));

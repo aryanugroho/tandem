@@ -60,7 +60,7 @@ const moods: [Mood, string][] = [
   ["ok", "Done"],
   ["sleep", "Quiet hours"],
 ];
-const card = "rounded-radius-ml border border-line";
+const card = "rounded-radius-ml border border-line bg-surface";
 
 export function CompanionSettings() {
   const chosen = useCompanion();

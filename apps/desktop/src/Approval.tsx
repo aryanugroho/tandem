@@ -86,21 +86,21 @@ export function Approval({ item, who, running, onAnswer, project, onSaveRule }: 
         </p>
       )}
       <div className="flex items-center gap-space-2">
-        <button type="button" onClick={() => onAnswer(item.approvalId, "once")} className="h-[26px] rounded-radius-md bg-primary px-space-3 text-ui-strong text-on-primary">
+        <button type="button" onClick={() => onAnswer(item.approvalId, "once")} className="h-[28px] rounded-radius-md bg-primary px-space-3 text-ui-strong text-on-primary">
           {push ? "Push" : "Allow once"}
         </button>
         {/* Every memory is asked about on its own; a push is asked about every time. */}
         {!memory && !pictures && !push && (
-          <button type="button" onClick={() => onAnswer(item.approvalId, "turn")} className="h-[26px] rounded-radius-md border border-line bg-surface px-space-3">
+          <button type="button" onClick={() => onAnswer(item.approvalId, "turn")} className="h-[28px] rounded-radius-md border border-line bg-surface px-space-3">
             Allow for this plan
           </button>
         )}
         {item.remember && (
-          <button type="button" onClick={() => onAnswer(item.approvalId, "always")} className="h-[26px] rounded-radius-md border border-line bg-surface px-space-3">
+          <button type="button" onClick={() => onAnswer(item.approvalId, "always")} className="h-[28px] rounded-radius-md border border-line bg-surface px-space-3">
             Always for {item.path.split(" · ")[0]}
           </button>
         )}
-        <button type="button" onClick={() => onAnswer(item.approvalId, "deny")} className="h-[26px] rounded-radius-md border border-line bg-surface px-space-3 text-danger">
+        <button type="button" onClick={() => onAnswer(item.approvalId, "deny")} className="h-[28px] rounded-radius-md border border-line bg-surface px-space-3 text-danger">
           {push ? "Don't push" : "Deny"}
         </button>
       </div>

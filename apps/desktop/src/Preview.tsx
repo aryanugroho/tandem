@@ -136,7 +136,7 @@ function Picture({ file }: { file: Preview }) {
   const [fit, setFit] = useState(true);
   return (
     <div className="flex flex-col gap-space-2">
-      <button type="button" onClick={() => setFit(!fit)} className="flex h-[26px] w-max items-center rounded-radius-md border border-line px-space-3 text-ui-strong">
+      <button type="button" onClick={() => setFit(!fit)} className="flex h-[28px] w-max items-center rounded-radius-md border border-line px-space-3 text-ui-strong">
         {fit ? "Fit" : "100%"}
       </button>
       <div className="overflow-auto">
@@ -163,7 +163,7 @@ function body(file: Preview, onLink: (url: string) => void): ReactNode {
     case "html":
       return (
         <div className="flex flex-col gap-space-2">
-          <p className="rounded-radius-md bg-warn-bg px-space-3 py-space-2 text-ui-small text-warn">Shown in a sandbox: scripts and network are off.</p>
+          <p className="rounded-radius-md bg-warn-bg px-space-3 py-space-2 text-ui-small text-warn-ink">Shown in a sandbox: scripts and network are off.</p>
           <iframe title={file.name} sandbox="" srcDoc={safeHtml(file.text!)} className="h-[560px] w-full rounded-radius-md border border-line bg-surface" />
         </div>
       );
@@ -205,7 +205,7 @@ export function PreviewPanel({ client, target, full, onShow, onLink, onClose }: 
     <aside aria-label="Preview" className={full ? "flex min-h-0 flex-1 flex-col" : "flex w-[560px] shrink-0 flex-col border-l border-line"}>
       <header className="flex shrink-0 items-start gap-space-2 border-b border-line px-space-3 py-space-3">
         {full && (
-          <button type="button" aria-label="Back" onClick={onClose} className="flex size-[26px] items-center justify-center">
+          <button type="button" aria-label="Back" onClick={onClose} className="flex size-[28px] items-center justify-center">
             <ChevronLeft size={16} />
           </button>
         )}
@@ -213,11 +213,11 @@ export function PreviewPanel({ client, target, full, onShow, onLink, onClose }: 
           <h2 className="truncate text-ui-title">{file?.name ?? name}</h2>
           {file && <span className="block text-ui-meta text-ink-2">{names[file.kind]} · {size(file.size)} · read only</span>}
         </span>
-        <button type="button" onClick={onShow} className="flex h-[26px] shrink-0 items-center rounded-radius-md border border-line px-space-3 text-ui-strong">
+        <button type="button" onClick={onShow} className="flex h-[28px] shrink-0 items-center rounded-radius-md border border-line px-space-3 text-ui-strong">
           Show in Finder
         </button>
         {!full && (
-          <button type="button" aria-label="Close preview" onClick={onClose} className="flex size-[26px] items-center justify-center">
+          <button type="button" aria-label="Close preview" onClick={onClose} className="flex size-[28px] items-center justify-center">
             <X size={16} />
           </button>
         )}
@@ -225,10 +225,10 @@ export function PreviewPanel({ client, target, full, onShow, onLink, onClose }: 
       {asked && (
         <div className="flex shrink-0 items-center gap-space-2 border-b border-line px-space-4 py-space-2 text-ui-small">
           <span className="min-w-0 flex-1 truncate">Open {asked} in your browser?</span>
-          <button type="button" onClick={() => (onLink(asked), setAsked(undefined))} className="h-[26px] rounded-radius-md bg-accent px-space-3 text-ui-strong text-surface">
+          <button type="button" onClick={() => (onLink(asked), setAsked(undefined))} className="h-[28px] rounded-radius-md bg-primary px-space-3 text-ui-strong text-on-primary">
             Open
           </button>
-          <button type="button" onClick={() => setAsked(undefined)} className="h-[26px] rounded-radius-md border border-line px-space-3 text-ui-strong">
+          <button type="button" onClick={() => setAsked(undefined)} className="h-[28px] rounded-radius-md border border-line px-space-3 text-ui-strong">
             Cancel
           </button>
         </div>
@@ -238,7 +238,7 @@ export function PreviewPanel({ client, target, full, onShow, onLink, onClose }: 
         {state && "error" in state && (
           <div className="flex flex-col items-start gap-space-3">
             <p className="w-full rounded-radius-md bg-danger-bg p-space-3 text-ui-small text-danger">{state.error}</p>
-            <button type="button" onClick={() => setAttempt(attempt + 1)} className="h-[26px] rounded-radius-md border border-line px-space-3 text-ui-strong">
+            <button type="button" onClick={() => setAttempt(attempt + 1)} className="h-[28px] rounded-radius-md border border-line px-space-3 text-ui-strong">
               Try again
             </button>
           </div>

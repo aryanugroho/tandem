@@ -20,7 +20,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section aria-label={title} className="flex flex-col gap-space-2">
       <h3 className="text-ui-label text-ink-2">{title}</h3>
-      <div className="rounded-radius-ml border border-line px-space-4">{children}</div>
+      <div className="rounded-radius-ml border border-line bg-surface px-space-4">{children}</div>
     </section>
   );
 }
@@ -57,7 +57,7 @@ export function General() {
                   saveTheme(value);
                   setLook(value);
                 }}
-                className={`h-[24px] rounded-radius-sm border px-space-3 ${look === value ? "border-line bg-surface font-semibold shadow-sm" : "border-transparent text-ink-2"}`}
+                className={`h-[24px] rounded-radius-sm border px-space-3 ${look === value ? "border-line bg-field font-semibold shadow-sm" : "border-transparent text-ink-2"}`}
               >
                 {label}
               </button>

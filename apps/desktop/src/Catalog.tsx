@@ -30,13 +30,13 @@ function Row({ brand, name, about, added, unsupported, onReview }: RowProps) {
         </p>
       </div>
       {added ? (
-        <span role="img" aria-label={`${name} is added`} className="flex size-[26px] shrink-0 items-center justify-center text-ink-2">
+        <span role="img" aria-label={`${name} is added`} className="flex size-[28px] shrink-0 items-center justify-center text-ink-2">
           <Check size={14} />
         </span>
       ) : unsupported ? (
         <span className="shrink-0 text-ui-meta text-ink-2">Not supported yet</span>
       ) : (
-        <button type="button" aria-label={`Review ${name}`} onClick={onReview} className="flex size-[26px] shrink-0 items-center justify-center rounded-radius-md text-ink-2 hover:bg-bg">
+        <button type="button" aria-label={`Review ${name}`} onClick={onReview} className="flex size-[28px] shrink-0 items-center justify-center rounded-radius-md text-ink-2 hover:bg-bg">
           <Plus size={14} />
         </button>
       )}

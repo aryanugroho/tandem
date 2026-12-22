@@ -82,7 +82,7 @@ export function Pictures({ set, client, projectId, running, onMore, onError }: P
           type="button"
           disabled={running}
           onClick={() => onMore(`Make more pictures like option ${number} of the last set ("${item.name}"), with the same prompt and settings.`)}
-          className="h-[26px] rounded-radius-md border border-line bg-surface px-space-3 disabled:opacity-50"
+          className="h-[28px] rounded-radius-md border border-line bg-surface px-space-3 disabled:opacity-50"
         >
           More like {number}
         </button>
@@ -91,7 +91,7 @@ export function Pictures({ set, client, projectId, running, onMore, onError }: P
           disabled={!projectId || busy || saved[item.id] !== undefined}
           title={projectId ? undefined : "Open a project to keep a picture in it"}
           onClick={() => void keep()}
-          className="h-[26px] rounded-radius-md bg-primary px-space-3 text-ui-strong text-on-primary disabled:opacity-50"
+          className="h-[28px] rounded-radius-md bg-primary px-space-3 text-ui-strong text-on-primary disabled:opacity-50"
         >
           Use {number}
         </button>

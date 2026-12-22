@@ -48,7 +48,7 @@ export function Storage({ client, pickFolder, restart, onImport, onError }: { cl
   if (!use) return <p className="text-ui-meta text-ink-2">Measuring your folder…</p>;
   return (
     <>
-      <section aria-label="Storage folder" className="flex flex-col gap-space-3 rounded-radius-ml border border-line p-space-4">
+      <section aria-label="Storage folder" className="flex flex-col gap-space-3 rounded-radius-ml border border-line bg-surface p-space-4">
         <div className="flex flex-wrap items-center gap-space-3">
           <HardDrive size={20} className="shrink-0 text-accent" aria-hidden="true" />
           <div className="min-w-[200px] flex-1">
@@ -85,7 +85,7 @@ export function Storage({ client, pickFolder, restart, onImport, onError }: { cl
       </section>
       <section aria-label="Access" className="flex flex-col gap-space-2">
         <h3 className="text-ui-label text-ink-2">Access</h3>
-        <div className="flex flex-col divide-y divide-line rounded-radius-ml border border-line">
+        <div className="flex flex-col divide-y divide-line rounded-radius-ml border border-line bg-surface">
           <Always title="Agents can read all of it" about="Every folder inside, as deep as it goes. Only its own top-level AGENTS.md or CLAUDE.md counts as conventions." />
           <Always title="Every write here asks you first" about="Only Tandem's file tools write here; commands and outside agents read only. The hidden .tandem folder is closed to every agent." />
           <div className="flex flex-wrap items-center justify-between gap-space-3 p-space-3">
@@ -105,7 +105,7 @@ export function Storage({ client, pickFolder, restart, onImport, onError }: { cl
       </section>
       <section aria-label="Housekeeping" className="flex flex-col gap-space-2">
         <h3 className="text-ui-label text-ink-2">Housekeeping</h3>
-        <div className="flex flex-col divide-y divide-line rounded-radius-ml border border-line">
+        <div className="flex flex-col divide-y divide-line rounded-radius-ml border border-line bg-surface">
           <div className="flex flex-wrap items-center justify-between gap-space-3 p-space-3">
             <div>
               <p>Keep large media</p>

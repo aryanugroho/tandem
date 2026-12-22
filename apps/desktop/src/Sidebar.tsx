@@ -32,7 +32,7 @@ export type Preview = { text: string; count: number };
 
 const badge = (count: number, place: string) =>
   count > 0 && (
-    <span className={`rounded-radius-full bg-warn-bg px-space-2 text-ui-meta text-warn ${place}`} aria-hidden="true">
+    <span className={`rounded-radius-full bg-warn-bg px-space-2 text-ui-meta text-warn-ink ${place}`} aria-hidden="true">
       {count}
     </span>
   );
@@ -72,7 +72,7 @@ function ChatIcon({ session, current, onOpen, onPreview }: { session: SessionSum
         onFocus={(event) => show(event.currentTarget)}
         onBlur={hide}
         onKeyDown={(event) => event.key === "Escape" && hide()}
-        className={`${tile} ${current ? "bg-surface" : "text-ink-2 hover:bg-surface"}`}
+        className={`${tile} ${current ? "bg-accent-bg" : "text-ink-2 hover:bg-bg"}`}
       >
         <MessageCircle size={16} aria-hidden="true" />
       </button>
@@ -96,7 +96,7 @@ function Row({ current, label, onClick, children }: { current: boolean; label?: 
       aria-label={label}
       aria-current={current ? "page" : undefined}
       onClick={onClick}
-      className={`flex h-[28px] w-full shrink-0 items-center gap-space-2 rounded-radius-md px-space-2 text-left ${current ? "bg-accent-bg font-semibold" : "hover:bg-surface"}`}
+      className={`flex h-[30px] w-full shrink-0 items-center gap-space-2 rounded-radius-md px-space-2 text-left ${current ? "bg-accent-bg font-semibold" : "hover:bg-bg"}`}
     >
       {children}
     </button>
@@ -117,12 +117,12 @@ export function Sidebar({ projects, sessions, projectId, sessionId, onAddProject
     </Row>
   );
   if (mini) {
-    const icon = `${tile} text-ink-2 hover:bg-surface`;
+    const icon = `${tile} text-ink-2 hover:bg-bg`;
     const line = <span aria-hidden="true" className="my-space-1 h-px w-[32px] shrink-0 bg-line" />;
     return (
       <nav aria-label="Conversations" className="flex w-[72px] shrink-0 flex-col items-center gap-space-2 overflow-y-auto border-r border-line bg-ground pb-space-2">
         <div data-tauri-drag-region className="h-[48px] w-full shrink-0" />
-        <button type="button" aria-label={homeName} aria-current={atHome ? "page" : undefined} onClick={onHome} className={`${tile} ${atHome ? "bg-accent-bg" : "hover:bg-surface"}`}>
+        <button type="button" aria-label={homeName} aria-current={atHome ? "page" : undefined} onClick={onHome} className={`${tile} ${atHome ? "bg-accent-bg" : "hover:bg-bg"}`}>
           <TandemMark />
           {badge(needs, "absolute -top-space-1 -right-space-1")}
         </button>
@@ -132,7 +132,7 @@ export function Sidebar({ projects, sessions, projectId, sessionId, onAddProject
         <button type="button" aria-label="New chat" title="New chat ⌘N" onClick={() => onNewChat(null)} className={icon}>
           <SquarePen size={16} aria-hidden="true" />
         </button>
-        <button type="button" aria-label="Tandem Bot" title="Tandem Bot" aria-current={atBot ? "page" : undefined} onClick={onBot} className={`${tile} ${atBot ? "bg-accent-bg" : "text-ink-2 hover:bg-surface"}`}>
+        <button type="button" aria-label="Tandem Bot" title="Tandem Bot" aria-current={atBot ? "page" : undefined} onClick={onBot} className={`${tile} ${atBot ? "bg-accent-bg" : "text-ink-2 hover:bg-bg"}`}>
           <BotMessageSquare size={16} aria-hidden="true" />
         </button>
         {line}
@@ -170,10 +170,10 @@ export function Sidebar({ projects, sessions, projectId, sessionId, onAddProject
     );
   }
   return (
-    <nav aria-label="Conversations" className="flex w-[240px] shrink-0 flex-col gap-space-1 overflow-y-auto border-r border-line bg-ground px-space-2 pb-space-2">
+    <nav aria-label="Conversations" className="flex w-[248px] shrink-0 flex-col gap-space-1 overflow-y-auto border-r border-line bg-ground px-space-2 pb-space-2">
       {/* Room for the window buttons of the desktop shell. */}
       <div data-tauri-drag-region className="flex h-[48px] shrink-0 items-center justify-end">
-        <button type="button" aria-label="Minimize sidebar" title="Minimize sidebar" onClick={() => onMini(true)} className="flex size-[26px] items-center justify-center text-ink-2">
+        <button type="button" aria-label="Minimize sidebar" title="Minimize sidebar" onClick={() => onMini(true)} className="flex size-[28px] items-center justify-center text-ink-2">
           <PanelLeft size={16} aria-hidden="true" />
         </button>
       </div>

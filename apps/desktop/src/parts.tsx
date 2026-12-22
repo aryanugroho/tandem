@@ -28,7 +28,7 @@ type ChipProps = {
 export function ProjectChip({ label, none, value, projects, onPick, onAdd }: ChipProps) {
   const Mark = value === null && !onAdd ? Globe : Folder;
   return (
-    <span className="relative flex h-[26px] items-center rounded-radius-md border border-line bg-accent-bg">
+    <span className="relative flex h-[28px] items-center rounded-radius-md border border-line bg-accent-bg">
       <Mark size={12} className="pointer-events-none absolute left-space-2 text-ink-2" aria-hidden="true" />
       <select
         aria-label={label}
@@ -85,9 +85,9 @@ export function Toggle({ label, on, disabled, onChange }: { label: string; on: b
       aria-label={label}
       disabled={disabled}
       onClick={() => onChange(!on)}
-      className={`flex h-[18px] w-[30px] shrink-0 items-center rounded-radius-full px-[2px] disabled:opacity-40 ${on ? "justify-end bg-accent" : "justify-start bg-line"}`}
+      className={`flex h-[18px] w-[30px] shrink-0 items-center rounded-radius-full px-[2px] disabled:opacity-40 ${on ? "justify-end bg-primary" : "justify-start bg-control-off"}`}
     >
-      <span className="size-[14px] rounded-radius-full bg-surface" />
+      <span className={`size-[14px] rounded-radius-full ${on ? "bg-on-primary" : "bg-knob"}`} />
     </button>
   );
 }
@@ -116,7 +116,7 @@ function CommandBlock({ step }: { step: Step }) {
   const shown = all ? lines : lines.slice(-lastLines);
   const chip = !step.done ? "running" : status.replace("exit code ", "Exit ");
   return (
-    <section aria-label={`Command ${argv}`} className="overflow-hidden rounded-radius-ml border border-line">
+    <section aria-label={`Command ${argv}`} className="overflow-hidden rounded-radius-ml border border-line bg-surface">
       <header className="flex items-center gap-space-2 bg-bg px-space-3 py-space-2">
         <Terminal size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
         <code className="truncate font-mono text-ui-code">{argv}</code>

@@ -20,10 +20,10 @@ export function VerifierAsk({ title, family, approved, live, onAnswer }: AskProp
       </p>
       {waiting ? (
         <div className="flex items-center gap-space-2">
-          <button type="button" onClick={() => onAnswer("once")} className="h-[26px] rounded-radius-md bg-primary px-space-3 text-ui-strong text-on-primary">
+          <button type="button" onClick={() => onAnswer("once")} className="h-[28px] rounded-radius-md bg-primary px-space-3 text-ui-strong text-on-primary">
             Check on {family} anyway
           </button>
-          <button type="button" onClick={() => onAnswer("deny")} className="h-[26px] rounded-radius-md border border-line bg-surface px-space-3">
+          <button type="button" onClick={() => onAnswer("deny")} className="h-[28px] rounded-radius-md border border-line bg-surface px-space-3">
             Wait and connect another provider
           </button>
         </div>
@@ -64,7 +64,7 @@ export function VerifierCard({ title, agent, same, findings, onOpenThread }: Pro
         </ul>
       )}
       <div>
-        <button type="button" onClick={onOpenThread} className="h-[26px] rounded-radius-md border border-line bg-surface px-space-3">
+        <button type="button" onClick={onOpenThread} className="h-[28px] rounded-radius-md border border-line bg-surface px-space-3">
           Open the verifier thread
         </button>
       </div>

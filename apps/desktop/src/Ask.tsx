@@ -35,10 +35,10 @@ export function Ask({ item, who, running, onAnswer }: Props) {
           }}
         >
           <input value={text} onChange={(event) => setText(event.target.value)} aria-label="Your answer" maxLength={2000} className="min-w-[180px] flex-1 rounded-radius-md border border-line bg-surface px-space-2 py-space-1" />
-          <button type="submit" className="h-[26px] rounded-radius-md bg-primary px-space-3 text-ui-strong text-on-primary">
+          <button type="submit" className="h-[28px] rounded-radius-md bg-primary px-space-3 text-ui-strong text-on-primary">
             Answer
           </button>
-          <button type="button" onClick={() => onAnswer(item.askId, null)} className="h-[26px] rounded-radius-md border border-line bg-surface px-space-3">
+          <button type="button" onClick={() => onAnswer(item.askId, null)} className="h-[28px] rounded-radius-md border border-line bg-surface px-space-3">
             Let the coordinator decide
           </button>
         </form>

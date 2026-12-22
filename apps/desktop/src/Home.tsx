@@ -28,7 +28,7 @@ type Props = {
 
 export const greeting = (hour: number) => (hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening");
 
-const card = "rounded-radius-ml border border-line bg-island";
+const card = "rounded-radius-ml border border-line bg-surface";
 const button = "h-[28px] shrink-0 rounded-radius-md px-space-3 text-ui-strong";
 
 export function HomeScreen({ home, projects, leftAt, quota, onNewChat, onOpen, onAllow, news, jobsToday, onBot, onShow, onDismiss }: Props) {
@@ -97,7 +97,7 @@ export function HomeScreen({ home, projects, leftAt, quota, onNewChat, onOpen, o
             <section aria-label="From Tandem Bot" className={`${card} flex flex-col px-space-4 py-space-2`}>
               <h3 className="flex items-center pt-space-2 text-ui-title">
                 <span className="flex-1">From Tandem Bot</span>
-                <button type="button" onClick={onBot} className="h-[26px] px-space-2 text-ui-strong">
+                <button type="button" onClick={onBot} className="h-[28px] px-space-2 text-ui-strong">
                   Open Tandem Bot
                 </button>
               </h3>

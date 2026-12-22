@@ -47,7 +47,7 @@ export function Permissions({ client, onRules, onError }: Props) {
             <ChevronRight size={12} aria-hidden="true" />
           </button>
         </div>
-        <div className="flex flex-col rounded-radius-ml border border-line">
+        <div className="flex flex-col rounded-radius-ml border border-line bg-surface">
           {rows.map((each) => (
             <label key={each.name} className={row}>
               <span className="flex flex-col">
@@ -68,7 +68,7 @@ export function Permissions({ client, onRules, onError }: Props) {
       </section>
       <section className="flex flex-col gap-space-2">
         <h3 className="text-ui-label text-ink-2">Quota guard</h3>
-        <div className="flex flex-col rounded-radius-ml border border-line">
+        <div className="flex flex-col rounded-radius-ml border border-line bg-surface">
           <label className={row}>
             <span className="flex flex-col">
               <span>Warn me at</span>
@@ -97,7 +97,7 @@ export function Permissions({ client, onRules, onError }: Props) {
       </section>
       <section className="flex flex-col gap-space-2">
         <h3 className="text-ui-label text-ink-2">Spend limit</h3>
-        <div className="flex flex-col rounded-radius-ml border border-line">
+        <div className="flex flex-col rounded-radius-ml border border-line bg-surface">
           <div className={row}>
             <span className="mr-auto flex flex-col">
               <span>Limit spend on API keys</span>

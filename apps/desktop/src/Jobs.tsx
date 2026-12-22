@@ -23,7 +23,7 @@ function status(job: JobView): { text: string; tone: string } {
   if (!job.enabled) return { text: "Off", tone: "text-ink-2" };
   if (!last) return { text: `Next ${when(job.next!)}`, tone: "text-ink-2" };
   const text = { running: "Running", done: `Ran ${clock(last.at)}`, failed: "Failed", held: "Held", skipped: "Skipped", interrupted: "Stopped" }[last.status];
-  return { text, tone: last.status === "done" ? "bg-ok-bg text-ok" : last.status === "failed" ? "bg-danger-bg text-danger" : last.status === "running" || last.status === "held" ? "bg-warn-bg text-warn" : "text-ink-2" };
+  return { text, tone: last.status === "done" ? "bg-ok-bg text-ok" : last.status === "failed" ? "bg-danger-bg text-danger" : last.status === "running" || last.status === "held" ? "bg-warn-bg text-warn-ink" : "text-ink-2" };
 }
 
 function RunIcon({ run }: { run: JobRun }) {
@@ -246,8 +246,8 @@ export function Jobs({ client, places, onError }: { client: Client; places: Plac
                     </span>
                   </span>
                   <span className={`shrink-0 rounded-radius-full px-space-2 text-ui-meta ${tone}`}>{text}</span>
-                  <span aria-hidden="true" className={`flex h-[18px] w-[30px] shrink-0 items-center rounded-radius-full px-[2px] ${each.enabled ? "justify-end bg-accent" : "justify-start bg-line"}`}>
-                    <span className="size-[14px] rounded-radius-full bg-surface" />
+                  <span aria-hidden="true" className={`flex h-[18px] w-[30px] shrink-0 items-center rounded-radius-full px-[2px] ${each.enabled ? "justify-end bg-primary" : "justify-start bg-control-off"}`}>
+                    <span className={`size-[14px] rounded-radius-full ${each.enabled ? "bg-on-primary" : "bg-knob"}`} />
                   </span>
                 </button>
               </li>

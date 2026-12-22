@@ -140,9 +140,9 @@ export function BrowserPanel({ state, onChange, tabs, full, running, onClose, on
             Send to coordinator
           </button>
         </div>
-        {!url && <p className="rounded-radius-ml border border-line p-space-4 text-ui-small text-ink-2">Type the address of a page on this Mac, such as localhost:5173. Draw on it or leave comments, then send them to the coordinator.</p>}
+        {!url && <p className="rounded-radius-ml border border-line bg-surface p-space-4 text-ui-small text-ink-2">Type the address of a page on this Mac, such as localhost:5173. Draw on it or leave comments, then send them to the coordinator.</p>}
         {url && !local && (
-          <div className="flex flex-col gap-space-2 rounded-radius-ml border border-line p-space-4 text-ui-small">
+          <div className="flex flex-col gap-space-2 rounded-radius-ml border border-line bg-surface p-space-4 text-ui-small">
             <p>This page is not on this Mac, so Tandem does not show it here.</p>
             <button type="button" onClick={() => onOpen(url)} className="h-[28px] self-start rounded-radius-md border border-line px-space-3">
               Open in browser

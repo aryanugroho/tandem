@@ -61,7 +61,7 @@ export function AddAgent({ client, onClose, onAdded, onError }: Props) {
           </div>
         )}
         <p className="text-ui-meta text-ink-2">
-          <span className="rounded-radius-full bg-warn-bg px-space-2 text-ui-label text-warn">ACP · own tools</span> Lower trust than native threads: it brings its own tools.
+          <span className="rounded-radius-full bg-warn-bg px-space-2 text-ui-label text-warn-ink">ACP · own tools</span> Lower trust than native threads: it brings its own tools.
         </p>
         <div className="flex items-center justify-end gap-space-2">
           <button type="button" onClick={onClose} className="h-[30px] px-space-3">
