@@ -156,7 +156,7 @@ function Row({ current, label, onClick, children }: { current: boolean; label?: 
       aria-label={label}
       aria-current={current ? "page" : undefined}
       onClick={onClick}
-      className={`flex h-[34px] w-full shrink-0 items-center gap-space-2 rounded-radius-md pr-space-2 pl-[24px] text-left ${current ? "bg-accent-bg font-semibold" : "hover:bg-bg"}`}
+      className={`flex h-[32px] w-full shrink-0 items-center gap-space-2 rounded-radius-md pr-space-2 pl-[24px] text-left ${current ? "bg-accent-bg font-semibold" : "hover:bg-bg"}`}
     >
       {children}
     </button>

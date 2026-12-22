@@ -847,7 +847,7 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
         const folder = path.join(agentHomes, ".sign-in");
         mkdirSync(folder, { recursive: true, mode: 0o700 });
         const file = path.join(folder, `${id}.command`);
-        writeFileSync(file, `#!/bin/zsh\n${signInCommand(builtIn[id!]!, path.join(agentHomes, id!))}\necho\necho "Done. You can close this window."\n`, { mode: 0o700 });
+        writeFileSync(file, `#!/bin/zsh\n${signInCommand(builtIn[id!]!, path.join(agentHomes, id!))} && said="Done. You can close this window." || said="Sign-in did not finish. Read the lines above, then press Sign in again."\necho\necho "$said"\n`, { mode: 0o700 });
         await open("terminal", file);
         return sendJson(response, 200, { ok: true });
       }

@@ -161,7 +161,7 @@ function AddWatch({ client, places, onClose, onAdded, onError }: { client: Clien
             </div>
             <label className="flex flex-col gap-space-1 text-ui-label text-ink-2">
               Arguments, as JSON
-              <textarea value={args} onChange={(event) => setArgs(event.target.value)} rows={3} className="rounded-radius-md border border-line bg-surface p-space-2 font-mono text-ui-code text-ink" />
+              <textarea value={args} onChange={(event) => setArgs(event.target.value)} rows={3} className="rounded-radius-md border border-line bg-surface p-space-2 font-mono text-ui-body text-ink" />
             </label>
           </>
         )}
