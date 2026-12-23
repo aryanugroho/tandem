@@ -1,8 +1,8 @@
 import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, statSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readlinkSync, realpathSync, rmSync, statfsSync, statSync, symlinkSync } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
-import { canonicalPath } from "./paths.ts";
+import { canonicalPath, isInside } from "./paths.ts";
 import { redact } from "./redact.ts";
 
 /** A thread's own checkout. `common` and `admin` are where git keeps its data for it. */
@@ -18,12 +18,60 @@ export async function git(cwd: string, ...args: string[]): Promise<string> {
   return stdout.trim();
 }
 
+/** Where a link leads; for one that leads nowhere, where it says it does. */
+function leadsTo(link: string): string {
+  try {
+    return realpathSync.native(link);
+  } catch {
+    return path.resolve(path.dirname(link), readlinkSync(link));
+  }
+}
+
+/**
+ * Puts the main checkout's installed packages in a new worktree, as APFS clones: quick, no extra space, and a write there
+ * does not reach the original. Only folders git ignores in both, so committing the worktree cannot pick them up.
+ * Returns why some could not be put there.
+ * shortcut: node_modules only; a Python venv names the main checkout inside its files, so it needs its own setup.
+ */
+async function cloneDependencies(repo: string, tree: string): Promise<string | undefined> {
+  const listed = await git(repo, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory");
+  const failed: string[] = [];
+  for (const name of listed.split("\0").filter((entry) => /(^|\/)node_modules\/$/.test(entry))) {
+    const from = path.join(repo, name.slice(0, -1));
+    const to = path.join(tree, name.slice(0, -1));
+    const parent = path.dirname(to);
+    // Left out: a package this commit does not have, a folder it made a link out of the worktree, or one it tracks.
+    if (!existsSync(parent) || !isInside(tree, canonicalPath(parent)) || lstatSync(to, { throwIfNoEntry: false })) continue;
+    if (!(await git(tree, "check-ignore", "-q", name).then(() => true, () => false))) continue;
+    // "cp -c" copies byte by byte where it cannot clone: across volumes, or off APFS (the system volume's type).
+    if (statSync(from).dev !== statSync(parent).dev || statfsSync(from).type !== statfsSync("/").type) {
+      return "they are not on the same APFS volume as the worktree";
+    }
+    try {
+      await run("/bin/cp", ["-cRP", from, to], { timeout: 300_000 });
+      // A link into the main checkout would let the thread run, or write, what is there.
+      const { stdout } = await run("/usr/bin/find", [to, "-type", "l", "-print0"], { maxBuffer: 32 * 1024 * 1024 });
+      for (const link of stdout.split("\0").filter(Boolean)) {
+        const target = leadsTo(link);
+        if (!isInside(repo, target) || isInside(tree, target)) continue;
+        rmSync(link);
+        symlinkSync(path.relative(path.dirname(link), path.join(tree, path.relative(repo, target))), link);
+      }
+    } catch (error) {
+      // Half a folder is worse than none.
+      rmSync(to, { recursive: true, force: true });
+      failed.push(`${name} (${(error as Error).message.trim().split("\n").at(-1)})`);
+    }
+  }
+  return failed.length ? failed.join(", ") : undefined;
+}
+
 /**
  * A new branch and checkout from the repository's last commit, or why the thread has to work in place.
  * `from` starts it on an earlier thread's branch instead, if that is still there; `at`, a commit that is already in the
  * repository, starts it there (and says so when it is not).
  */
-export async function addWorktree(repo: string, parent: string, slug: string, from?: string, prefix = "tandem/", at?: string): Promise<Worktree | { reason: string }> {
+export async function addWorktree(repo: string, parent: string, slug: string, from?: string, prefix = "tandem/", at?: string): Promise<(Worktree & { missing?: string }) | { reason: string }> {
   const probe = (...args: string[]) => git(repo, ...args).catch(() => null);
   const top = await probe("rev-parse", "--show-toplevel");
   if (top === null) return { reason: "not a git repository" };
@@ -50,7 +98,10 @@ export async function addWorktree(repo: string, parent: string, slug: string, fr
     return { reason: (error as { stderr: string }).stderr.trim().split("\n").at(-1)! };
   }
   const where = async (flag: string) => canonicalPath(await git(directory, "rev-parse", "--path-format=absolute", flag));
+  // A thread can still work without them, so this never stops it.
+  const missing = await cloneDependencies(canonicalPath(repo), canonicalPath(directory)).catch((error: Error) => error.message);
   return {
+    ...(missing ? { missing } : {}),
     repo: canonicalPath(repo),
     path: canonicalPath(directory),
     branch,
