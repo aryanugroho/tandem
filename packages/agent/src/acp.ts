@@ -340,6 +340,7 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
     }
     const calls = new Map<string, { name: string; started: number; kind?: string | undefined; files?: string[] }>();
     const turn = session.prompt(options.prompt);
+    let filled = "";
     const failed = turn.then(() => new Promise<never>(() => {}));
     failed.catch(() => {});
     for (;;) {
@@ -366,6 +367,12 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
       if (update.sessionUpdate === "usage_update") {
         const windows = quotaWindows(update._meta?.["_claude/rateLimit"]);
         if (windows.length) yield { type: "quota", agent: runtime.name, windows };
+        // Sent again and again while nothing moves, so only a change is kept.
+        const { used, size } = update;
+        if (size > 0 && filled !== `${used}/${size}`) {
+          filled = `${used}/${size}`;
+          yield { type: "context-use", agent: runtime.name, used, size };
+        }
       }
       if (update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update") {
         const { toolCallId, status } = update;

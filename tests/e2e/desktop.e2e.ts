@@ -380,7 +380,8 @@ describe("the desktop UI, end to end", () => {
     expect(existsSync(path.join(project, "guard.ts"))).toBe(false);
     expect(problems).toEqual([]);
 
-    await page.getByRole("button", { name: "This Mac" }).click();
+    await page.locator("button[aria-expanded]", { hasText: /Anthropic/ }).click();
+    await page.getByRole("button", { name: /^Runs on/ }).click();
     await page.getByRole("dialog", { name: "Where threads run" }).waitFor();
     await shot("where");
     await page.getByRole("combobox", { name: "Runtime" }).selectOption("fake");
