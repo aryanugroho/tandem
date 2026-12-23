@@ -1315,6 +1315,7 @@ describe("outside agents", () => {
       runtimes: {
         offers: made([process.execPath, fake, "default default", "models"]),
         mute: made([process.execPath, fake, "none"]),
+        out: made([process.execPath, fake, "default default", "signed-out-new"]),
         missing: made(["no-such-program"]),
       },
     });
@@ -1331,6 +1332,9 @@ describe("outside agents", () => {
       const mute = (await call("/runtimes/mute/models")).body as { models: unknown[]; error: string };
       expect(mute.models).toEqual([]);
       expect(mute.error).toContain("no mode that asks");
+      expect(mute).not.toHaveProperty("signedOut");
+      // Nor can one nobody is signed in to, which is said apart: it needs setup.
+      expect((await call("/runtimes/out/models")).body).toMatchObject({ models: [], signedOut: true, error: expect.stringContaining("Authentication required") });
       expect((await call("/runtimes/mute/models")).body).toEqual(mute);
       expect((await call("/runtimes/missing/models")).body).toEqual({ models: [], error: "it is not installed" });
       expect((await call("/runtimes/nope/models")).status).toBe(404);

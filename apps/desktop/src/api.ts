@@ -16,6 +16,9 @@ export type InboxCard = { id: number; at: number; label: TriageLabel; kind: Watc
 export type AgentForm = { name: string; command: string; env: string[] };
 /** Who an agent is signed in as for Tandem; `error` says why that could not be told. */
 export type RuntimeAccount = { signedIn: boolean; waiting?: boolean; failed?: string; email?: string; error?: string };
+/** What an agent says it can run. `signedOut`: it could not say, as nobody is signed in to it. */
+export type AgentOffer = { models: { id: string; name: string }[]; error?: string; signedOut?: true };
+
 export type RuntimeChoice = { id: string; name: string; installed: boolean; install: string; installable: boolean; signIn: string; browserSignIn?: boolean; signedOut?: boolean; freeQuota?: boolean; added?: { line: string; missing: string[] } };
 
 export type McpRule = { projectId: string; project: string; key: string; name: string; line: string; origin: string; at: number };
@@ -168,7 +171,7 @@ export function createClient(daemon: Connection, fetcher: typeof fetch = fetch) 
     autofix: (projectId: string) => json<{ records: FixRecord[]; error: string | null }>(`/projects/${projectId}/autofix`),
     runtimes: () => json<RuntimeChoice[]>("/runtimes"),
     /** The models an installed agent offers, from the agent itself. */
-    runtimeModels: (id: string) => json<{ models: { id: string; name: string }[]; error?: string }>(`/runtimes/${id}/models`),
+    runtimeModels: (id: string) => json<AgentOffer>(`/runtimes/${id}/models`),
     /** The models ElevenLabs can speak with. */
     speechModels: () => json<{ models: { id: string; name: string }[] }>("/providers/elevenlabs/speech"),
     /** Opens Terminal on the command that signs a built-in agent in to Tandem's own profile of it. */

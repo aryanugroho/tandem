@@ -1,6 +1,6 @@
 import type { Quota, Spend } from "@tandem/core";
 import { Bot, Check, ChevronDown, ChevronRight, Laptop, Search, Server, Split } from "@wonderblok/icons/react";
-import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { makers } from "./Agents.tsx";
 import type { Client, RuntimeChoice } from "./api.ts";
 import { BrandMark, Segmented } from "./parts.tsx";
@@ -46,7 +46,7 @@ type Source = {
 function agentSource(agent: RuntimeChoice, quota: Quota | undefined, found: AgentModels[string] | undefined, inUse: string[]): Source {
   const base = { id: `agent:${agent.id}`, name: agent.name, mark: makers[agent.id] ? <BrandMark model={`${makers[agent.id]}:`} size="size-[16px]" /> : <Bot size={16} className="shrink-0 text-ink-2" aria-hidden="true" />, models: [] };
   if (!agent.installed) return { ...base, about: "Not installed", setup: "Install" };
-  if (agent.signedOut) return { ...base, about: "Not signed in", setup: "Sign in" };
+  if (agent.signedOut || found?.signedOut) return { ...base, about: "Not signed in", setup: "Sign in" };
   const window = quota && openWindows(quota.windows, agent.name)[0];
   const used = window && (`${window.blocked || window.used === null ? "" : `${Math.round(window.used * 100)}% of the `}${windowName(window)}${window.blocked ? " used up" : window.used === null ? "" : " used"}`);
   return {
@@ -74,6 +74,10 @@ function providerSource(provider: ProviderRow, spend: Spend | undefined): Source
   };
 }
 
+// In pixels: what the window's title bar takes, and the space kept above and below the chooser.
+const titleBar = 44;
+const gap = 8;
+
 const row = "flex w-full items-center rounded-radius-md text-left focus-visible:-outline-offset-2! focus-visible:bg-accent-bg";
 
 /** One list to search: every agent and provider with what is left on it, and its models under it. */
@@ -91,6 +95,15 @@ export function ModelChooser({ client, chosen, chosenName, coordinator, onChoose
   const [typed, setTyped] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  // It opens upwards, from the middle of the window in a new chat: only as tall as the room there.
+  const [room, setRoom] = useState(0);
+  useLayoutEffect(() => {
+    const measure = () => setRoom(panel.current!.parentElement!.getBoundingClientRect().top - titleBar - 2 * gap);
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, []);
   const query = typed.trim().toLowerCase();
   const has = (text: string) => text.toLowerCase().includes(query);
 
@@ -186,7 +199,7 @@ export function ModelChooser({ client, chosen, chosenName, coordinator, onChoose
   };
 
   return (
-    <div role="dialog" aria-label="Model" onKeyDown={keys} className="absolute right-0 bottom-full z-10 mb-space-2 flex w-[560px] max-w-[calc(100vw-48px)] flex-col gap-space-2 rounded-radius-ml border border-line bg-surface p-space-3 shadow-lg">
+    <div ref={panel} style={{ maxHeight: room }} role="dialog" aria-label="Model" onKeyDown={keys} className="absolute right-0 bottom-full z-10 mb-space-2 flex w-[560px] max-w-[calc(100vw-48px)] flex-col gap-space-2 rounded-radius-ml border border-line bg-surface p-space-3 shadow-lg">
       {runtimes.length > 0 && (
         <Segmented<"coordinator" | "threads">
           label="Choose for"
@@ -214,7 +227,7 @@ export function ModelChooser({ client, chosen, chosenName, coordinator, onChoose
           ↑↓ then ↩
         </span>
       </label>
-      <div ref={list} className="flex max-h-[min(460px,50vh)] flex-col gap-space-2 overflow-y-auto">
+      <div ref={list} className="flex max-h-[min(460px,50vh)] min-h-0 flex-col gap-space-2 overflow-y-auto">
         {(usualShown || ready.length > 0) && (
           <section aria-label="Ready" className="flex flex-col">
             <h3 className="px-space-3 py-space-1 text-ui-label text-ink-2">Ready</h3>

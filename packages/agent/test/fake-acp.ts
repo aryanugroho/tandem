@@ -57,6 +57,8 @@ async function viaMcp(server: (typeof given)[number], { tool, args, token, giveU
 agent({ name: "fake" })
   .onRequest("initialize", () => ({ protocolVersion: PROTOCOL_VERSION, agentCapabilities: { mcpCapabilities: { http } } }))
   .onRequest("session/new", ({ params }) => {
+    // As an agent nobody is signed in to: it opens no session at all.
+    if (process.argv.includes("signed-out-new")) throw new RequestError(-32000, "Authentication required");
     meta = params._meta;
     given = params.mcpServers as typeof given;
     const state = modes === "none" ? {} : { modes: { currentModeId: current!, availableModes: modes!.split(",").map((id) => ({ id, name: id })) } };
