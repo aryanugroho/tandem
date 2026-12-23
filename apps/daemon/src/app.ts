@@ -777,16 +777,17 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
     }
   }
 
-  /** With "switch on my own" on: the installed agent with the most plan left. Never one billed per use. */
+  /** With "switch on my own" on: the first of the user's order that has room, else the installed agent with the most plan left. Never one billed per use. */
   function switchTo(agent: string) {
-    const { atLimit, windows } = quota.read();
+    const { atLimit, windows, order = [] } = quota.read();
     if (atLimit !== "switch") return null;
     const used = (name: string) =>
       Math.max(0, ...windows.filter((window) => window.agent === name && Number(window.resetsAt) > Date.now()).map((window) => Number(window.used)));
+    const place = (id: string) => (order.includes(id) ? order.indexOf(id) : order.length);
     const [best] = Object.entries(runtimes())
       // Nor one the user added: it may be billed per use, and reports no window.
       .filter(([id, runtime]) => !runtime.fresh && runtime.name !== agent && findProgram(runtime.command[0]!) !== null && quota.held(runtime.name) === null && !signedOut(id, runtime))
-      .sort(([, a], [, b]) => used(a.name) - used(b.name));
+      .sort(([one, a], [other, b]) => place(one) - place(other) || used(a.name) - used(b.name));
     return best ? outsideAgent(best[0]) : null;
   }
 

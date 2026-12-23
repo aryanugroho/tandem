@@ -148,6 +148,11 @@ describe("the quota guard", () => {
     expect(service.save({ atLimit: "continue", warnAt: 90 })).toMatchObject({ atLimit: "continue", warnAt: 90 });
     expect(quota.held("Claude Code")).toBeNull();
     expect(service.save({ warnAt: 85 })).toBeNull();
+    // The order to switch in is kept until it is emptied.
+    expect(service.save({ order: ["codex", "claude"] })).toMatchObject({ order: ["codex", "claude"] });
+    expect(quota.read().order).toEqual(["codex", "claude"]);
+    for (const order of ["codex", [1], ["../x"]]) expect(service.save({ order })).toBeNull();
+    expect(service.save({ order: [] })).not.toHaveProperty("order");
   });
 
   it("holds a refused plan until told to try, and again after the next refusal", () => {

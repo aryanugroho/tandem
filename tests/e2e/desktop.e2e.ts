@@ -413,7 +413,7 @@ describe("the desktop UI, end to end", () => {
     await shot("compare");
 
     await page.getByRole("button", { name: "Settings" }).click();
-    await page.getByRole("button", { name: "Agents", exact: true }).click();
+    await page.getByRole("button", { name: "Agents and routing" }).click();
     // Each place has its own choice: Research is chosen from a list grouped by maker, with its logo.
     const choose = async (name: string, option: string | RegExp, group?: string) => {
       await page.getByRole("combobox", { name, exact: true }).click();
@@ -517,7 +517,7 @@ describe("the desktop UI, end to end", () => {
     await shot("memory");
 
     await page.getByRole("button", { name: "Permissions and quota" }).click();
-    await page.getByRole("combobox", { name: "Run commands" }).waitFor();
+    await page.getByRole("radiogroup", { name: "Run commands" }).waitFor();
     await shot("permissions");
     await page.getByRole("button", { name: /saved rule/ }).click();
     await page.getByText("1 time ·").waitFor();
@@ -748,7 +748,7 @@ describe("the desktop UI, end to end", () => {
     await page.getByRole("navigation", { name: "Conversations" }).getByRole("button", { name: "Tag the bug" }).click();
     await page.getByRole("button", { name: /^Threads/ }).first().click();
     await page.getByRole("button", { name: "Settings" }).click();
-    await page.getByRole("button", { name: "Agents" }).click();
+    await page.getByRole("button", { name: "Agents and routing" }).click();
     await page.getByRole("switch", { name: "Show a plan before starting threads" }).waitFor();
     await page.getByRole("combobox", { name: "Threads at once" }).selectOption("2");
     await shot("agents");

@@ -9,7 +9,7 @@ import type { HatName } from "@tandem/core";
 import type { Queue, AgentForm, Background, Client, InboxCard, JobDraft, JobView, WatchDraft, WatchView, McpItem, McpRule, McpList, McpTest, CatalogChoice, CatalogEntry, CatalogFound, CatalogPick } from "../src/api.ts";
 import { App, pollMilliseconds } from "../src/App.tsx";
 import { followTheme, saveCompanion } from "../src/prefs.ts";
-import type { ProjectDetails } from "../src/api.ts";
+import type { ProjectDetails, RuntimeChoice } from "../src/api.ts";
 import { connection } from "../src/connect.ts";
 import { BrandMark } from "../src/parts.tsx";
 import { greeting } from "../src/Home.tsx";
@@ -1364,7 +1364,7 @@ describe("permissions and the spend limit", () => {
     render(<App client={fake.client} pickFolder={noFolder} />);
     await me.click(screen.getByRole("button", { name: "Settings" }));
 
-    await me.selectOptions(await screen.findByRole("combobox", { name: "Run commands" }), "never");
+    await me.click(within(await screen.findByRole("radiogroup", { name: "Run commands" })).getByRole("radio", { name: "Never" }));
     expect(fake.client.savePermissions).toHaveBeenLastCalledWith({ commands: "never" });
 
     const limit = screen.getByRole("spinbutton", { name: "Daily limit in dollars" });
@@ -1389,7 +1389,7 @@ describe("permissions and the spend limit", () => {
     await me.click(screen.getByRole("button", { name: "1 saved rule" }));
     // The first is the one in the sidebar.
     await me.click((await screen.findAllByRole("button", { name: "Permissions and quota" }))[1]!);
-    expect(await screen.findByRole("combobox", { name: "Run commands" })).toBeTruthy();
+    expect(await screen.findByRole("radiogroup", { name: "Run commands" })).toBeTruthy();
   });
 
   const heldRun = [stored({ type: "user", text: "make a clip" }), stored({ type: "failed", reason: heldBack })];
@@ -1660,10 +1660,72 @@ describe("plan windows", () => {
   it("saves the guard in Settings", async () => {
     const { me, fake } = await start([reading({ used: 0.5 })]);
     await me.click(screen.getByRole("button", { name: "Settings" }));
-    await me.selectOptions(await screen.findByRole("combobox", { name: "Warn me at" }), "90");
+    await me.click(await screen.findByRole("radio", { name: "90%" }));
     expect(fake.client.savePermissions).toHaveBeenLastCalledWith({ warnAt: 90 });
-    await me.selectOptions(screen.getByRole("combobox", { name: "When a window is almost out" }), "continue");
+    await me.click(screen.getByRole("radio", { name: "Keep going" }));
     expect(fake.client.savePermissions).toHaveBeenLastCalledWith({ atLimit: "continue" });
+  });
+
+  it("puts the agents to switch to in the user's order", async () => {
+    const { me, fake } = await start([reading({ used: 0.61 }), reading({ agent: "Codex CLI", used: 0.22 }), reading({ agent: "Antigravity", used: null, blocked: true })]);
+    const agents: RuntimeChoice[] = [claude, codex, { ...claude, id: "agy", name: "Antigravity" }, { ...claude, id: "mine", name: "Mine", added: { line: "mine", missing: [] } }, { ...claude, id: "out", name: "Out", signedOut: true }];
+    fake.client.runtimes.mockImplementation(async () => agents);
+    let settings: PermissionSettings = { ...defaultPermissions, ...defaultGuard, limitSpend: false, dailyLimitUsd: 0, atLimit: "switch" };
+    fake.client.permissions.mockImplementation(async () => settings);
+    fake.client.savePermissions.mockImplementation(async (change) => {
+      const { order, ...rest } = { ...settings, ...change };
+      return (settings = order?.length ? { ...rest, order } : rest);
+    });
+    await me.click(screen.getByRole("button", { name: "Settings" }));
+    expect(await screen.findByText(/^Claude Code is at 61%, Codex CLI at 22%, Antigravity: /)).toBeTruthy();
+    expect(screen.getByText("The agent with the most left")).toBeTruthy();
+
+    await me.click(screen.getByRole("button", { name: "Change order" }));
+    const names = () => within(screen.getByRole("list", { name: "Order to switch in" })).getAllByRole("listitem").map((item) => item.textContent);
+    // Not one the user added, which may be paid per use, nor one that is signed out.
+    expect(names()).toEqual(["1Claude Code", "2Codex CLI", "3Antigravity"]);
+    expect(screen.queryByRole("button", { name: "Most left first" })).toBeNull();
+    await me.click(screen.getByRole("button", { name: "Move Claude Code down" }));
+    expect(fake.client.savePermissions).toHaveBeenLastCalledWith({ order: ["codex", "claude", "agy"] });
+    await me.click(await screen.findByRole("button", { name: "Move Antigravity up" }));
+    expect(fake.client.savePermissions).toHaveBeenLastCalledWith({ order: ["codex", "agy", "claude"] });
+    await waitFor(() => expect(names()).toEqual(["1Codex CLI", "2Antigravity", "3Claude Code"]));
+    await me.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.getByLabelText("Order to switch in").textContent).toBe("Codex CLIAntigravityClaude Codepause and tell me");
+
+    await me.click(screen.getByRole("button", { name: "Change order" }));
+    await me.click(screen.getByRole("button", { name: "Most left first" }));
+    expect(fake.client.savePermissions).toHaveBeenLastCalledWith({ order: [] });
+    await me.click(screen.getByRole("button", { name: "Done" }));
+    expect(await screen.findByText("The agent with the most left")).toBeTruthy();
+  });
+
+  it("says when there is no other agent to switch to, and puts one the order leaves out last", async () => {
+    const { me, fake } = await start([]);
+    fake.client.permissions.mockResolvedValue({ ...defaultPermissions, ...defaultGuard, limitSpend: false, dailyLimitUsd: 0, atLimit: "switch", order: ["codex"] });
+    fake.client.runtimes.mockResolvedValue([claude]);
+    await me.click(screen.getByRole("button", { name: "Settings" }));
+    expect(await screen.findByText(/There is no other agent to switch to yet/)).toBeTruthy();
+    fake.client.runtimes.mockResolvedValue([claude, codex]);
+    await me.click(screen.getByRole("button", { name: "Storage" }));
+    await me.click(screen.getByRole("button", { name: "Permissions and quota" }));
+    expect((await screen.findByLabelText("Order to switch in")).textContent).toBe("Codex CLIClaude Codepause and tell me");
+  });
+
+  it("finds a settings page by its name or by what is on it", async () => {
+    const { me } = await start([]);
+    await me.click(screen.getByRole("button", { name: "Settings" }));
+    const nav = within(screen.getByRole("navigation", { name: "Settings" }));
+    expect(nav.getAllByRole("group").map((group) => group.getAttribute("aria-label"))).toEqual(["App", "Agents", "Tools", "Projects"]);
+    const search = nav.getByRole("textbox", { name: "Search settings" });
+    await me.type(search, "{Enter}nothing like it");
+    expect(nav.getByText("Nothing matches")).toBeTruthy();
+    await me.keyboard("{Enter}{Escape}");
+    expect((search as HTMLInputElement).value).toBe("");
+    await me.type(search, "api key");
+    expect(nav.getAllByRole("group")).toHaveLength(1);
+    await me.keyboard("{Enter}");
+    expect((await screen.findAllByRole("heading", { name: "Providers" })).length).toBeGreaterThan(0);
   });
 });
 
@@ -2363,7 +2425,7 @@ describe("coordinator settings", () => {
     const fake = fakeClient();
     render(<App client={fake.client} pickFolder={noFolder} />);
     await me.click(await screen.findByRole("button", { name: "Settings" }));
-    await me.click(screen.getByRole("button", { name: "Agents" }));
+    await me.click(screen.getByRole("button", { name: "Agents and routing" }));
     const plan = await screen.findByRole("switch", { name: "Show a plan before starting threads" });
     await waitFor(() => expect(shown("Model")).toBe("anthropic:claude-test"));
     await me.click(plan);
@@ -2385,7 +2447,7 @@ describe("coordinator settings", () => {
     fake.client.saveAgents.mockImplementation(async (change) => (saved = { ...saved, ...change }));
     render(<App client={fake.client} pickFolder={noFolder} />);
     await me.click(await screen.findByRole("button", { name: "Settings" }));
-    await me.click(screen.getByRole("button", { name: "Agents" }));
+    await me.click(screen.getByRole("button", { name: "Agents and routing" }));
     await screen.findByRole("combobox", { name: "Code" });
     expect(shown("Research")).toBe("ollama:gone");
     expect(shown("Code")).toBe("Coordinator's model");
@@ -2427,7 +2489,7 @@ describe("coordinator settings", () => {
     });
     render(<App client={fake.client} pickFolder={noFolder} />);
     await me.click(await screen.findByRole("button", { name: "Settings" }));
-    await me.click(screen.getByRole("button", { name: "Agents" }));
+    await me.click(screen.getByRole("button", { name: "Agents and routing" }));
     const rows = await screen.findByText(/macOS converter/);
     const text = (label: string) => screen.getByText(label).parentElement!.textContent;
     expect(text("Images")).toBe("ImagesOpenAI images · Ready");
@@ -2821,7 +2883,7 @@ describe("providers and models", () => {
     expect(screen.getByText("Tandem keeps its own sign-in for it. Sign in under Settings > Providers.")).toBeTruthy();
     await me.keyboard("{Escape}");
     await me.click(screen.getByRole("button", { name: "Settings" }));
-    await me.click(screen.getByRole("button", { name: "Agents" }));
+    await me.click(screen.getByRole("button", { name: "Agents and routing" }));
     expect((await screen.findByRole("note")).textContent).toBe("Claude Code did not list its models: not signed in. Sign it in under Settings > Providers.");
   });
   it("signs an agent in through the browser, waiting for it to finish by itself, and offers Cancel and Try again", async () => {
@@ -3230,7 +3292,7 @@ describe("providers and models", () => {
   it("lets an installed agent coordinate, and a model take over again", async () => {
     const { me, fake } = await setup();
     await me.click(await screen.findByRole("button", { name: "Settings" }));
-    await me.click(screen.getByRole("button", { name: "Agents" }));
+    await me.click(screen.getByRole("button", { name: "Agents and routing" }));
     await screen.findByRole("combobox", { name: "Model" });
     // What each installed agent offers is asked of the agent itself.
     await waitFor(() => expect(fake.client.runtimeModels).toHaveBeenCalledWith("codex"));
@@ -3265,7 +3327,7 @@ describe("providers and models", () => {
     fake.client.saveAgents.mockImplementation(async (change) => (saved = { ...saved, ...change }));
     render(<App client={fake.client} pickFolder={noFolder} />);
     await me.click(await screen.findByRole("button", { name: "Settings" }));
-    await me.click(screen.getByRole("button", { name: "Agents" }));
+    await me.click(screen.getByRole("button", { name: "Agents and routing" }));
     expect((await screen.findByRole("note")).textContent).toBe("Gemini CLI did not list its models: sign in first. Sign it in once for Tandem, in Terminal: x");
     // What is in use stays shown while the list cannot be read.
     expect(shown("Model")).toBe("Gemini CLI · gemini-9");
@@ -3301,7 +3363,7 @@ describe("providers and models", () => {
     fake.client.saveAgents.mockImplementation(async (change) => (saved = { ...saved, ...change }));
     render(<App client={fake.client} pickFolder={noFolder} />);
     await me.click(await screen.findByRole("button", { name: "Settings" }));
-    await me.click(screen.getByRole("button", { name: "Agents" }));
+    await me.click(screen.getByRole("button", { name: "Agents and routing" }));
     await screen.findByRole("combobox", { name: "Images model" });
     // The recommendation is shown until the user names another; a model not listed is shown as it is.
     expect(shown("Images model")).toBe("gpt-image-2.6-flare");
@@ -3339,7 +3401,7 @@ describe("providers and models", () => {
   it("keeps the model chosen for a coordinator that is no longer installed selected", async () => {
     const { me } = await setup({ agents: vi.fn(async () => ({ showPlan: true, threads: 3, coordinator: "gone", coordinatorModel: "m-1" })) });
     await me.click(await screen.findByRole("button", { name: "Settings" }));
-    await me.click(screen.getByRole("button", { name: "Agents" }));
+    await me.click(screen.getByRole("button", { name: "Agents and routing" }));
     await screen.findByRole("combobox", { name: "Model" });
     expect(shown("Model")).toBe("gone (not installed)");
     await me.click(screen.getByRole("combobox", { name: "Model" }));
@@ -3348,7 +3410,7 @@ describe("providers and models", () => {
   it("keeps a coordinator that is no longer installed in the list", async () => {
     const { me, fake } = await setup({ agents: vi.fn(async () => ({ showPlan: true, threads: 3, coordinator: "gone" })) });
     await me.click(await screen.findByRole("button", { name: "Settings" }));
-    await me.click(screen.getByRole("button", { name: "Agents" }));
+    await me.click(screen.getByRole("button", { name: "Agents and routing" }));
     await screen.findByRole("combobox", { name: "Model" });
     expect(shown("Model")).toBe("gone (not installed)");
     expect(fake.client.saveAgents).not.toHaveBeenCalled();
@@ -3357,7 +3419,7 @@ describe("providers and models", () => {
     const { me, fake } = await setup();
     fake.client.runtimes.mockResolvedValue([{ id: "gemini", name: "Gemini CLI", installed: false, install: "npm install -g gemini", installable: true, signIn: "gemini" }]);
     await me.click(await screen.findByRole("button", { name: "Settings" }));
-    await me.click(screen.getByRole("button", { name: "Agents" }));
+    await me.click(screen.getByRole("button", { name: "Agents and routing" }));
     await me.click(await screen.findByRole("combobox", { name: "Model" }));
     const list = within(await screen.findByRole("listbox", { name: "Model choices" }));
     await list.findByRole("option", { name: "Claude Opus" });
@@ -3367,7 +3429,7 @@ describe("providers and models", () => {
   it("saves the coordinator's model, and closes the list on a click away or Escape", async () => {
     const { me, fake } = await setup();
     await me.click(await screen.findByRole("button", { name: "Settings" }));
-    await me.click(screen.getByRole("button", { name: "Agents" }));
+    await me.click(screen.getByRole("button", { name: "Agents and routing" }));
     await me.click(await screen.findByRole("combobox", { name: "Model" }));
     await within(await screen.findByRole("listbox", { name: "Model choices" })).findByRole("option", { name: "Claude Opus" });
     // A click away closes it; so does Escape; a click inside the list does not.

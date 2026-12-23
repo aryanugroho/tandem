@@ -24,12 +24,13 @@ function checked(value: Record<string, unknown>): Saved | null {
     if (!(allowed as readonly unknown[]).includes(value[name])) return null;
     result[name] = value[name];
   }
-  const { dailyLimitUsd: limit, limitSpend, extra } = value;
+  const { dailyLimitUsd: limit, limitSpend, extra, order } = value;
+  if (order !== undefined && !(Array.isArray(order) && order.length <= 50 && order.every((id) => typeof id === "string" && /^[\w-]{1,64}$/.test(id)))) return null;
   if (typeof limit !== "number" || !(limit >= 0 && limit <= maxDailyLimit)) return null;
   if (limitSpend !== undefined && typeof limitSpend !== "boolean") return null;
   const bonus = extra as Saved["extra"];
   if (bonus !== undefined && !(typeof bonus?.day === "string" && Number.isFinite(bonus.usd))) return null;
-  return { ...(result as Permissions & QuotaGuard), dailyLimitUsd: limit, ...(limitSpend === undefined ? {} : { limitSpend }), ...(bonus ? { extra: bonus } : {}) };
+  return { ...(result as Permissions & QuotaGuard), dailyLimitUsd: limit, ...(limitSpend === undefined ? {} : { limitSpend }), ...(bonus ? { extra: bonus } : {}), ...(order?.length ? { order: order as string[] } : {}) };
 }
 
 export type PermissionOptions = { file: string; store: Store };
@@ -72,8 +73,8 @@ export function createPermissions({ file, store }: PermissionOptions) {
     settings,
     spend,
     guardChoices(): QuotaGuard {
-      const { warnAt, atLimit } = load();
-      return { warnAt, atLimit };
+      const { warnAt, atLimit, order } = load();
+      return { warnAt, atLimit, ...(order ? { order } : {}) };
     },
     /** What a turn needs: read from the file alone, without asking the Keychain for keys. */
     choices(): Permissions {
