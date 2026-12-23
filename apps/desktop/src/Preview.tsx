@@ -2,7 +2,7 @@ import { ChevronLeft, X } from "@wonderblok/icons/react";
 import { type ReactNode, useEffect, useState } from "react";
 import type { Preview } from "@tandem/core";
 import type { Client } from "./api.ts";
-import { Markdown } from "./markdown.tsx";
+import { LinkQuestion, Markdown } from "./markdown.tsx";
 
 /** What the panel was asked to show: a file in a project's folders, or a listed artifact. */
 export type PreviewTarget = { path: string; projectId: string | null };
@@ -222,17 +222,7 @@ export function PreviewPanel({ client, target, full, onShow, onLink, onClose }: 
           </button>
         )}
       </header>
-      {asked && (
-        <div className="flex shrink-0 items-center gap-space-2 border-b border-line px-space-4 py-space-2 text-ui-small">
-          <span className="min-w-0 flex-1 truncate">Open {asked} in your browser?</span>
-          <button type="button" onClick={() => (onLink(asked), setAsked(undefined))} className="h-[28px] rounded-radius-md bg-primary px-space-3 text-ui-strong text-on-primary">
-            Open
-          </button>
-          <button type="button" onClick={() => setAsked(undefined)} className="h-[28px] rounded-radius-md border border-line px-space-3 text-ui-strong">
-            Cancel
-          </button>
-        </div>
-      )}
+      {asked && <LinkQuestion url={asked} onOpen={onLink} onClose={() => setAsked(undefined)} className="shrink-0 border-b border-line px-space-4 py-space-2" />}
       <div className="min-h-0 flex-1 overflow-y-auto p-space-4">
         {state === undefined && <p className="text-ui-small text-ink-2">Reading {name}</p>}
         {state && "error" in state && (

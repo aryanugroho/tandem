@@ -586,6 +586,12 @@ describe("the app", () => {
     await me.click(within(panel).getByRole("button", { name: "Thread actions" }));
     await me.click(within(panel).getByRole("menuitem", { name: "Stop this thread others keep running" }));
     expect(fake.client.stopThread).toHaveBeenCalledWith("t1");
+    // A link in what it wrote opens once the user said so.
+    fake.log.push(stored({ type: "text", text: "See [the docs](https://example.com/docs)" }, "t1"));
+    await act(() => vi.advanceTimersByTimeAsync(pollMilliseconds));
+    await me.click(within(panel).getByRole("button", { name: "the docs" }));
+    await me.click(within(panel).getByRole("button", { name: "Open" }));
+    expect(fake.client.openLink).toHaveBeenCalledWith("https://example.com/docs");
 
     // They end, and the coordinator is handed what they found.
     delete fake.state.background;

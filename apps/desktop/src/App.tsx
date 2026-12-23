@@ -867,6 +867,7 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
       onStop={(id) => void client.stopThread(id).then(reread, fail)}
       findings={view.items.filter((item): item is FindingItem => item.kind === "finding")}
       onPause={(id, paused) => void client.pauseThread(id, paused).then(reread, fail)}
+      onLink={(url) => void client.openLink(url).catch(fail)}
       onCoordinator={(text) => {
         setOnThreads(false);
         void send(text);
