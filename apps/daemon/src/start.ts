@@ -12,6 +12,7 @@ import { openStore } from "@tandem/store";
 import { loadAgentSettings } from "./agents.ts";
 import { type AppOptions, createApp } from "./app.ts";
 import { createMcpService } from "./mcp.ts";
+import { sealedRun } from "./sealed.ts";
 import { keychainKeep, keychainTokens, mcpSecret, saveMcpSecret } from "./mcp-keychain.ts";
 import { openPage } from "./open.ts";
 import { createBot } from "./bot.ts";
@@ -77,9 +78,12 @@ export async function start(options: StartOptions) {
   const agentsFile = path.join(settings, "agents.json");
   const model = () => loadAgentSettings(agentsFile).model ?? process.env["TANDEM_MODEL"] ?? defaultModel;
   const baseURL = process.env["TANDEM_BASE_URL"] ?? localURL;
+  // Every value goes into the Keychain sealed. With a data folder of another place the key is another one, so the real items are left as they are.
+  const reseal = options.keychain !== undefined || dataDirectory === defaultPaths({}).dataDirectory;
+  const keychain = sealedRun(options.keychain ?? runFile, path.join(dataDirectory, "keychain.key"), reseal);
   const providers = createProviderService({
     env: options.env ?? process.env,
-    run: options.keychain ?? runFile,
+    run: keychain,
     baseURL,
     fetch: options.fetch ?? fetch,
   });
@@ -97,12 +101,12 @@ export async function start(options: StartOptions) {
   const storage = openStorage(storageRoot);
   const env = options.userHome ? { PATH: process.env["PATH"], HOME: options.userHome } : process.env;
   // A test that stands in for the Keychain never reaches the real one, sign-ins included.
-  const vault = options.keychain ?? (options.secret ? undefined : runFile);
+  const vault = options.keychain || !options.secret ? keychain : undefined;
   const signIns = vault ? { oauth: (server: McpServer) => keychainKeep(vault, serverKey(server)) } : {};
   const host = { home: path.join(agentHomes, "mcp"), denied, // Only accounts made for MCP: a server's config can never name one of Tandem's model keys.
   secret: options.secret ?? ((name: string) => mcpSecret(vault!, name)), env, ...signIns };
   const mcp = createMcpService({ file: path.join(settings, "mcp.json"), host, store, storageRoot: storage, browse: options.browse ?? openPage, fetch: options.fetch ?? fetch, ...(vault ? { saveSecret: (name: string, value: string) => saveMcpSecret(vault, name, value) } : {}) });
-  const handle = createApp({ store, storageRoot: storage, workspaceRoot, chooseStorage: (folder) => chooseStorage(dataDirectory, folder, [dataDirectory, agentHomes, storage]), browse: options.browse ?? openPage, importRoots: defaultRoots(options.userHome ?? homedir()), denied, agentHomes, provider, model, mcp, agentsFile, providers, permissions, ...(options.fetch ? { fetch: options.fetch } : {}), ...(options.converter ? { converter: options.converter } : {}), bot: createBot(path.join(dataDirectory, "bot.json")), ...(options.clock ? { clock: options.clock } : {}), ...(options.gh ? { gh: options.gh } : {}), ...(options.install ? { install: options.install } : {}), ...(options.versions ? { versions: options.versions } : {}), quota: createQuota(store, permissions), ...(vault ? { tokens: keychainTokens(vault, path.join(dataDirectory, "token.key")) } : {}), ...(options.setupToken ? { setupToken: options.setupToken } : {}), customFile: path.join(settings, "custom-agents.json"), secret: host.secret, ...open, ...agents });
+  const handle = createApp({ store, storageRoot: storage, workspaceRoot, chooseStorage: (folder) => chooseStorage(dataDirectory, folder, [dataDirectory, agentHomes, storage]), browse: options.browse ?? openPage, importRoots: defaultRoots(options.userHome ?? homedir()), denied, agentHomes, provider, model, mcp, agentsFile, providers, permissions, ...(options.fetch ? { fetch: options.fetch } : {}), ...(options.converter ? { converter: options.converter } : {}), bot: createBot(path.join(dataDirectory, "bot.json")), ...(options.clock ? { clock: options.clock } : {}), ...(options.gh ? { gh: options.gh } : {}), ...(options.install ? { install: options.install } : {}), ...(options.versions ? { versions: options.versions } : {}), quota: createQuota(store, permissions), ...(vault ? { tokens: keychainTokens(vault) } : {}), ...(options.setupToken ? { setupToken: options.setupToken } : {}), customFile: path.join(settings, "custom-agents.json"), secret: host.secret, ...open, ...agents });
   // Unref'd: only the server keeps the daemon alive.
   const timer = setInterval(() => {
     try {

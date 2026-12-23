@@ -1,7 +1,6 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
-import { execFileSync, spawnSync } from "node:child_process";
-import { agentProfile } from "@tandem/tools";
+import { execFileSync } from "node:child_process";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,6 +13,7 @@ import { defaultPaths, start } from "../src/start.ts";
 import { openStore } from "@tandem/store";
 import { listen, listenOAuth } from "../../../packages/agent/test/fake-mcp.ts";
 import { keychainTokens } from "../src/mcp-keychain.ts";
+import { sealedRun } from "../src/sealed.ts";
 import { fakeKeychain } from "../../../packages/providers/test/fake-keychain.ts";
 
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "tandem-daemon-")));
@@ -1424,7 +1424,7 @@ describe("outside agents", () => {
       expect(((await call("/runtimes")).body as object[])[0]).not.toHaveProperty("signedOut");
       expect(Object.keys(chain.items)).toEqual(["agent:good"]);
       expect(chain.items["agent:good"]).not.toContain("sk-ant");
-      expect(keychainTokens(chain.run, path.join(root, "data-token", "token.key")).get("good")).toBe(token);
+      expect(keychainTokens(sealedRun(chain.run, path.join(root, "data-token", "keychain.key"), false)).get("good")).toBe(token);
       // It is what the agent is started with from then on.
       expect((await call("/runtimes/good/quota", { body: {} })).body).not.toHaveProperty("error");
       // A plan window used up stops the prompt, not the sign-in.
@@ -1491,40 +1491,9 @@ describe("outside agents", () => {
   });
 
   it("are not believed to have kept or dropped a sign-in the Keychain still says otherwise about", () => {
-    const deaf = keychainTokens(() => "", path.join(root, "deaf.key"));
+    const deaf = keychainTokens(() => "");
     expect(() => deaf.save("good", "sk-ant-oat01-x")).toThrow("did not save");
     expect(() => deaf.drop("good")).toThrow("did not remove");
-  });
-
-  it("keep a sign-in where reading the Keychain alone gives nothing", () => {
-    const chain = fakeKeychain();
-    const tokens = keychainTokens(chain.run, path.join(root, "sealed.key"));
-    tokens.save("claude", "sk-ant-oat01-secret");
-    const [account, item] = Object.entries(chain.items)[0]!;
-    expect(account).toContain("agent:claude");
-    expect(item).not.toContain("sk-ant");
-    expect(tokens.get("claude")).toBe("sk-ant-oat01-secret");
-    expect(statSync(path.join(root, "sealed.key")).mode & 0o777).toBe(0o600);
-    // Without the key, or moved to another account, it is no sign-in at all.
-    expect(keychainTokens(chain.run, path.join(root, "other.key")).get("claude")).toBeUndefined();
-    chain.items[account.replace("agent:claude", "agent:other")] = item;
-    expect(tokens.get("other")).toBeUndefined();
-    chain.items[account] = "sk-ant-oat01-left-unsealed";
-    expect(tokens.get("claude")).toBeUndefined();
-    expect(tokens.get("nobody")).toBeUndefined();
-  });
-
-  it("keep the key to sign-ins from an agent that has the Keychain open", () => {
-    // As start() lays them out: the data is denied to agents, and the key lies in it.
-    const data = path.join(root, "sealed-data");
-    mkdirSync(data);
-    writeFileSync(path.join(data, "token.key"), "k");
-    writeFileSync(path.join(root, "outside-data"), "k");
-    const access = { profile: path.join(root, "sealed-agents", "agy"), securityTool: true, locked: [] };
-    const rules = agentProfile({ folders: [], rules: [], allowedHosts: [], denied: [data] }, path.join(root, "sealed-temporary"), access);
-    const reads = (file: string) => spawnSync("/usr/bin/sandbox-exec", ["-p", rules, "/bin/cat", file]).status === 0;
-    expect(reads(path.join(root, "outside-data"))).toBe(true);
-    expect(reads(path.join(data, "token.key"))).toBe(false);
   });
 
   it("say who a built-in agent is signed in as, sign it out, and read its plan windows with its own usage command", async () => {

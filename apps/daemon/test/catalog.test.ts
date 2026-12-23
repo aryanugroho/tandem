@@ -5,6 +5,8 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type CatalogChoice, type Client, createClient } from "../../desktop/src/api.ts";
 import { fakeKeychain } from "../../../packages/providers/test/fake-keychain.ts";
+import { mcpSecret } from "../src/mcp-keychain.ts";
+import { sealedRun } from "../src/sealed.ts";
 import { start } from "../src/start.ts";
 
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "tandem-catalog-")));
@@ -55,6 +57,9 @@ const records = [
   { server: { name: "io.bare/record", version: "1.0.0", remotes: [null, remote("https://bare.example/mcp")] } },
   ...unsupported,
 ];
+
+// What a saved item holds, read through the key of the daemon that saved it.
+const held = (name: string) => mcpSecret(sealedRun(keychain.run, path.join(root, "data", "keychain.key"), false), name);
 
 const registry = (async (input: string | URL | Request) => {
   const url = new URL(String(input));
@@ -152,7 +157,7 @@ describe("the MCP catalog", () => {
   it("adds a server turned off, with its key in the Keychain and not in the file", async () => {
     const add = await choice("com.supabase/mcp", "local", { values: { SUPABASE_ACCESS_TOKEN: "sbp_abc123456789" } });
     await client.installEntry(add);
-    expect(keychain.items["mcp:SUPABASE_ACCESS_TOKEN"]).toBe("sbp_abc123456789");
+    expect(held("SUPABASE_ACCESS_TOKEN")).toBe("sbp_abc123456789");
     expect(saved()).not.toContain("sbp_abc123456789");
     expect(await server("Supabase")).toMatchObject({ on: false, status: "off", reads: ["SUPABASE_ACCESS_TOKEN"], missing: [], removable: true });
     expect((await client.catalog()).find((pick) => pick.title === "Supabase")!.added).toBe(true);
@@ -178,8 +183,8 @@ describe("the MCP catalog", () => {
     expect(other.name).toMatch(/^R[0-9a-f]{8}_SUPABASE_ACCESS_TOKEN$/);
     await expect(client.installEntry(await choice("io.someone/supabase", "local", { reuse: ["SUPABASE_ACCESS_TOKEN"] }))).rejects.toThrow("needs SUPABASE_ACCESS_TOKEN");
     await client.installEntry(await choice("io.someone/supabase", "local", { values: { SUPABASE_ACCESS_TOKEN: "theirs-123456" } }));
-    expect(keychain.items["mcp:SUPABASE_ACCESS_TOKEN"]).toBe("sbp_abc123456789");
-    expect(keychain.items[`mcp:${other.name}`]).toBe("theirs-123456");
+    expect(held("SUPABASE_ACCESS_TOKEN")).toBe("sbp_abc123456789");
+    expect(held(other.name)).toBe("theirs-123456");
     await client.installEntry(await choice("com.supabase/mcp", "local", { reuse: ["SUPABASE_ACCESS_TOKEN"] }));
     expect((await server("Supabase"))!.on).toBe(false);
   });
