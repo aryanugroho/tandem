@@ -85,9 +85,9 @@ export type Item =
   /** A thread took over from one that stopped. */
   | { kind: "handoff"; seq: number; from: string; to: string };
 
-/** `cost` is null once any part of the conversation ran on a model without a known price. */
 /** How full an outside agent last said its context window is. */
 export type ContextUse = { agent: string; used: number; size: number };
+/** `cost` is null once any part of the conversation ran on a model without a known price. */
 export type View = { items: Item[]; threads: Map<string, ThreadView>; tokens: number; cost: number | null; goals: GoalState[]; context?: ContextUse };
 
 /** Everything the chat and the threads panel show, built from the session's event log. */
