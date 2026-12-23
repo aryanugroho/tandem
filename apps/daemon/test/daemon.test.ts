@@ -1,6 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
+import { agentProfile } from "@tandem/tools";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -1433,6 +1434,19 @@ describe("outside agents", () => {
     chain.items[account] = "sk-ant-oat01-left-unsealed";
     expect(tokens.get("claude")).toBeUndefined();
     expect(tokens.get("nobody")).toBeUndefined();
+  });
+
+  it("keep the key to sign-ins from an agent that has the Keychain open", () => {
+    // As start() lays them out: the data is denied to agents, and the key lies in it.
+    const data = path.join(root, "sealed-data");
+    mkdirSync(data);
+    writeFileSync(path.join(data, "token.key"), "k");
+    writeFileSync(path.join(root, "outside-data"), "k");
+    const access = { profile: path.join(root, "sealed-agents", "agy"), securityTool: true, locked: [] };
+    const rules = agentProfile({ folders: [], rules: [], allowedHosts: [], denied: [data] }, path.join(root, "sealed-temporary"), access);
+    const reads = (file: string) => spawnSync("/usr/bin/sandbox-exec", ["-p", rules, "/bin/cat", file]).status === 0;
+    expect(reads(path.join(root, "outside-data"))).toBe(true);
+    expect(reads(path.join(data, "token.key"))).toBe(false);
   });
 
   it("say who a built-in agent is signed in as, sign it out, and read its plan windows with its own usage command", async () => {
