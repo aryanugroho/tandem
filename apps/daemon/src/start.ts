@@ -12,6 +12,7 @@ import { openStore } from "@tandem/store";
 import { loadAgentSettings } from "./agents.ts";
 import { type AppOptions, createApp } from "./app.ts";
 import { createMcpService } from "./mcp.ts";
+import { sealedRun } from "./sealed.ts";
 import { keychainKeep, keychainTokens, mcpSecret, saveMcpSecret } from "./mcp-keychain.ts";
 import { openPage } from "./open.ts";
 import { createBot } from "./bot.ts";
@@ -77,9 +78,12 @@ export async function start(options: StartOptions) {
   const agentsFile = path.join(settings, "agents.json");
   const model = () => loadAgentSettings(agentsFile).model ?? process.env["TANDEM_MODEL"] ?? defaultModel;
   const baseURL = process.env["TANDEM_BASE_URL"] ?? localURL;
+  // Every value goes into the Keychain sealed. With a data folder of another place the key is another one, so the real items are left as they are.
+  const reseal = options.keychain !== undefined || dataDirectory === defaultPaths({}).dataDirectory;
+  const keychain = sealedRun(options.keychain ?? runFile, path.join(dataDirectory, "keychain.key"), reseal);
   const providers = createProviderService({
     env: options.env ?? process.env,
-    run: options.keychain ?? runFile,
+    run: keychain,
     baseURL,
     fetch: options.fetch ?? fetch,
   });
@@ -97,7 +101,7 @@ export async function start(options: StartOptions) {
   const storage = openStorage(storageRoot);
   const env = options.userHome ? { PATH: process.env["PATH"], HOME: options.userHome } : process.env;
   // A test that stands in for the Keychain never reaches the real one, sign-ins included.
-  const vault = options.keychain ?? (options.secret ? undefined : runFile);
+  const vault = options.keychain || !options.secret ? keychain : undefined;
   const signIns = vault ? { oauth: (server: McpServer) => keychainKeep(vault, serverKey(server)) } : {};
   const host = { home: path.join(agentHomes, "mcp"), denied, // Only accounts made for MCP: a server's config can never name one of Tandem's model keys.
   secret: options.secret ?? ((name: string) => mcpSecret(vault!, name)), env, ...signIns };

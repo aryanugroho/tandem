@@ -11,6 +11,10 @@ export function fakeKeychain(items: Record<string, string> = {}) {
       return "";
     }
     const account = args[args.indexOf("-a") + 1]!;
+    if (args[0] === "add-generic-password") {
+      items[account] = args[args.indexOf("-w") + 1]!;
+      return "";
+    }
     if (!(account in items)) throw new Error("not found");
     if (args[0] === "delete-generic-password") delete items[account];
     return `${items[account]}\n`;
