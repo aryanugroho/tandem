@@ -151,7 +151,7 @@ export type AgentEvent =
   | { type: "tool-end"; callId: string; name: string; isError: boolean; durationMs: number; output?: string; files?: FileTouch[] }
   | { type: "quota"; agent: string; windows: QuotaWindow[] }
   /** Tokens an outside agent says are in its context window, and the window's size. No event means it has not said. */
-  | { type: "context-use"; used: number; size: number }
+  | { type: "context-use"; agent: string; used: number; size: number }
   | ({ type: "usage" } & Usage)
   | { type: "done"; text: string }
   | { type: "cancelled" }

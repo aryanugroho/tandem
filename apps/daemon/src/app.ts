@@ -177,8 +177,8 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
   const leases = new Map<string, Set<{ close(): Promise<void> }>>();
   /** What the threads of an ended plan reported while the conversation was busy; the coordinator gets it after. */
   const waitingReports = new Map<string, { planId: string; text: string }[]>();
-  /** Messages written while a conversation was busy, sent one turn each. `held` after a stop or a failure, until resumed. Kept in memory: a restart drops them. */
-  const queues = new Map<string, { held: boolean; items: { id: string; text: string; agent: string | undefined; model: string | undefined; attached: AttachedFile[] }[] }>();
+  /** Messages written while a conversation was busy, sent one turn each. `held` says why nothing is sent until resumed: a stop, a failure, or the next message's agent being removed. Kept in memory: a restart drops them. */
+  const queues = new Map<string, { held: false | "stopped" | "failed" | "removed"; items: { id: string; text: string; agent: string | undefined; model: string | undefined; attached: AttachedFile[] }[] }>();
   /** The model picked for the message that started a plan: the turn that reads its threads' reports keeps it. */
   const pickedFor = new Map<string, string>();
   let stopping = false;
@@ -271,9 +271,9 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
     // Threads that go on after this turn still emit, to the store only: the client's stream has ended by then.
     let open = true;
     /** Stopped or failed, so that what waits in the queue is not sent after it. */
-    let broke = false;
+    let broke: false | "stopped" | "failed" = false;
     const emit = (threadId: string | null, event: AgentEvent) => {
-      if (threadId === null && (event.type === "failed" || event.type === "cancelled")) broke = true;
+      if (threadId === null && (event.type === "failed" || event.type === "cancelled")) broke = event.type === "failed" ? "failed" : "stopped";
       activity.note(sessionId, threadId, event);
       if (event.type === "approval") askedBy.set(event.approvalId, { sessionId, threadId });
       if (event.type === "approval-answer") askedBy.delete(event.approvalId);
@@ -361,7 +361,7 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
       ends.delete(end.promise);
       end.resolve();
       const queue = queues.get(sessionId);
-      if (queue && broke) queue.held = true;
+      if (queue) queue.held ||= broke;
       // What threads reported while this turn ran goes to the coordinator now, ahead of what the user queued.
       const next = waitingReports.get(sessionId)?.shift();
       if (next && !stopping) void turn(sessionId, "", undefined, undefined, () => {}, false, undefined, undefined, [], true, next, openGoal(sessionId, next.planId));
@@ -376,7 +376,7 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
     const { text, agent, model, attached } = queue.items[0]!;
     // An agent taken out since: another one would send the message somewhere the user did not choose.
     if (agent !== undefined && !Object.hasOwn(runtimes(), agent)) {
-      queue.held = true;
+      queue.held = "removed";
       return;
     }
     queue.items.shift();
@@ -1383,7 +1383,7 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
         const body = await readBody(request);
         const { runtime, model: asked } = sentWith(id!, body);
         const message = { id: randomUUID(), text: text(body["text"], "text"), agent: runtime && (body["runtime"] as string), model: asked, attached: attachedFiles(body["attachments"]) };
-        const queue = queues.get(id!) ?? { held: false, items: [] };
+        const queue = queues.get(id!) ?? { held: false as const, items: [] };
         if (queue.items.length >= 20) throw new HttpError(409, "the queue is full");
         queue.items.push(message);
         queues.set(id!, queue);
@@ -1414,7 +1414,7 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
       case "POST sessions/:id/cancel": {
         session(id!);
         const queue = queues.get(id!);
-        if (queue) queue.held = true;
+        if (queue) queue.held = "stopped";
         running.get(id!)?.abort();
         // The threads stop with the conversation, and no one answers for them.
         background.cancel(id!);

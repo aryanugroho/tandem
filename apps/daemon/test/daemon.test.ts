@@ -286,10 +286,10 @@ describe("turns", () => {
     await queue(other, { text: "later" });
     await call(`/sessions/${other}/cancel`, { method: "POST" });
     await second;
-    expect((await stateOf(other)).queue).toMatchObject({ held: true, items: [{ text: "later" }] });
+    expect((await stateOf(other)).queue).toMatchObject({ held: "stopped", items: [{ text: "later" }] });
     // A message sent straight away still goes, and the queue stays held after it.
     await call(`/sessions/${other}/messages`, { body: { text: "straight" } });
-    expect((await stateOf(other)).queue.held).toBe(true);
+    expect((await stateOf(other)).queue.held).toBe("stopped");
     expect((await change(other, "resume")).status).toBe(200);
     await until(async () => (await asked(other)).includes("later") && (await idle(other)));
 
@@ -307,7 +307,7 @@ describe("turns", () => {
     expect((await queue(third, { text: "one too many" })).status).toBe(409);
     fail();
     await broken;
-    expect((await stateOf(third)).queue.held).toBe(true);
+    expect((await stateOf(third)).queue.held).toBe("failed");
     expect((await stateOf(third)).queue.items).toHaveLength(20);
 
     expect((await change(third, "edit", { id: "nope", text: "x" })).status).toBe(404);
@@ -1810,7 +1810,7 @@ describe("added agents", () => {
 
       await orphan.finish();
       await call(`/sessions/${orphan.session}/queue-resume`, { method: "POST" });
-      expect((await orphan.state()).queue).toMatchObject({ held: true, items: [{ text: "next" }] });
+      expect((await orphan.state()).queue).toMatchObject({ held: "removed", items: [{ text: "next" }] });
     } finally {
       await daemon.stop();
       daemon = before;

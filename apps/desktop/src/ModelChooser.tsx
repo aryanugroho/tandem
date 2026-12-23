@@ -46,7 +46,7 @@ export function ModelChooser({ client, chosen, coordinator, onChoose, runtimes, 
   const offered = agent && found[agent.id];
   const models = agent ? (offered?.models ?? []) : (shown?.check?.models ?? []);
   return (
-    <div role="dialog" aria-label="Model" className="absolute bottom-full left-0 z-10 mb-space-2 flex w-[520px] max-w-[calc(100vw-48px)] rounded-radius-ml border border-line bg-surface shadow-lg">
+    <div role="dialog" aria-label="Model" className="absolute right-0 bottom-full z-10 mb-space-2 flex w-[520px] max-w-[calc(100vw-48px)] rounded-radius-ml border border-line bg-surface shadow-lg">
       <div className="flex w-[180px] shrink-0 flex-col gap-space-1 border-r border-line p-space-2">
         <p className="px-space-2 text-ui-meta text-ink-2">Provider</p>
         {providers.map((provider) => (

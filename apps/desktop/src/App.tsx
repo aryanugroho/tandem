@@ -3,7 +3,7 @@ import type { Artifact, Home, Quota, QuotaReading } from "@tandem/core";
 import { ArrowDown, ArrowLeft, ChevronDown, LoaderCircle, MessageCircle, PanelLeft, PanelRight, Search, Shield } from "@wonderblok/icons/react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { type HatName, shouldTell } from "@tandem/core";
-import type { Background, Client, InboxCard, JobView, RuntimeChoice } from "./api.ts";
+import type { Background, Client, InboxCard, JobView, Queue, RuntimeChoice } from "./api.ts";
 import { typeOf } from "./Attachments.tsx";
 import { BrowserPanel } from "./Browser.tsx";
 import { type BrowserState, emptyBrowser } from "./browser.ts";
@@ -13,6 +13,7 @@ import { needsOf, type Value } from "./dock.ts";
 import { NeedsDock } from "./NeedsDock.tsx";
 import { GoalCard, GoalStrip } from "./Goal.tsx";
 import { Composer } from "./Composer.tsx";
+import { QueueCard } from "./Queue.tsx";
 import { HomeScreen } from "./Home.tsx";
 import { Jobs } from "./Jobs.tsx";
 import { BriefCard, WatchingPanel } from "./Watching.tsx";
@@ -36,6 +37,7 @@ import { filled, open, openWindows, resetText, usedText } from "./windows.ts";
 /** How often a conversation that works without this window's stream is read again. */
 export const pollMilliseconds = 1000;
 
+const noQueue: Queue = { held: false, items: [] };
 const leftKey = "tandem.leftAt";
 const miniKey = "tandem.miniSidebar";
 
@@ -77,6 +79,7 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
   const [events, setEvents] = useState<StoredEvent[]>([]);
   const [running, setRunning] = useState(false);
   const [streaming, setStreaming] = useState(false);
+  const [queue, setQueue] = useState(noQueue);
   // Threads can go on after the turn that started them has ended.
   const [background, setBackground] = useState<Background | undefined>();
   const working = Boolean(background && background.running.length + background.waiting.length > 0);
@@ -154,6 +157,7 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
     setRunning(false);
     setBackground(undefined);
     setStreaming(false);
+    setQueue(noQueue);
     setThreadId(null);
     setReviewing(null);
     setOnThreads(false);
@@ -167,6 +171,7 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
       setEvents((known) => merge(known, more));
       setRunning(state.running);
       setBackground(state.background);
+      setQueue(state.queue);
       setAtBot(state.bot);
     },
     [client],
@@ -232,9 +237,10 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
       await refresh();
     }
   };
+  const goalCommand = (text: string) => /^\/goal(?:\s+([\s\S]*))?$/.exec(text.trim());
   const send = async (text: string, on = runtime, from?: string, hat?: HatName, files: File[] = [], clear?: () => void): Promise<boolean> => {
     setError("");
-    const goal = /^\/goal(?:\s+([\s\S]*))?$/.exec(text.trim());
+    const goal = goalCommand(text);
     if (goal && !from && !hat) return setGoal(goal[1] ?? "", clear);
     try {
       // The daemon checks and keeps each file; a refused one stops the message before it goes.
@@ -282,6 +288,37 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
     } catch (cause) {
       fail(cause);
       return false;
+    }
+  };
+
+  /** A message written while the coordinator is busy: the daemon sends it when it is free. */
+  const enqueue = async (text: string, files: File[], clear: () => void) => {
+    setError("");
+    const goal = goalCommand(text);
+    if (goal) return setGoal(goal[1] ?? "", clear);
+    const id = shown.current!;
+    try {
+      const attached = await Promise.all(files.map((file) => client.attach(file, typeOf(file))));
+      await client.queueMessage(id, text, runtime || undefined, picked || undefined, attached.length ? attached.map((each) => each.id) : undefined);
+      clear();
+      setPicked("");
+      await catchUp(id);
+    } catch (cause) {
+      fail(cause);
+    }
+  };
+  // The queue is read again either way: a message can have gone while it was being changed.
+  const changeQueue = async (change: (id: string) => Promise<unknown>) => {
+    const id = shown.current!;
+    setError("");
+    try {
+      await change(id);
+      return true;
+    } catch (cause) {
+      fail(cause);
+      return false;
+    } finally {
+      await catchUp(id).catch(fail);
     }
   };
 
@@ -525,8 +562,15 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
         {low.agent} window {usedText(low)} · {resetText(low.resetsAt)}
       </p>
     )}
+    <QueueCard
+      key={sessionId}
+      queue={queue}
+      onSave={(item, text) => changeQueue((id) => client.editQueued(id, item, text))}
+      onRemove={(item) => void changeQueue((id) => client.removeQueued(id, item))}
+      onResume={() => void changeQueue((id) => client.resumeQueue(id))}
+    />
     <div className="relative self-stretch">
-      {running && peeks && !quiet && !waitingHere && (
+      {running && peeks && !quiet && !waitingHere && !queue.items.length && (
         // Not while an approval waits. Out of the flow, so nothing moves when a turn starts or ends.
         <div className="pointer-events-none absolute -top-[34px] right-space-4">
           <Companion size={56} motion="peek" playful />
@@ -562,8 +606,12 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
         onManageProviders={() => setSettings({ projectId: null, app: "providers" })}
         onError={fail}
         running={running}
-        onSend={(text, files, clear) => void send(text, undefined, undefined, undefined, files, clear)}
-        onStop={() => void client.cancel(sessionId!).catch(fail)}
+        onSend={(text, files, clear) => send(text, undefined, undefined, undefined, files, clear)}
+        // The bot's chat takes turns of its own, and a new chat has nowhere to keep a queue yet.
+        onQueue={sessionId && !atBot ? enqueue : undefined}
+        held={queue.held !== false && queue.items.length > 0}
+        context={view.context}
+        onStop={() => void client.cancel(sessionId!).then(reread, fail)}
       />
     </div>
     </>
