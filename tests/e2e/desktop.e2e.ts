@@ -345,6 +345,13 @@ describe("the desktop UI, end to end", () => {
     await shot("undone");
     expect(readFileSync(path.join(project, "restore.ts"), "utf8")).toBe(original);
 
+    // In Auto a plain command runs; Shift+Tab puts the chat in Manual, where it asks.
+    await page.getByRole("button", { name: "Permission mode: Auto" }).click();
+    await page.getByRole("dialog", { name: "Permission mode" }).waitFor();
+    await shot("mode-menu");
+    await page.keyboard.press("Escape");
+    await page.getByRole("textbox", { name: "Message" }).press("Shift+Tab");
+    await page.getByRole("button", { name: "Permission mode: Manual" }).waitFor();
     await page.getByRole("textbox", { name: "Message" }).fill("Check it");
     await page.keyboard.press("Enter");
     await card.getByRole("button", { name: "Allow once" }).click({ timeout: 5000 });
@@ -366,12 +373,16 @@ describe("the desktop UI, end to end", () => {
 
     await page.getByRole("textbox", { name: "Message" }).fill("Change it, then check");
     await page.keyboard.press("Enter");
+    await card.getByText("planted.txt").first().waitFor();
+    await card.getByRole("button", { name: "Allow once" }).click();
     await card.getByText(/files changed since you allowed it/).waitFor();
     expect(await page.getByRole("region", { name: "Command /bin/cat restore.ts missing.ts" }).last().getByRole("img", { name: "Needs you" }).count()).toBe(1);
     await card.getByRole("button", { name: "Deny" }).click();
     await page.getByText("Stopped there.").waitFor();
 
     // A writing thread works in its own worktree, and the project folder stays as it was.
+    await page.getByRole("textbox", { name: "Message" }).press("Shift+Tab");
+    await page.getByRole("button", { name: "Permission mode: Auto" }).waitFor();
     await page.getByRole("textbox", { name: "Message" }).fill("Guard it in a thread");
     await page.keyboard.press("Enter");
     await page.getByRole("button", { name: "Approve plan", exact: true }).click();
@@ -390,6 +401,8 @@ describe("the desktop UI, end to end", () => {
     await page.keyboard.press("Escape");
 
     // The same request on an outside agent: its own tools, confined, asking first.
+    await page.getByRole("textbox", { name: "Message" }).press("Shift+Tab");
+    await page.getByRole("button", { name: "Permission mode: Manual" }).first().waitFor();
     await page.getByRole("textbox", { name: "Message" }).fill("Ask the outside agent");
     await page.keyboard.press("Enter");
     await page.getByRole("button", { name: "Approve plan", exact: true }).click();
@@ -405,6 +418,8 @@ describe("the desktop UI, end to end", () => {
     await panel.getByRole("button", { name: "Got it" }).click();
 
     // Only when asked: one brief on two, side by side, each on its own branch.
+    await page.getByRole("textbox", { name: "Message" }).press("Shift+Tab");
+    await page.getByRole("button", { name: "Permission mode: Auto" }).first().waitFor();
     await page.getByRole("textbox", { name: "Message" }).fill("Compare two");
     await page.keyboard.press("Enter");
     await page.getByRole("button", { name: "Approve plan", exact: true }).click();
@@ -519,7 +534,7 @@ describe("the desktop UI, end to end", () => {
     await shot("memory");
 
     await page.getByRole("button", { name: "Permissions and quota" }).click();
-    await page.getByRole("radiogroup", { name: "Run commands" }).waitFor();
+    await page.getByRole("radiogroup", { name: "New chats start in" }).waitFor();
     await shot("permissions");
     await page.getByRole("button", { name: /saved rule/ }).click();
     await page.getByText("1 time ·").waitFor();

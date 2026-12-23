@@ -187,6 +187,23 @@ describe("runAcp", () => {
     expect((await run([{ ask, offer: ["allow_always"] }])).said).toBe("cancelled ");
   });
 
+  it("answers for the user as the mode says, while it runs", async () => {
+    const ask = (more: object) => ({ ask: { toolCallId: "1", title: "t", kind: "execute", rawInput: { command: "npm test" }, ...more } });
+    const mine = ask({ kind: "other", title: "mcp__tandem__linear__comment" });
+    const inMode = (mode: "manual" | "auto" | "bypass", steps: object[], more = {}) => run(steps as never, { policy: { folders: [{ path: at("project"), access: "rw", trusted: true }], rules: [], allowedHosts: [], mode: () => mode }, ...more });
+    const auto = await inMode("auto", [ask({}), ask({ rawInput: { command: "git push" } }), mine, ask({ kind: "other" })]);
+    expect(auto.asked).toHaveLength(2);
+    const bypass = await inMode("bypass", [ask({ rawInput: { command: "git push" } }), ask({ kind: "fetch" }), ask({ kind: "edit", locations: [{ path: ".env" }] })]);
+    expect(bypass.asked).toEqual([]);
+    expect(bypass.said).toBe("allow_once allow_once reject_once ");
+    // What is blocked in every mode is refused without a card.
+    const blocked = await run([ask({})], { policy: { ...policy, asks: { outsideWrites: "ask", commands: "never", network: "ask" } } });
+    expect([blocked.asked, blocked.said]).toEqual([[], "reject_once "]);
+    // The one that coordinates has no tools but Tandem's, and those ask themselves.
+    const manual = await inMode("manual", [ask({ kind: undefined }), ask({})], { brokered: true });
+    expect([manual.asked, manual.said]).toEqual([[], "allow_once reject_once "]);
+  });
+
   it("names a command only when the request is nothing but that command", async () => {
     const ask = (rawInput: unknown, kind = "execute") => ({ ask: { toolCallId: "1", title: "t", kind, rawInput } });
     const command = "npm test";

@@ -18,7 +18,7 @@ type Props = {
 
 const outcomes = { once: "Allowed", turn: "Allowed for this plan", always: "Allowed for good", deny: "Denied" };
 
-const outcomeOf = ({ answer }: ApprovalItem) => (answer ? outcomes[answer] : "Not answered");
+const outcomeOf = ({ answer, chat }: ApprovalItem) => (!answer ? "Not answered" : chat && answer === "turn" ? "Allowed in this chat" : outcomes[answer]);
 
 /** What the user answered about a step, in few words. */
 export function Answered({ approval, children }: { approval: ApprovalItem; children?: ReactNode }) {
@@ -113,7 +113,7 @@ export function Approval({ item, who, running, onAnswer, project, onSaveRule, pl
         {/* Every memory is asked about on its own; a push is asked about every time. */}
         {!memory && !pictures && !push && (
           <button type="button" onClick={() => onAnswer(item.approvalId, "turn")} className="h-[28px] rounded-radius-md border border-line bg-surface px-space-3">
-            Allow for this plan
+            {item.chat ? "Allow in this chat" : "Allow for this plan"}
           </button>
         )}
         {item.remember && (

@@ -5,6 +5,7 @@ import type { Client, RuntimeChoice } from "./api.ts";
 import { makers } from "./Agents.tsx";
 import { attachable, PendingTile } from "./Attachments.tsx";
 import { ContextMeter } from "./Meter.tsx";
+import { ModePicker, type ModeProps, nextMode } from "./Mode.tsx";
 import { ModelChooser } from "./ModelChooser.tsx";
 import { BrandMark, modelName, useDismiss, vendorName } from "./parts.tsx";
 import { useAgentModels } from "./useProviders.ts";
@@ -44,6 +45,8 @@ type Props = Runtimes &
     /** What the coordinator's agent last said about its context window. */
     context?: ContextUse | undefined;
     onStop(): void;
+    /** The chat's permission mode; Tandem Bot has none. */
+    permission?: ModeProps | undefined;
   };
 
 function WhereThreadsRun({ runtimes, runtime, onRuntime, open, setOpen }: Runtimes & { open: boolean; setOpen(open: boolean): void }) {
@@ -127,7 +130,7 @@ function WhereThreadsRun({ runtimes, runtime, onRuntime, open, setOpen }: Runtim
   );
 }
 
-export function Composer({ client, model, coordinator, onModel, onManageProviders, onError, running, placeholder = "Ask the coordinator, or start threads", project, line, onForgetLine, onSend, onQueue, held, context, onStop, ...where }: Props) {
+export function Composer({ client, model, coordinator, onModel, onManageProviders, onError, running, placeholder = "Ask the coordinator, or start threads", project, line, onForgetLine, onSend, onQueue, held, context, onStop, permission, ...where }: Props) {
   const [text, setText] = useState("");
   const [menu, setMenu] = useState<"model" | "where" | null>(null);
   const choosing = menu === "model";
@@ -205,6 +208,10 @@ export function Composer({ client, model, coordinator, onModel, onManageProvider
           add(event.clipboardData.files);
         }}
         onKeyDown={(event) => {
+          if (event.key === "Tab" && event.shiftKey && permission) {
+            event.preventDefault();
+            return permission.onMode(nextMode(permission.mode));
+          }
           // Enter while an input method is composing belongs to the input method.
           if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
           event.preventDefault();
@@ -229,6 +236,7 @@ export function Composer({ client, model, coordinator, onModel, onManageProvider
         <button type="button" aria-label="Attach" onClick={() => picker.current!.click()} className="flex size-[28px] shrink-0 items-center justify-center rounded-radius-md text-ink-2 hover:bg-bg">
           <Plus size={16} aria-hidden="true" />
         </button>
+        {permission && <ModePicker {...permission} />}
         {project}
         {line && (
           <span className="flex h-[28px] min-w-0 items-center gap-space-1 rounded-radius-full border border-line pr-space-1 pl-space-2">

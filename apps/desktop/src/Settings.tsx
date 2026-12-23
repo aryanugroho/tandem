@@ -49,7 +49,7 @@ const groups: { name: string; pages: { label: string; Icon: typeof Bot; app?: No
     pages: [
       { label: "Agents and routing", Icon: Bot, app: "agents", words: "coordinator model threads at once verifier plan fallback images voice video" },
       { label: "Providers", Icon: KeyRound, app: "providers", words: "api key sign in install claude codex openai google ollama runtime" },
-      { label: "Permissions and quota", Icon: Lock, also: "rules", words: "allow ask commands network write spend limit saved rules warn switch order" },
+      { label: "Permissions and quota", Icon: Lock, also: "rules", words: "allow ask manual auto bypass mode block commands network write spend limit saved rules warn switch order" },
       { label: "Tandem Bot", Icon: BotMessageSquare, app: "bot", words: "jobs quiet hours watch brief" },
     ],
   },

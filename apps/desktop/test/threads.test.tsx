@@ -15,7 +15,7 @@ const log = (...events: Entry[]): StoredEvent[] =>
 
 function open(...events: Entry[]) {
   const view = deriveView(log(...events), true);
-  render(<ThreadsPanel onLink={vi.fn()} threads={[...view.threads.values()]} selected="t1" model="claude" now={5_000} full={false} tabs={null} onSelect={vi.fn()} onClose={vi.fn()} onOpen={vi.fn()} onRemove={vi.fn()} onStop={vi.fn()} onAdd={vi.fn(async () => true)} onStartWaiting={vi.fn()} findings={[]} onPause={vi.fn()} onCoordinator={vi.fn()} />);
+  render(<ThreadsPanel onLink={vi.fn()} threads={[...view.threads.values()]} selected="t1" model="claude" now={5_000} full={false} tabs={null} onSelect={vi.fn()} onClose={vi.fn()} onOpen={vi.fn()} onRemove={vi.fn()} onStop={vi.fn()} onAdd={vi.fn(async () => true)} onStartWaiting={vi.fn()} findings={[]} chatMode="auto" threadModes={{}} onMode={vi.fn()} onPause={vi.fn()} onCoordinator={vi.fn()} />);
   return within(screen.getByRole("region", { name: "Tasks" }));
 }
 
@@ -59,7 +59,7 @@ describe("what a thread says to the coordinator", () => {
       ),
       true,
     );
-    render(<ThreadsPanel onLink={vi.fn()} threads={[...view.threads.values()]} selected="t1" model="claude" now={5_000} full={false} tabs={null} onSelect={vi.fn()} onClose={vi.fn()} onOpen={vi.fn()} onRemove={vi.fn()} onStop={vi.fn()} onAdd={vi.fn(async () => true)} onStartWaiting={vi.fn()} findings={[]} onPause={vi.fn()} onCoordinator={vi.fn()} />);
+    render(<ThreadsPanel onLink={vi.fn()} threads={[...view.threads.values()]} selected="t1" model="claude" now={5_000} full={false} tabs={null} onSelect={vi.fn()} onClose={vi.fn()} onOpen={vi.fn()} onRemove={vi.fn()} onStop={vi.fn()} onAdd={vi.fn(async () => true)} onStartWaiting={vi.fn()} findings={[]} chatMode="auto" threadModes={{}} onMode={vi.fn()} onPause={vi.fn()} onCoordinator={vi.fn()} />);
     const talk = within(screen.getByRole("region", { name: "With the coordinator" }));
     expect(talk.getAllByText(/Asked the coordinator/)).toHaveLength(3);
     talk.getByText("Yes, mark them.");
@@ -75,7 +75,7 @@ describe("what the coordinator passes to a running thread", () => {
   const start: Entry = [{ type: "thread-start", title: "Dirty-tree tests", brief: "b" }, "t1"];
   const steer = (landed: boolean): Entry => [{ type: "thread-steer", steerId: "s1", text: "Skip Windows paths.", landed }, "t1"];
   const panel = (view: ReturnType<typeof deriveView>) =>
-    render(<ThreadsPanel onLink={vi.fn()} threads={[...view.threads.values()]} selected="t1" model="claude" now={5_000} full={false} tabs={null} onSelect={vi.fn()} onClose={vi.fn()} onOpen={vi.fn()} onRemove={vi.fn()} onStop={vi.fn()} onAdd={vi.fn(async () => true)} onStartWaiting={vi.fn()} findings={[]} onPause={vi.fn()} onCoordinator={vi.fn()} />);
+    render(<ThreadsPanel onLink={vi.fn()} threads={[...view.threads.values()]} selected="t1" model="claude" now={5_000} full={false} tabs={null} onSelect={vi.fn()} onClose={vi.fn()} onOpen={vi.fn()} onRemove={vi.fn()} onStop={vi.fn()} onAdd={vi.fn(async () => true)} onStartWaiting={vi.fn()} findings={[]} chatMode="auto" threadModes={{}} onMode={vi.fn()} onPause={vi.fn()} onCoordinator={vi.fn()} />);
 
   it("waits for the step to end, then shows as landed, as one item", () => {
     const waiting = deriveView(log(start, steer(false)), true);
@@ -103,7 +103,7 @@ describe("what the coordinator passes to a running thread", () => {
 describe("what can be done to a running thread", () => {
   const start: Entry = [{ type: "thread-start", title: "Dirty-tree tests", brief: "b" }, "t1"];
   const background = { running: [{ planId: "p", index: 0, title: "Dirty-tree tests", threads: ["t1"] }], waiting: [], slots: 2 };
-  const handlers = () => ({ onPause: vi.fn(), onCoordinator: vi.fn(), onStop: vi.fn() });
+  const handlers = () => ({ onPause: vi.fn(), onCoordinator: vi.fn(), onStop: vi.fn(), onMode: vi.fn(), chatMode: "auto" as const, threadModes: {} as Record<string, "manual" | "auto" | "bypass"> });
   const show = (entries: Entry[], on = handlers(), findings: Parameters<typeof ThreadsPanel>[0]["findings"] = [], selected: string | null = "t1") => {
     const view = deriveView(log(...entries), true);
     render(<ThreadsPanel onLink={vi.fn()} threads={[...view.threads.values()]} selected={selected} model="claude" now={5_000} full={false} tabs={null} background={background} onSelect={vi.fn()} onClose={vi.fn()} onOpen={vi.fn()} onRemove={vi.fn()} onAdd={vi.fn(async () => true)} onStartWaiting={vi.fn()} findings={findings} {...on} />);
@@ -237,7 +237,7 @@ describe("a thread's tasks", () => {
     const onAdd = vi.fn(async () => true);
     const background = { running: [{ planId: "p", index: 0, title: "Look", threads: ["t1"] }], waiting: [], slots: 3 };
     const render_ = () =>
-      render(<ThreadsPanel onLink={vi.fn()} threads={[...view.threads.values()]} selected="t1" model="claude" now={5_000} full={false} tabs={null} background={background} onSelect={vi.fn()} onClose={vi.fn()} onOpen={vi.fn()} onRemove={vi.fn()} onStop={vi.fn()} onAdd={onAdd} onStartWaiting={vi.fn()} findings={[]} onPause={vi.fn()} onCoordinator={vi.fn()} />);
+      render(<ThreadsPanel onLink={vi.fn()} threads={[...view.threads.values()]} selected="t1" model="claude" now={5_000} full={false} tabs={null} background={background} onSelect={vi.fn()} onClose={vi.fn()} onOpen={vi.fn()} onRemove={vi.fn()} onStop={vi.fn()} onAdd={onAdd} onStartWaiting={vi.fn()} findings={[]} chatMode="auto" threadModes={{}} onMode={vi.fn()} onPause={vi.fn()} onCoordinator={vi.fn()} />);
     render_();
     const me = userEvent.setup();
     await me.click(screen.getByRole("button", { name: "Add as a task" }));
@@ -252,7 +252,7 @@ describe("a thread's tasks", () => {
     expect(screen.getByRole("textbox", { name: "Message this thread" })).toHaveProperty("value", "too late");
     cleanup();
     // A thread that is not running in the background has no box.
-    render(<ThreadsPanel onLink={vi.fn()} threads={[...view.threads.values()]} selected="t1" model="claude" now={5_000} full={false} tabs={null} onSelect={vi.fn()} onClose={vi.fn()} onOpen={vi.fn()} onRemove={vi.fn()} onStop={vi.fn()} onAdd={onAdd} onStartWaiting={vi.fn()} findings={[]} onPause={vi.fn()} onCoordinator={vi.fn()} />);
+    render(<ThreadsPanel onLink={vi.fn()} threads={[...view.threads.values()]} selected="t1" model="claude" now={5_000} full={false} tabs={null} onSelect={vi.fn()} onClose={vi.fn()} onOpen={vi.fn()} onRemove={vi.fn()} onStop={vi.fn()} onAdd={onAdd} onStartWaiting={vi.fn()} findings={[]} chatMode="auto" threadModes={{}} onMode={vi.fn()} onPause={vi.fn()} onCoordinator={vi.fn()} />);
     expect(screen.queryByRole("textbox", { name: "Message this thread" })).toBeNull();
   });
 

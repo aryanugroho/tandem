@@ -9,7 +9,7 @@ import { createImports } from "./imports.ts";
 import { storageUse } from "./storage.ts";
 import { type AgentModel, asksToSignIn, type Contender, findInstructions, findMemory, readAccount, readCodexAccount, readCodexQuota, readUsage, signOut, type OwnOptions, findProgram, installPackage, type PreparedRuntime, type Runtime, runtimes as installable, type SteerKind, runAcp, setupToken as runSetupToken, signInCommand, runTurn, type TurnOptions } from "@tandem/agent";
 import type { AgentTokens } from "./mcp-keychain.ts";
-import { type AgentEvent, type Answer, cardOf, describeSchedule, type FixKind, fixRecords, goalMet, goalSettled, goalsOf, type GoalState, parseGoal, showCheck, type HatName, hatOf, isHat, lastRun, type ModelProvider, nextRun, parseSchedule, type ProjectSettings, replyLanguages, type UndoMode, type WatchEvent, type WatchKind, watchKinds } from "@tandem/core";
+import { type AgentEvent, type Answer, cardOf, describeSchedule, type FixKind, fixRecords, goalMet, goalSettled, goalsOf, type GoalState, parseGoal, showCheck, type HatName, hatOf, isHat, lastRun, type ModelProvider, nextRun, parseSchedule, type PermissionMode, permissionModes, type ProjectSettings, replyLanguages, type UndoMode, type WatchEvent, type WatchKind, watchKinds } from "@tandem/core";
 import { isModelSpec, type KeyName, providerNames, voiceProviders } from "@tandem/providers";
 import { type PreviewError, readPreview } from "./preview.ts";
 import { addMemory, editMemory, type Job, listMemory, removeMemory, type Store, type Watch } from "@tandem/store";
@@ -168,11 +168,17 @@ function projectFolder(value: unknown, own: string[]): Folder {
   return { path: real, access: input["access"] === "ro" ? "ro" : "rw", trusted: input["trusted"] === true };
 }
 
+const isMode = (value: unknown): value is PermissionMode => permissionModes.includes(value as PermissionMode);
+/** The questions Bypass answers. What costs money, and a push of Tandem's own, still ask. */
+const bypassed = new Set(["write_file", "edit_file", "run_command", "mcp", "agent", "remember"]);
+
 export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseStorage, denied, provider, model, open = openWith, show = reveal, browse, runtimes: builtIn = installable, customFile, secret, agentHomes, mcp, agentsFile, providers, permissions, fetch: sendRequest, converter, bot, clock = Date.now, quota, importRoots, gh = runGh, install = runInstall, versions = runVersions, tokens, setupToken = runSetupToken }: AppOptions): Handler & { stop(): Promise<void>; tick(): void } {
   const running = new Map<string, AbortController>();
   const ends = new Set<Promise<void>>();
   /** What was asked of the user, by approval, so that stopping one thread can turn its waiting questions into a no. */
-  const askedBy = new Map<string, { sessionId: string; threadId: string | null }>();
+  const askedBy = new Map<string, { sessionId: string; threadId: string | null; tool: string }>();
+  /** Tools of MCP servers allowed for a whole chat, by chat. Kept in memory: a restart asks again. */
+  const chatTools = new Map<string, Set<string>>();
   /** MCP servers of a turn that ended while its threads still use them, closed when the last thread ends. */
   const leases = new Map<string, Set<{ close(): Promise<void> }>>();
   /** What the threads of an ended plan reported while the conversation was busy; the coordinator gets it after. */
@@ -275,7 +281,7 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
     const emit = (threadId: string | null, event: AgentEvent) => {
       if (threadId === null && (event.type === "failed" || event.type === "cancelled")) broke = event.type === "failed" ? "failed" : "stopped";
       activity.note(sessionId, threadId, event);
-      if (event.type === "approval") askedBy.set(event.approvalId, { sessionId, threadId });
+      if (event.type === "approval") askedBy.set(event.approvalId, { sessionId, threadId, tool: event.tool });
       if (event.type === "approval-answer") askedBy.delete(event.approvalId);
       const stored = store.addEvent(sessionId, threadId, event);
       if (open) write(`${JSON.stringify(stored)}\n`);
@@ -336,6 +342,8 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
         agents: loadAgentSettings(agentsFile),
         media: media.service,
         permissions: permissions.choices(),
+        mode: (threadId) => store.modeOf(sessionId, threadId),
+        chatTools: chatTools.get(sessionId) ?? chatTools.set(sessionId, new Set()).get(sessionId)!,
         held: quota.held,
         switchTo,
         contenders,
@@ -1355,9 +1363,28 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
       case "GET sessions":
         return sendJson(response, 200, store.sessions());
       case "POST sessions": {
-        const { projectId = null } = await readBody(request);
+        const { projectId = null, mode = permissions.settings().mode } = await readBody(request);
         if (projectId !== null && !store.project(String(projectId))) throw new HttpError(404, "unknown project");
-        return sendJson(response, 201, store.createSession(projectId === null ? null : String(projectId)));
+        if (!isMode(mode)) throw new HttpError(400, "unknown permission mode");
+        return sendJson(response, 201, store.createSession(projectId === null ? null : String(projectId), mode));
+      }
+      case "POST sessions/:id/mode": {
+        session(id!);
+        if (store.isBot(id!)) throw new HttpError(400, "Tandem Bot has rules of its own instead of a mode");
+        const { mode, threadId } = await readBody(request);
+        if (threadId === undefined) {
+          if (!isMode(mode)) throw new HttpError(400, "unknown permission mode");
+          store.setMode(id!, mode);
+        } else {
+          if (!isMode(mode) && mode !== null) throw new HttpError(400, "unknown permission mode");
+          if (!store.threads(id!).some((thread) => thread.id === threadId)) throw new HttpError(404, "unknown thread");
+          store.setThreadMode(String(threadId), mode);
+        }
+        // What is already waiting is what Bypass was turned on for.
+        for (const [approvalId, by] of askedBy) {
+          if (by.sessionId === id && bypassed.has(by.tool) && store.modeOf(id, by.threadId) === "bypass") approvals.get(approvalId)?.answer("once");
+        }
+        return sendJson(response, 200, { ok: true });
       }
       case "GET sessions/:id":
         return sendJson(response, 200, {

@@ -1,5 +1,5 @@
 import type { Project, SessionSummary, StoredEvent } from "@tandem/store";
-import type { Artifact, Home, Quota, QuotaReading } from "@tandem/core";
+import type { Artifact, Home, PermissionMode, Quota, QuotaReading } from "@tandem/core";
 import { ArrowDown, ArrowLeft, ChevronDown, LoaderCircle, MessageCircle, PanelLeft, PanelRight, Search, Shield } from "@wonderblok/icons/react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { type HatName, shouldTell } from "@tandem/core";
@@ -86,6 +86,12 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
   const [queue, setQueue] = useState(noQueue);
   // Threads can go on after the turn that started them has ended.
   const [background, setBackground] = useState<Background | undefined>();
+  // The chat on screen, and those of its threads that have a mode of their own. Undefined until the daemon has said.
+  const [chatMode, setChatMode] = useState<PermissionMode>();
+  const [threadModes, setThreadModes] = useState<Record<string, PermissionMode>>({});
+  // What a new chat starts in, and what was picked for this one before it exists.
+  const [usualMode, setUsualMode] = useState<PermissionMode>("manual");
+  const [draftMode, setDraftMode] = useState<PermissionMode>();
   const working = Boolean(background && background.running.length + background.waiting.length > 0);
   const [error, setError] = useState("");
   const [panel, setPanel] = useState(true);
@@ -165,6 +171,9 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
     setReadUpTo(null);
     setRunning(false);
     setBackground(undefined);
+    setChatMode(undefined);
+    setThreadModes({});
+    setDraftMode(undefined);
     setStreaming(false);
     setQueue(noQueue);
     setThreadId(null);
@@ -183,6 +192,8 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
       setBackground(state.background);
       setQueue(state.queue);
       setAtBot(state.bot);
+      setChatMode(state.mode);
+      setThreadModes(Object.fromEntries(state.threads.flatMap((each) => (each.mode ? [[each.id, each.mode]] : []))));
     },
     [client],
   );
@@ -198,6 +209,23 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
   useEffect(() => {
     if (!settings) client.model().then((found) => (setModel(found.model), setStanding(found.coordinator ?? found.model)), fail);
   }, [client, settings]);
+  useEffect(() => {
+    if (!settings) client.permissions().then((found) => setUsualMode(found.mode), fail);
+  }, [client, settings, fail]);
+  const mode = sessionId ? (chatMode ?? sessions.find((each) => each.id === sessionId)?.mode ?? usualMode) : (draftMode ?? usualMode);
+  /** `threadId`: only that thread, and null for it to follow the chat again. A chat that does not exist yet is made with what was picked. */
+  const changeMode = async (next: PermissionMode | null, thread?: string) => {
+    const id = shown.current;
+    if (!id) return setDraftMode(next!);
+    setError("");
+    try {
+      await client.setMode(id, next, thread);
+      // Read back rather than assumed. It also shows what a switch to Bypass has just answered.
+      await catchUp(id);
+    } catch (cause) {
+      fail(cause);
+    }
+  };
   const [runtimes, setRuntimes] = useState<RuntimeChoice[]>([]);
   // Read again when a run starts or ends, when an agent reports its window, and after Settings.
   const [quota, setQuota] = useState<Quota>();
@@ -268,8 +296,10 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
       clear?.();
       let id = shown.current;
       if (!id) {
-        ({ id } = await client.createSession(projectId));
+        const made = await client.createSession(projectId, draftMode);
+        ({ id } = made);
         show(id);
+        setChatMode(made.mode);
       }
       setRunning(true);
       setStreaming(true);
@@ -669,6 +699,8 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
         onQueue={sessionId && !atBot ? (text, files, clear) => enqueue(aboutLine(text), files, said(clear)) : undefined}
         held={queue.held !== false && queue.items.length > 0}
         context={view.context}
+        // The bot has rules of its own.
+        permission={atBot ? undefined : { mode, usual: usualMode, onMode: (next) => void changeMode(next), onSettings: () => setSettings({ projectId: null }) }}
         onStop={() => void client.cancel(sessionId!).then(reread, fail)}
       />
     </div>
@@ -868,6 +900,9 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
       onOpen={(id, app) => void client.openWorktree(id, app).catch(fail)}
       onRemove={(id) => void client.removeWorktree(id).then(reread, fail)}
       background={background}
+      chatMode={mode}
+      threadModes={threadModes}
+      onMode={(id, next) => void changeMode(next, id)}
       onStop={(id) => void client.stopThread(id).then(reread, fail)}
       findings={view.items.filter((item): item is FindingItem => item.kind === "finding")}
       onPause={(id, paused) => void client.pauseThread(id, paused).then(reread, fail)}

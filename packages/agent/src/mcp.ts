@@ -234,6 +234,8 @@ export type McpRequest = {
   reason: string;
   /** Aborted when the call is no longer waited for, which answers it. */
   signal?: AbortSignal;
+  /** The tool of this exact definition of the server, for what is allowed for a whole chat. Absent where every call asks. */
+  key?: string;
   /** Saves "always for this server". Absent where no rule can be made. */
   remember?: (origin: string) => void;
 };
@@ -355,7 +357,7 @@ export async function openMcp(
                     const remember = rules && ((origin: string) => rules.add(key, label, origin));
                     // Given up while the server was starting: nothing is asked, as nobody would answer it.
                     signal.throwIfAborted();
-                    if (!(await ask({ server: label, tool: visible(tool.name), args, preview, reason, signal, ...(remember ? { remember } : {}) }))) {
+                    if (!(await ask({ server: label, tool: visible(tool.name), args, preview, reason, signal, ...(askAll || options.askReads || server.scope === "repo" ? {} : { key: `${serverKey(server)}\n${tool.name}` }), ...(remember ? { remember } : {}) }))) {
                       throw new Error("the user did not allow this");
                     }
                     signal.throwIfAborted();

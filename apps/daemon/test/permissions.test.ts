@@ -102,10 +102,20 @@ describe("permissions", () => {
   it("applies a choice made stricter to a turn already running", () => {
     const { service } = setup();
     const running = service.choices();
-    service.save({ trustedWrites: "ask" });
-    expect(running.trustedWrites).toBe("ask");
+    service.save({ mode: "manual" });
+    expect(running.mode).toBe("manual");
     // A copy keeps the choices: a missing one would fall back to allowing.
-    expect({ ...running }).toEqual({ ...defaultPermissions, trustedWrites: "ask" });
+    expect({ ...running }).toEqual({ ...defaultPermissions, mode: "manual" });
+  });
+
+  it("starts new chats in Auto, and in Manual for a user who had asked for every write", () => {
+    const { service, file } = setup(false);
+    expect(service.settings().mode).toBe("auto");
+    writeFileSync(file, JSON.stringify({ trustedWrites: "ask" }));
+    expect(service.settings().mode).toBe("manual");
+    expect(service.save({ mode: "bypass" })!.mode).toBe("bypass");
+    expect(service.settings().mode).toBe("bypass");
+    expect(service.save({ mode: "yolo" })).toBeNull();
   });
 
   it("forgets yesterday's allowance", () => {

@@ -5,7 +5,7 @@ import path from "node:path";
 import { Readable, Writable } from "node:stream";
 import { client, ndJsonStream, PROTOCOL_VERSION, type RequestPermissionRequest, type RequestPermissionResponse } from "@agentclientprotocol/sdk";
 import type { Answer, AgentEvent, Tool } from "@tandem/core";
-import { agentProfile, commandEnvironment, isDenied, isNeverRead, type Policy, redact } from "@tandem/tools";
+import { agentProfile, commandEnvironment, decideAgent, isDenied, isNeverRead, type Policy, redact } from "@tandem/tools";
 import { serveTools } from "./mcp-proxy.ts";
 import { killTree, visible } from "./process.ts";
 import { quotaWindows } from "./quota.ts";
@@ -322,11 +322,14 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
     if (files.some((file) => isNeverRead(file) || isDenied(policy, file))) return answer("reject_once");
     if (!options.edits && changing.has(toolCall.kind ?? "")) return answer("reject_once");
     if (options.brokered && ownTools.has(toolCall.kind)) return answer("reject_once");
+    const command = commandLine(toolCall, cwd, secrets);
+    const other = (toolCall.kind ?? "other") === "other";
+    const verdict = decideAgent({ kind: toolCall.kind, files, command, cwd, tandemTool: other && (options.brokered === true || /^mcp__tandem__/.test(toolCall.title ?? "")) }, policy).kind;
+    if (verdict !== "ask") return answer(verdict === "allow" ? "allow_once" : "reject_once");
     const preview = describe(toolCall, secrets);
     if (preview.length > maxPreview) return answer("reject_once");
     const key = JSON.stringify([toolCall.kind, files, preview]);
     if (!allowed.has(key)) {
-      const command = commandLine(toolCall, cwd, secrets);
       const said = !options.approve ? "deny" : await options.approve({ title: visible(hidden(toolCall.title ?? "an action")), path: files[0] ?? cwd, preview, ...(command ? { command } : {}) });
       if (said === "deny") return answer("reject_once");
       if (said === "turn") allowed.add(key);

@@ -1,12 +1,12 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { defaultGuard, defaultPermissions, heldBack, type ModelProvider, type Permissions, type PermissionSettings, type QuotaGuard, type Spend } from "@tandem/core";
+import { defaultGuard, defaultPermissions, heldBack, permissionModes, type ModelProvider, type Permissions, type PermissionSettings, type QuotaGuard, type Spend } from "@tandem/core";
 import type { Store } from "@tandem/store";
 
 /** `limitSpend` is absent until the user touches the switch: the limit is off until the user sets an amount and turns it on. */
 type Saved = Omit<PermissionSettings, "limitSpend"> & { limitSpend?: boolean; extra?: { day: string; usd: number } };
 
 const choices = {
-  trustedWrites: ["allow", "ask"],
+  mode: permissionModes,
   outsideWrites: ["ask", "never"],
   commands: ["ask", "never"],
   network: ["ask", "never"],
@@ -42,7 +42,9 @@ export function createPermissions({ file, store }: PermissionOptions) {
     // A broken file is an error: defaults could be more permissive than what was saved.
     let saved: Saved | null = null;
     try {
-      saved = checked({ ...defaults, ...(JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>) });
+      const kept = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+      // Before there were modes, asking before every write was a choice of its own.
+      saved = checked({ ...defaults, ...(kept["trustedWrites"] === "ask" ? { mode: "manual" } : {}), ...kept });
     } catch {
       // Not JSON: the same error, so the file to fix is named.
     }

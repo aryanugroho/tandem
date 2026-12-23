@@ -92,7 +92,7 @@ function fetchBytes(route: string) {
       .end();
   });
 }
-const newSession = async (projectId: string | null = null) => (await call("/sessions", { body: { projectId } })).body.id as string;
+const newSession = async (projectId: string | null = null, mode = "auto") => (await call("/sessions", { body: { projectId, mode } })).body.id as string;
 const until = async (check: () => Promise<boolean>) => {
   while (!(await check())) await new Promise((resolve) => setTimeout(resolve, 5));
 };
@@ -218,7 +218,7 @@ describe("turns", () => {
     const id = await newSession();
     const stream = await call(`/sessions/${id}/messages`, { body: { text: "hi" } });
     expect(stream.body.map((line: any) => line.event.type)).toEqual(["user", "context", "text", "done"]);
-    expect((await call("/sessions")).body).toContainEqual({ id, projectId: null, title: "hi" });
+    expect((await call("/sessions")).body).toContainEqual({ id, projectId: null, title: "hi", mode: "auto" });
     const state = (await call(`/sessions/${id}`)).body;
     expect(state.running).toBe(false);
     expect(state.messages).toHaveLength(2);
@@ -389,11 +389,49 @@ describe("turns", () => {
     expect((await eventsOf(id)).at(-1)!.event.type).toBe("undone");
     expect((await call(`/checkpoints/${checkpoint}/undo`, { method: "POST" })).status).toBe(404);
   });
+  it("starts a chat in its mode, switches it and its threads, and answers what waits when Bypass is turned on", async () => {
+    const setMode = (id: string, body: object) => call(`/sessions/${id}/mode`, { body });
+    expect((await call("/sessions", { body: {} })).body.mode).toBe("auto");
+    expect((await call("/sessions", { body: { mode: "yolo" } })).status).toBe(400);
+    const bot = (await call("/bot-session", { body: {} })).body.id;
+    expect((await setMode(bot, { mode: "bypass" })).status).toBe(400);
+
+    const folder = (await call("/projects", { body: { name: "modes", folders: [{ path: project, trusted: true }] } })).body.id as string;
+    const id = await newSession(folder, "manual");
+    const echo: ModelEvent = { type: "tool-call", call: { id: "r", name: "run_command", input: { argv: ["/bin/echo", "x"] } } };
+    const threads: ModelEvent = { type: "tool-call", call: { id: "p", name: "start_threads", input: { tasks: [{ title: "Echo", brief: "b", edits: true }] } } };
+    reply([threads], [echo], [{ type: "text", text: "thread done" }], [echo]);
+    const done = call(`/sessions/${id}/messages`, { body: { text: "go" } });
+    const pending = async () => (await call(`/sessions/${id}`)).body.pending as string[];
+    await until(async () => (await pending()).length === 1);
+    const [planId] = await pending();
+    // A plan is not a permission: no mode answers it.
+    expect((await setMode(id, { mode: "bypass" })).status).toBe(200);
+    expect(await pending()).toEqual([planId]);
+    await setMode(id, { mode: "manual" });
+    await call(`/approvals/${planId}`, { body: { approved: true } });
+    await until(async () => (await pending()).length === 1 && (await pending())[0] !== planId);
+    const threadId = (await call(`/sessions/${id}`)).body.threads[0].id;
+    expect((await setMode(id, { mode: "yolo" })).status).toBe(400);
+    expect((await setMode(id, { mode: null })).status).toBe(400);
+    expect((await setMode(id, { threadId, mode: "yolo" })).status).toBe(400);
+    expect((await setMode(id, { threadId: "nope", mode: "auto" })).status).toBe(404);
+    // The thread keeps asking while it has a mode of its own.
+    await setMode(id, { threadId, mode: "manual" });
+    await setMode(id, { mode: "bypass" });
+    expect(await pending()).toHaveLength(1);
+    expect((await call(`/sessions/${id}`)).body).toMatchObject({ mode: "bypass", threads: [{ mode: "manual" }] });
+    await setMode(id, { threadId, mode: null });
+    const events = (await done).body as any[];
+    expect(events.filter((entry) => entry.event.type === "approval")).toHaveLength(1);
+    expect(events.flatMap((entry) => (entry.event.type === "approval-answer" ? [entry.event.answer] : []))).toEqual(["once"]);
+  });
+
   it("saves only an allowed command as a rule, and asks again once files have changed", async () => {
     const folder = path.join(root, "ruled");
     mkdirSync(folder);
     const created = (await call("/projects", { body: { name: "ruled", folders: [{ path: folder, trusted: true }] } })).body;
-    const id = await newSession(created.id);
+    const id = await newSession(created.id, "manual");
     const run = (argv: string[], network = false) => ({ type: "tool-call" as const, call: { id: argv.join(), name: "run_command", input: { argv, network } } });
     const write = { type: "tool-call" as const, call: { id: "w", name: "write_file", input: { path: "note.txt", content: "x" } } };
 
@@ -432,8 +470,8 @@ describe("turns", () => {
     expect(quiet.approvals).toEqual([]);
     expect((await rules())[0]).toMatchObject({ stale: false, uses: 1 });
 
-    const changed = await turn(id, [true], write, run(["/usr/bin/true"]));
-    expect(changed.approvals).toHaveLength(1);
+    const changed = await turn(id, [true, true], write, run(["/usr/bin/true"]));
+    expect(changed.approvals).toHaveLength(2);
 
     // A rule saved from a thread says which one.
     const plan = { type: "tool-call" as const, call: { id: "p", name: "start_threads", input: { tasks: [{ title: "Lint", brief: "b", edits: true }] } } };
@@ -449,7 +487,7 @@ describe("turns", () => {
     await threaded;
     expect((await save(answered[1]!)).body.origin).toBe("Lint");
 
-    const loose = await newSession();
+    const loose = await newSession(null, "manual");
     const outside = await turn(loose, [true], run(["/usr/bin/true"]));
     const refused = await save(outside.asked[0]!, loose);
     expect([refused.status, refused.body.error]).toEqual([400, expect.stringContaining("project")]);
@@ -731,7 +769,7 @@ describe("threads in the background", () => {
     const writers = (...titles: string[]): ModelEvent[] => [{ type: "tool-call", call: { id: "1", name: "start_threads", input: { tasks: titles.map((title) => ({ title, brief: "b", edits: true })) } } }];
     const folder = (await call("/projects", { body: { name: "bg", folders: [{ path: project, trusted: true }] } })).body.id as string;
     const run = scripted([writers("Ask"), text("Started."), text("Done.")], asks);
-    const id = await newSession(folder);
+    const id = await newSession(folder, "manual");
     await begin(id);
     await until(async () => (await pending(id)).length === 1);
     const { background } = (await call(`/sessions/${id}`)).body;
@@ -744,7 +782,7 @@ describe("threads in the background", () => {
     await until(async () => !(await call(`/sessions/${id}`)).body.working);
 
     const again = scripted([writers("Ask"), text("Started.")], asks);
-    const other = await newSession(folder);
+    const other = await newSession(folder, "manual");
     await begin(other);
     await until(async () => (await pending(other)).length === 1);
     await call(`/sessions/${other}/cancel`, { method: "POST" });
@@ -778,7 +816,7 @@ describe("threads in the background", () => {
     daemon = other;
     try {
       const created = (await call("/projects", { body: { name: "stopper", folders: [{ path: project, trusted: true }] } })).body.id as string;
-      const id = await newSession(created);
+      const id = await newSession(created, "manual");
       await begin(id);
       await until(async () => (await call(`/sessions/${id}`)).body.pending.length === 1);
       await other.stop();

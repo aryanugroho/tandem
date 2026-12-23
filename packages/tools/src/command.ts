@@ -14,8 +14,8 @@ export type CommandOptions = {
   /** Resolves false when the user says no. */
   approve(request: ApprovalRequest): Promise<boolean>;
   timeoutMs?: number;
-  /** A saved rule let this command run without asking. */
-  used?(argv: string[]): void;
+  /** This command runs without asking: a saved rule covers it, or the mode does. */
+  unasked?(argv: string[], by: "rule" | "mode"): void;
   /** The program that applies the profile. Only tests replace it. */
   sandbox?: string;
 };
@@ -116,20 +116,21 @@ export function commandTool(role: Role, policy: Policy, cwd: string, options: Co
       if (network && policy.asks?.network === "never") throw new Error("network for commands is turned off in Settings");
       const shown = showCommand(argv);
       if (shown.length > maxShown) throw new Error("the command is too long to show for approval; put it in a script file");
-      if (decision.kind === "ask" || network) {
+      const at = decision.path!;
+      if (decision.kind === "ask" || (network && policy.mode?.() !== "bypass")) {
         const reason = network ? "it needs the network" : (decision as { reason: string }).reason;
         // The preview is what gets approved, so it says whether the network is included.
         const preview = `${redact(shown)}${network ? "\n(with network access)" : ""}`;
         // A rule keeps the arguments as they are, so it is not offered for a command that carries a secret.
         const rule = !network && !whyNoRule(argv) && redact(shown) === shown ? { argv } : {};
-        const request = { tool: "run_command", path: decision.path!, reason, preview, ...rule };
+        const request = { tool: "run_command", path: at, reason, preview, ...rule };
         if (!(await approve(request))) throw new Error("the user did not allow this command");
-      } else options.used?.(argv);
+      } else options.unasked?.(argv, decision.byMode || network ? "mode" : "rule");
       const temporary = canonicalPath(mkdtempSync(path.join(tmpdir(), "tandem-command-")));
       try {
         const profile = sandboxProfile(policy, temporary, network);
         const env = commandEnvironment(process.env, temporary);
-        const exit = await execute(sandbox, ["-p", profile, ...argv], decision.path!, env, timeoutMs, signal);
+        const exit = await execute(sandbox, ["-p", profile, ...argv], at, env, timeoutMs, signal);
         const status = exit.timedOut ? `stopped after ${timeoutMs / 1000}s` : `exit code ${exit.code}`;
         const result = `${status}\n${wrapUntrusted(shown, redact(exit.output))}`;
         if (exit.code !== 0) throw new Error(result);
