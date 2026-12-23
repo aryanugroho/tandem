@@ -103,6 +103,8 @@ describe("runAcp", () => {
     const held = () => "held back: full";
     const steps = [limit(info), limit(undefined), { update: { sessionUpdate: "usage_update", used: 1, size: 2 } }, call("completed"), { say: "after" }];
     const { events, said, last } = await run(steps, { held });
+    // The same numbers three times are one reading; what the context holds comes with or without a plan window.
+    expect(events.filter((event) => event.type === "context-use")).toEqual([{ type: "context-use", used: 1, size: 2 }]);
     expect(events.filter((event) => event.type === "quota")).toEqual([
       { type: "quota", agent: "Fake", windows: [{ kind: "five_hour", used: 0.96, resetsAt: 2051222400_000, blocked: false }] },
     ]);
