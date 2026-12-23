@@ -9,6 +9,7 @@ import { agentProfile, commandEnvironment, isDenied, isNeverRead, type Policy, r
 import { serveTools } from "./mcp-proxy.ts";
 import { killTree, visible } from "./process.ts";
 import { quotaWindows } from "./quota.ts";
+import { tokenPipe } from "./token-pipe.ts";
 
 /** An agent with its own tools, run through the Agent Client Protocol. */
 export type Runtime = {
@@ -80,12 +81,12 @@ export const runtimes = {
     cli: { variable: "CLAUDE_CODE_EXECUTABLE", command: "claude" },
     // No settings files or MCP config: a repository's could allow its own commands. Tandem sends the instructions itself.
     meta: { claudeCode: { options: { settingSources: [], strictMcpConfig: true, allowDangerouslySkipPermissions: false } } },
-    // The scrub keeps the sign-in out of the commands, hooks and servers it starts.
+    // The scrub keeps API keys out of the commands, hooks and servers it starts.
     env: { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1" },
     locked: ["settings.json", "settings.local.json", "CLAUDE.md", "hooks", "agents", "commands", "skills", "plugins", "rules", "output-styles"],
     moveWith: { variable: "CLAUDE_CONFIG_DIR" },
     // Its sandbox keeps the Keychain closed, where Claude could not save a sign-in at all, so it gets a long-lived token.
-    tokenVariable: "CLAUDE_CODE_OAUTH_TOKEN",
+    tokenVariable: "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR",
     securityTool: false,
   },
   codex: {
@@ -218,6 +219,12 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
     yield { type: "failed", reason: `${runtime.name} is not signed in. Sign in under Settings > Providers.` };
     return;
   }
+  const installed = runtime.cli && findProgram(runtime.cli.command, env);
+  // Its sign-in is handed to its own CLI, so without that there is no safe way to sign it in.
+  if (runtime.token && !installed) {
+    yield { type: "failed", reason: `${runtime.name} needs ${runtime.cli?.command ?? "its own CLI"}, which is not installed.` };
+    return;
+  }
   const temporary = mkdtempSync(path.join(tmpdir(), "tandem-agent-"));
   const own = runtime.fresh ? path.join(temporary, "home") : runtime.profile;
   // The agent can write inside its profile but not replace it, so a link here was never its doing to follow.
@@ -238,14 +245,19 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
   const hidden = (text: string) => redact(text, secrets);
   const environment: NodeJS.ProcessEnv = { ...commandEnvironment(env, temporary), ...runtime.env };
   environment["PATH"] = `${environment["PATH"]}:${path.join(env["HOME"] ?? homedir(), ".local/bin")}`;
-  if (runtime.token) environment[runtime.tokenVariable!] = runtime.token;
-  const installed = runtime.cli && findProgram(runtime.cli.command, env);
   if (installed) environment[runtime.cli!.variable] = installed;
+  const handed = runtime.token ? tokenPipe(path.dirname(runtime.profile), runtime.token) : undefined;
+  if (handed) {
+    environment[runtime.tokenVariable!] = "3";
+    environment["TANDEM_TOKEN_PIPE"] = handed.pipe;
+    environment["TANDEM_CLI"] = installed!;
+    environment[runtime.cli!.variable] = handed.wrapper;
+  }
   const { moveWith } = runtime;
   if ("variable" in moveWith) environment[moveWith.variable] = own;
   else args.push(moveWith.flag, own);
 
-  const profile = agentProfile(policy, temporary, { ...runtime, profile: own }, env["HOME"] ?? homedir());
+  const profile = agentProfile(policy, temporary, { ...runtime, profile: own, ...(handed ? { readable: handed.folder } : {}) }, env["HOME"] ?? homedir());
   const child = spawn(sandbox, ["-p", profile, program, ...args], { cwd, env: environment, detached: true, stdio: "pipe" });
   let errors = "";
   child.stderr.on("data", (chunk: Buffer) => (errors = (errors + chunk.toString()).slice(-2000)));
@@ -328,6 +340,7 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
     }
     const calls = new Map<string, { name: string; started: number; kind?: string | undefined; files?: string[] }>();
     const turn = session.prompt(options.prompt);
+    let filled = "";
     const failed = turn.then(() => new Promise<never>(() => {}));
     failed.catch(() => {});
     for (;;) {
@@ -354,6 +367,12 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
       if (update.sessionUpdate === "usage_update") {
         const windows = quotaWindows(update._meta?.["_claude/rateLimit"]);
         if (windows.length) yield { type: "quota", agent: runtime.name, windows };
+        // Sent again and again while nothing moves, so only a change is kept.
+        const { used, size } = update;
+        if (size > 0 && filled !== `${used}/${size}`) {
+          filled = `${used}/${size}`;
+          yield { type: "context-use", agent: runtime.name, used, size };
+        }
       }
       if (update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update") {
         const { toolCallId, status } = update;
@@ -401,6 +420,7 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
     connection.close();
     stop();
     await exited;
+    handed?.close();
     rmSync(temporary, { recursive: true, force: true });
   }
 }

@@ -1,5 +1,5 @@
 // A stand-in agent for tests. It does what the line starting with "@@" in the prompt says.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { renameSync, writeFileSync } from "node:fs";
 import { Readable, Writable } from "node:stream";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
@@ -13,6 +13,8 @@ type Step = {
   offer?: string[];
   write?: { path: string; text: string };
   env?: string;
+  /** Starts the CLI named by this variable on its sign-in descriptor, as the adapter starts Claude; says what it read. */
+  signIn?: string;
   move?: { from: string; to: string };
   stop?: string;
   /** Fails the prompt with this error data. */
@@ -96,6 +98,10 @@ agent({ name: "fake" })
       }
       if (step.update) await send(step.update);
       if (step.model) await say(`model=${chosen} `);
+      if (step.signIn) {
+        const read = spawnSync(process.env[step.signIn]!, ["/dev/fd/3"]).stdout;
+        await say(`got=${read.toString("base64")} env=${Buffer.from(JSON.stringify(process.env)).toString("base64")} `);
+      }
       if (step.env !== undefined) await say(`${step.env}=${process.env[step.env] ?? ""} meta=${JSON.stringify(meta)}`);
       if (step.write) {
         try {

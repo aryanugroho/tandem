@@ -112,7 +112,12 @@ export function createClient(daemon: Connection, fetcher: typeof fetch = fetch) 
     /** A folder the user picked themselves, so agents may read and trust it. */
     addProject: (name: string, path: string) =>
       json<Project>("/projects", { name, folders: [{ path, access: "rw", trusted: true }] }),
-    session: (id: string) => json<{ running: boolean; working?: boolean; background?: Background; messages: Message[]; bot: boolean }>(`/sessions/${id}`),
+    session: (id: string) => json<{ running: boolean; working?: boolean; background?: Background; messages: Message[]; bot: boolean; queue: Queue }>(`/sessions/${id}`),
+    /** Keeps a message written while the coordinator is busy; it goes when the coordinator is free. */
+    queueMessage: (id: string, text: string, runtime?: string, model?: string, attachments?: string[]) => json<{ id: string }>(`/sessions/${id}/queue`, { text, runtime, model, attachments }),
+    editQueued: (id: string, item: string, text: string) => json(`/sessions/${id}/queue-edit`, { id: item, text }),
+    removeQueued: (id: string, item: string) => json(`/sessions/${id}/queue-remove`, { id: item }),
+    resumeQueue: (id: string) => json(`/sessions/${id}/queue-resume`, {}),
     botSession: (projectId: string | null) => json<Session>("/bot-session", { projectId }),
     watches: () => json<WatchView[]>("/watches"),
     createWatch: (watch: WatchDraft) => json<WatchView>("/watches", watch),
@@ -235,6 +240,9 @@ export function createClient(daemon: Connection, fetcher: typeof fetch = fetch) 
       stream(`/sessions/${id}/continue`, { runtime, model, from }, onEvent),
   };
 }
+
+/** Messages waiting for the coordinator, oldest first. `held` says why none of them goes until resumed. */
+export type Queue = { held: false | "stopped" | "failed" | "removed"; items: { id: string; text: string }[] };
 
 /** The threads of plans that run after their turn: who runs, who waits for a free place, and how many places there are. */
 export type Background = {

@@ -1,9 +1,14 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, statfsSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { addWorktree, commandTool, commitPatch, commitSummary, commitWorktree, decide, type Policy, removeWorktree, sandboxProfile, type Worktree } from "../src/index.ts";
+
+vi.mock("node:fs", async (actual) => {
+  const fs = await actual<typeof import("node:fs")>();
+  return { ...fs, statfsSync: vi.fn(fs.statfsSync) };
+});
 
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "tandem-worktree-")));
 const at = (...parts: string[]) => path.join(root, ...parts);
@@ -50,6 +55,96 @@ describe("worktrees", () => {
     expect(await reason("b".repeat(40))).toContain("not in the repository");
     expect(await reason("HEAD")).toContain("not in the repository");
     expect(await reason("--help")).toContain("not in the repository");
+  });
+
+  /** A repository with packages installed, as a package manager leaves them. */
+  function installed(name: string) {
+    const repo = repository(name);
+    const write = (file: string, content: string) => {
+      mkdirSync(path.dirname(path.join(repo, file)), { recursive: true });
+      writeFileSync(path.join(repo, file), content);
+    };
+    write(".gitignore", "node_modules/\n.env\n");
+    write("pkg/index.js", "module.exports = 1;");
+    git(repo, "add", ".");
+    git(repo, "commit", "-qm", "two");
+    write("node_modules/dep/index.js", "original");
+    write("pkg/node_modules/nested/index.js", "nested");
+    write("gone/node_modules/other/index.js", "other");
+    write(".env", "TOKEN=secret");
+    return { repo, write };
+  }
+
+  it("gets the installed packages as clones, with links kept inside it", async () => {
+    const { repo } = installed("packages");
+    const link = (name: string, target: string) => symlinkSync(target, path.join(repo, "node_modules", name));
+    link("relative", "dep");
+    link("own", "../pkg");
+    link("absolute", path.join(repo, "node_modules", "dep"));
+    link("dangling", path.join(repo, "not-built"));
+    link("elsewhere", at("Tandem"));
+    const worktree = (await made("packages", repo)) as Worktree & { missing?: string };
+    expect(worktree.missing).toBeUndefined();
+    const inTree = (...parts: string[]) => path.join(worktree.path, ...parts);
+    expect(readFileSync(inTree("pkg/node_modules/nested/index.js"), "utf8")).toBe("nested");
+    expect(readlinkSync(inTree("node_modules/relative"))).toBe("dep");
+    expect(realpathSync(inTree("node_modules/own"))).toBe(inTree("pkg"));
+    expect(realpathSync(inTree("node_modules/absolute"))).toBe(inTree("node_modules/dep"));
+    expect(readlinkSync(inTree("node_modules/dangling"))).toBe("../not-built");
+    expect(readlinkSync(inTree("node_modules/elsewhere"))).toBe(at("Tandem"));
+    // A write there stays there.
+    writeFileSync(inTree("node_modules/absolute/index.js"), "changed");
+    expect(readFileSync(path.join(repo, "node_modules/dep/index.js"), "utf8")).toBe("original");
+    // Not a package folder, and not in this commit.
+    expect(existsSync(inTree(".env"))).toBe(false);
+    expect(existsSync(inTree("gone"))).toBe(false);
+    // Nothing of it is committed, and the checkout can still be taken away.
+    expect(await commitWorktree(worktree, "nothing")).toBeNull();
+    await removeWorktree(worktree);
+    expect(existsSync(worktree.path)).toBe(false);
+  });
+
+  it("leaves out packages its commit would not ignore, or would put outside it", async () => {
+    const { repo, write } = installed("unignored");
+    const before = git(repo, "rev-parse", "HEAD~1").trim();
+    const old = (await addWorktree(repo, parent, "old", undefined, undefined, before)) as Worktree;
+    expect(existsSync(path.join(old.path, "node_modules"))).toBe(false);
+    // A branch that made "pkg" a link to the main checkout.
+    git(repo, "checkout", "-qb", "linked");
+    git(repo, "rm", "-rq", "pkg");
+    mkdirSync(at("outside"));
+    rmSync(path.join(repo, "pkg"), { recursive: true, force: true });
+    symlinkSync(at("outside"), path.join(repo, "pkg"));
+    git(repo, "add", "pkg");
+    git(repo, "commit", "-qm", "linked");
+    const linked = git(repo, "rev-parse", "HEAD").trim();
+    rmSync(path.join(repo, "pkg"));
+    git(repo, "checkout", "-qf", "main");
+    write("pkg/node_modules/nested/index.js", "nested");
+    await addWorktree(repo, parent, "linked", undefined, undefined, linked);
+    expect(existsSync(at("outside", "node_modules"))).toBe(false);
+  });
+
+  it("says which packages could not be copied, and leaves no half of them", async () => {
+    const { repo } = installed("unreadable");
+    writeFileSync(path.join(repo, "node_modules", "locked"), "x", { mode: 0o000 });
+    const worktree = (await made("unreadable", repo)) as Worktree & { missing?: string };
+    expect(worktree.missing).toMatch(/^node_modules\/ \(cp: .*Permission denied\)$/);
+    expect(lstatSync(path.join(worktree.path, "node_modules"), { throwIfNoEntry: false })).toBeUndefined();
+    expect(existsSync(path.join(worktree.path, "pkg/node_modules/nested/index.js"))).toBe(true);
+  });
+
+  it("does not copy them where they cannot be cloned", async () => {
+    const { repo } = installed("elsewhere");
+    vi.mocked(statfsSync).mockReturnValueOnce({ type: -1 } as ReturnType<typeof statfsSync>);
+    const worktree = (await made("elsewhere", repo)) as Worktree & { missing?: string };
+    expect(worktree.missing).toContain("APFS");
+    expect(existsSync(path.join(worktree.path, "node_modules"))).toBe(false);
+    // Anything else going wrong there is said too, and the thread still gets its checkout.
+    vi.mocked(statfsSync).mockImplementationOnce(() => {
+      throw new Error("statfs broke");
+    });
+    expect(((await made("elsewhere-again", repo)) as Worktree & { missing?: string }).missing).toBe("statfs broke");
   });
 
   it("sums up a commit, binary files counted without lines", async () => {

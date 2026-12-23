@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { start } from "@tandem/daemon";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { type Client, createClient } from "../src/api.ts";
 import { fakeKeychain } from "../../../packages/providers/test/fake-keychain.ts";
 
@@ -194,6 +194,15 @@ describe("the desktop client against a real daemon", () => {
     await client.send(id, "background", () => {});
     expect((await client.session(id)).background).toEqual({ running: [], waiting: [], slots: expect.any(Number) });
   });
+  it("queues a message, and is told when what it changes has gone", async () => {
+    const { id } = await client.createSession(null);
+    expect((await client.queueMessage(id, "hi")).id).toBeTruthy();
+    await expect(client.editQueued(id, "gone", "x")).rejects.toThrow();
+    await expect(client.removeQueued(id, "gone")).rejects.toThrow();
+    await client.resumeQueue(id);
+    await vi.waitFor(async () => expect((await client.session(id)).running).toBe(false));
+  });
+
   it("sets, checks and accepts a goal", async () => {
     const { id } = await client.createSession(null);
     await expect(client.setGoal(id, "")).rejects.toThrow();

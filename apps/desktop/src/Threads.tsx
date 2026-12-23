@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Check, ChevronLeft, CircleAlert, GitBranch, MessageCircle } from "@wonderblok/icons/react";
 import { useState } from "react";
 import type { Background } from "./api.ts";
+import { ContextMeter } from "./Meter.tsx";
 import { BrandMark, modelName, StateIcon, StepRow, stateLabel } from "./parts.tsx";
 import { clock, duration, type FindingItem, type TaskView, type ThreadView, tilde } from "./view.ts";
 
@@ -108,7 +109,7 @@ function OutsideAgent({ thread, name }: { thread: ThreadView; name: string }) {
     "Cost and quota: unknown",
   ];
   return (
-    <div className="flex flex-col gap-space-2">
+    <div className="flex min-w-0 flex-1 flex-col gap-space-2">
       <p className="flex flex-wrap items-center gap-space-2 text-ui-meta text-ink-2">
         {name} · {thread.edits ? "Coder" : "Researcher"} · This Mac · cost unknown
         <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="rounded-radius-full bg-warn-bg px-space-2 font-semibold text-warn-ink">
@@ -296,14 +297,27 @@ function Detail({ thread, model, stoppable, onSelect, onOpen, onRemove, onStop, 
         {stoppable && <ThreadMenu thread={thread} onStop={onStop} onPause={onPause} onCoordinator={onCoordinator} />}
       </header>
       <div className="selectable flex flex-col gap-space-3 overflow-y-auto px-space-4 pb-space-4">
-        {thread.runtime ? (
-          <OutsideAgent thread={thread} name={thread.runtime} />
-        ) : (
-          <p className="flex items-center gap-space-1 text-ui-meta text-ink-2">
-            <BrandMark model={thread.model ?? model} />
-            {modelName(thread.model ?? model)} · {thread.edits ? "Coder" : "Researcher"} · This Mac
-          </p>
-        )}
+        <div className="flex items-start justify-between gap-space-2">
+          {thread.runtime ? (
+            <OutsideAgent thread={thread} name={thread.runtime} />
+          ) : (
+            <p className="flex min-h-[28px] items-center gap-space-1 text-ui-meta text-ink-2">
+              <BrandMark model={thread.model ?? model} />
+              {modelName(thread.model ?? model)} · {thread.edits ? "Coder" : "Researcher"} · This Mac
+            </p>
+          )}
+          {/* An outside agent that has not said yet shows no meter. */}
+          {(!thread.runtime || thread.context) && (
+            <ContextMeter
+              key={thread.id}
+              reading={thread.context ?? null}
+              model={thread.runtime ? (thread.model ?? "") : (thread.model ?? model)}
+              name={thread.runtime ? (thread.model ? modelName(thread.model) : thread.runtime) : modelName(thread.model ?? model)}
+              by={thread.runtime && thread.model ? thread.runtime : undefined}
+              scope="This thread"
+            />
+          )}
+        </div>
         <p className="text-ui-meta text-ink-2">
           {thread.from ? `Took over from ${thread.from}'s thread after your` : "Started by the coordinator from your"} {clock(thread.originAt)} message
         </p>
