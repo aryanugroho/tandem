@@ -302,6 +302,21 @@ describe("Markdown", () => {
     expect(long.textContent).toHaveLength(100_005);
   });
 
+  it("heads the code of an agent with its file or language, marks a change and copies it", async () => {
+    const me = userEvent.setup();
+    const copy = vi.fn(async () => {});
+    vi.spyOn(navigator.clipboard, "writeText").mockImplementation(copy);
+    const said = "```diff src/a.ts\n--- a\n+++ b\n-old\n+new\n+more\n same\n```\n```bash\npnpm test\n```\n```ts\nlet a;\n```\n```\nplain\n```\n| a |\n| - |\n| 1 |";
+    const { container } = render(<Said large text={said} onLink={vi.fn()} />);
+    expect([...container.querySelectorAll(".truncate")].map((each) => each.textContent)).toEqual(["src/a.ts", "Terminal", "ts", "Code"]);
+    expect(screen.getByText("+2")).toBeTruthy();
+    expect(screen.getByText("−1")).toBeTruthy();
+    expect([...container.querySelectorAll(".bg-ok-bg, .bg-danger-bg")].map((each) => each.textContent)).toEqual(["-old\n", "+new\n", "+more\n"]);
+    await me.click(screen.getAllByRole("button", { name: "Copy code" })[1]!);
+    expect(copy).toHaveBeenCalledWith("pnpm test");
+    expect(container.querySelector("td")!.textContent).toBe("1");
+  });
+
   it("ends a list at an empty last line", () => {
     const { container } = view("- a\n");
     expect(container.querySelectorAll("li")).toHaveLength(1);

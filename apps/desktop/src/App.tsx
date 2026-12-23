@@ -360,7 +360,10 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
     if (atEnd.current && chat.current) chat.current.scrollTop = chat.current.scrollHeight;
     // A small window wraps the chat differently, which moves its end.
   }, [events, compact]);
+  /** Something of the chat is above what shows. */
+  const [above, setAbove] = useState(false);
   const scrolled = (at: HTMLDivElement) => {
+    setAbove(at.scrollTop > 0);
     atEnd.current = at.scrollHeight - at.scrollTop - at.clientHeight < 80;
     setReadUpTo((seen) => (atEnd.current ? null : (seen ?? events.at(-1)?.seq ?? 0)));
   };
@@ -1082,73 +1085,80 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
               {/* Covered rather than removed, so that the chat keeps its place. */}
               <div inert={covered} className="flex min-h-0 flex-1 flex-col">
                 {goal && <GoalStrip goal={goal} busy={running} onCheck={(goalId) => void checkGoal(goalId)} />}
-                <div
-                  ref={chat}
-                  onScroll={({ currentTarget }) => scrolled(currentTarget)}
-                  className={`flex-1 overflow-y-auto pt-space-4 pb-space-4 ${narrow ? "px-space-4" : "px-space-6"}`}
-                >
-                  {atBot && news.length > 0 && <BriefCard cards={news} places={projects} busy={running} onFix={fixCard} onShow={showCard} onDismiss={dismissCard} />}
-                  {atBot && view.items.length === 0 && (
-                    <div className="flex items-center gap-space-2 pt-space-4">
-                      <Companion size={36} playful />
-                      <p>Hand me a task, or ask what happened in your projects.</p>
+                <div className="relative flex min-h-0 flex-1 flex-col">
+                  <div
+                    ref={chat}
+                    onScroll={({ currentTarget }) => scrolled(currentTarget)}
+                    className={`flex-1 overflow-y-auto pt-space-4 pb-space-5 ${narrow ? "px-space-4" : "px-space-6"}`}
+                  >
+                    <div className="mx-auto w-full max-w-[760px]">
+                      {atBot && news.length > 0 && <BriefCard cards={news} places={projects} busy={running} onFix={fixCard} onShow={showCard} onDismiss={dismissCard} />}
+                      {atBot && view.items.length === 0 && (
+                        <div className="flex items-center gap-space-2 pt-space-4">
+                          <Companion size={36} playful />
+                          <p>Hand me a task, or ask what happened in your projects.</p>
+                        </div>
+                      )}
+                      <Transcript
+                        view={view}
+                        speaker={atBot ? "Tandem Bot" : undefined}
+                        client={client}
+                        root={project?.folders[0]?.path}
+                        onDone={reread}
+                        onError={fail}
+                        onReview={setReviewing}
+                        model={model}
+                        running={running}
+                        working={working}
+                        onContinue={(text, agent) => {
+                          // Held work goes on where it was held, whatever the composer showed since.
+                          const on = agent === undefined ? runtime : runtimes.find((each) => each.name === agent)?.id;
+                          if (on === undefined) return fail(new Error(`${agent} has been removed. Add it again, or pick another agent and send a message.`));
+                          setRuntime(on);
+                          void send(text, on);
+                        }}
+                        runtimes={atBot ? [] : runtimes}
+                        onSwitch={(on, from) => {
+                          setRuntime(on);
+                          void send("", on, from);
+                        }}
+                        onLimit={() => setSettings({ projectId: null })}
+                        documents={artifacts.filter((each) => each.tool === "tandem")}
+                        onDocument={(document) => setPreviewing({ path: document.path, projectId: null })}
+                        onLink={(url) => void client.openLink(url).catch(fail)}
+                        opener={opener}
+                        onSources={setSources}
+                        onAnswer={(planId, approved) => void client.approve(planId, approved).catch(fail)}
+                        onEdit={(planId, change) => {
+                          void client.approve(planId, false).catch(fail);
+                          setAfterPlan(`Change the plan: ${change}`);
+                        }}
+                        onDecide={(approvalId, answer) => void client.approve(approvalId, answer).catch(fail)}
+                        onAsk={(askId, text) => void client.answerAsk(askId, text).catch(fail)}
+                        project={project?.name}
+                        projectId={project?.id}
+                        onMore={(text) => void send(text)}
+                        onSaveRule={(approvalId) =>
+                          client.saveRule(sessionId, approvalId).then(
+                            () => true,
+                            (cause) => (fail(cause), false),
+                          )
+                        }
+                        onOpenThread={(id) => {
+                          setReviewing(null);
+                          setPanel(true);
+                          setThreadId(id);
+                          setTab("threads");
+                          setOnThreads(true);
+                        }}
+                      />
                     </div>
-                  )}
-                  <Transcript
-                    view={view}
-                    speaker={atBot ? "Tandem Bot" : undefined}
-                    client={client}
-                    root={project?.folders[0]?.path}
-                    onDone={reread}
-                    onError={fail}
-                    onReview={setReviewing}
-                    model={model}
-                    running={running}
-                    working={working}
-                    onContinue={(text, agent) => {
-                      // Held work goes on where it was held, whatever the composer showed since.
-                      const on = agent === undefined ? runtime : runtimes.find((each) => each.name === agent)?.id;
-                      if (on === undefined) return fail(new Error(`${agent} has been removed. Add it again, or pick another agent and send a message.`));
-                      setRuntime(on);
-                      void send(text, on);
-                    }}
-                    runtimes={atBot ? [] : runtimes}
-                    onSwitch={(on, from) => {
-                      setRuntime(on);
-                      void send("", on, from);
-                    }}
-                    onLimit={() => setSettings({ projectId: null })}
-                    documents={artifacts.filter((each) => each.tool === "tandem")}
-                    onDocument={(document) => setPreviewing({ path: document.path, projectId: null })}
-                    onLink={(url) => void client.openLink(url).catch(fail)}
-                    opener={opener}
-                    onSources={setSources}
-                    onAnswer={(planId, approved) => void client.approve(planId, approved).catch(fail)}
-                    onEdit={(planId, change) => {
-                      void client.approve(planId, false).catch(fail);
-                      setAfterPlan(`Change the plan: ${change}`);
-                    }}
-                    onDecide={(approvalId, answer) => void client.approve(approvalId, answer).catch(fail)}
-                    onAsk={(askId, text) => void client.answerAsk(askId, text).catch(fail)}
-                    project={project?.name}
-                    projectId={project?.id}
-                    onMore={(text) => void send(text)}
-                    onSaveRule={(approvalId) =>
-                      client.saveRule(sessionId, approvalId).then(
-                        () => true,
-                        (cause) => (fail(cause), false),
-                      )
-                    }
-                    onOpenThread={(id) => {
-                      setReviewing(null);
-                      setPanel(true);
-                      setThreadId(id);
-                      setTab("threads");
-                      setOnThreads(true);
-                    }}
-                  />
+                  </div>
+                  {/* What scrolls away fades out under the edge, so it is clear that there is more. */}
+                  {above && <div data-testid="more-above" className="pointer-events-none absolute inset-x-0 top-0 h-[56px] bg-linear-to-b from-ground to-surface-0" />}
+                  {readUpTo !== null && <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[56px] bg-linear-to-t from-ground to-surface-0" />}
                 </div>
-                <div className={`relative flex flex-col items-start gap-space-2 pb-space-4 ${narrow ? "px-space-4" : "px-space-6"}`}>
+                <div className={`relative pb-space-4 ${narrow ? "px-space-4" : "px-space-6"}`}>
                   {readUpTo !== null && (
                     <button
                       type="button"
@@ -1160,39 +1170,41 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
                       {unread > 0 && <span className="text-ui-meta font-normal text-ink-2">{unread} new</span>}
                     </button>
                   )}
-                  {!covered && alert}
-                  {running && (
-                    <p role="status" className="flex h-[26px] items-center gap-space-2 rounded-radius-full bg-bg px-space-3 text-ui-small">
-                      <LoaderCircle size={12} className="animate-[spin_3.2s_linear_infinite] text-accent" aria-hidden="true" />
-                      Working
-                    </p>
-                  )}
-                  {goal && goal.results !== null && !goalSettled(goal) && !(running || working) && (
-                    <GoalCard
-                      goal={goal}
-                      onKeepGoing={(each) =>
-                        void send(
-                          `The goal is not met yet: ${each.text}. Not passing: ${each.checks.flatMap((check, index) => (each.results![index]!.passed ? [] : [`${showCheck(check)} (${each.results![index]!.note})`])).join("; ")}. Keep working until every check passes.`,
-                        )
-                      }
-                      onAccept={(goalId) => void client.acceptGoal(sessionId!, goalId).then(() => catchUp(sessionId!), fail)}
-                    />
-                  )}
-                  {!atBot && (
-                    <NeedsDock
-                      key={sessionId}
-                      needs={needsOf(view, running || working, "Coordinator")}
-                      onSend={(values: Value[]) => {
-                        for (const value of values) {
-                          if (value.type === "approval") void client.approve(value.id, value.answer).catch(fail);
-                          else if (value.type === "ask") void client.answerAsk(value.id, value.text).catch(fail);
-                          else void client.approve(value.id, value.approved).catch(fail);
+                  <div className="mx-auto flex w-full max-w-[760px] flex-col items-start gap-space-2">
+                    {!covered && alert}
+                    {running && (
+                      <p role="status" className="flex h-[26px] items-center gap-space-2 rounded-radius-full bg-bg px-space-3 text-ui-small">
+                        <LoaderCircle size={12} className="animate-[spin_3.2s_linear_infinite] text-accent" aria-hidden="true" />
+                        Working
+                      </p>
+                    )}
+                    {goal && goal.results !== null && !goalSettled(goal) && !(running || working) && (
+                      <GoalCard
+                        goal={goal}
+                        onKeepGoing={(each) =>
+                          void send(
+                            `The goal is not met yet: ${each.text}. Not passing: ${each.checks.flatMap((check, index) => (each.results![index]!.passed ? [] : [`${showCheck(check)} (${each.results![index]!.note})`])).join("; ")}. Keep working until every check passes.`,
+                          )
                         }
-                      }}
-                    />
-                  )}
-                  {foundCard}
-                  {composer}
+                        onAccept={(goalId) => void client.acceptGoal(sessionId!, goalId).then(() => catchUp(sessionId!), fail)}
+                      />
+                    )}
+                    {!atBot && (
+                      <NeedsDock
+                        key={sessionId}
+                        needs={needsOf(view, running || working, "Coordinator")}
+                        onSend={(values: Value[]) => {
+                          for (const value of values) {
+                            if (value.type === "approval") void client.approve(value.id, value.answer).catch(fail);
+                            else if (value.type === "ask") void client.answerAsk(value.id, value.text).catch(fail);
+                            else void client.approve(value.id, value.approved).catch(fail);
+                          }
+                        }}
+                      />
+                    )}
+                    {foundCard}
+                    {composer}
+                  </div>
                 </div>
               </div>
               {covered && (

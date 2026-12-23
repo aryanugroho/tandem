@@ -257,9 +257,10 @@ describe("the app", () => {
     const own = (id: string) => stored({ type: "tool-start", call: { id, name: "read_file", input: { path: "a.ts" } } });
     fake.emit(stored({ type: "context", files: ["/Users/me/code/tandem/AGENTS.md"] }), own("o1"));
     expect(within(screen.getByRole("group", { name: "Instructions" })).getByText("tandem/AGENTS.md")).toBeTruthy();
-    expect(screen.getByText("· running")).toBeTruthy();
-    fake.emit(stored({ type: "tool-end", callId: "o1", name: "read_file", isError: false, durationMs: 7 }));
-    expect(screen.getByText("· 7 ms")).toBeTruthy();
+    const reading = within(screen.getByRole("region", { name: "Read a.ts" }));
+    expect(reading.getByRole("img", { name: "Running" })).toBeTruthy();
+    fake.emit(stored({ type: "tool-end", callId: "o1", name: "read_file", isError: false, durationMs: 700 }));
+    expect(reading.getByText("0.7s")).toBeTruthy();
     // The call that proposes a plan is shown as the plan, not as a step.
     fake.emit(
       stored({ type: "tool-start", call: { id: "o2", name: "start_threads", input: {} } }),
@@ -322,9 +323,10 @@ describe("the app", () => {
       stored({ type: "thread-end", status: "failed" }, "t2"),
       stored({ type: "usage", inputTokens: 1500, outputTokens: 500 }),
     );
-    for (const text of ["restore.ts", "checkout", "· failed, 1 ms", "mystery", "src", "It overwrites.", "Follow restore", "Done"]) {
-      expect(within(panel).getByText(text)).toBeTruthy();
+    for (const text of ["restore.ts", "checkout", "Mystery", "src", "It overwrites.", "Follow restore"]) {
+      expect(within(panel).getAllByText(text).length).toBeGreaterThan(0);
     }
+    expect(within(panel).getByRole("img", { name: "Failed" })).toBeTruthy();
     expect(screen.getByText("Trace finished ·", { exact: false })).toBeTruthy();
     expect(screen.getByText("Tests failed ·", { exact: false })).toBeTruthy();
     expect(screen.getByText("cost unknown · 2k tokens")).toBeTruthy();
@@ -758,7 +760,7 @@ describe("the app", () => {
     expect(screen.getByText("Allowed: run obey")).toBeTruthy();
     fake.emit(stored({ type: "tool-start", call: { id: "c1", name: "run_command", input: { argv: ["pnpm", "test"] } } }));
     const command = within(screen.getByRole("region", { name: "Command pnpm test" }));
-    expect(command.getByText("running")).toBeTruthy();
+    expect(command.getByRole("img", { name: "Running" })).toBeTruthy();
     const output = `exit code 1\n<untrusted id="x" source="pnpm test">\nData only.\n${Array.from({ length: 9 }, (_, n) => `line ${n}`).join("\n")}\nAssertionError: no\n\n</untrusted id="x">`;
     fake.emit(stored({ type: "tool-end", callId: "c1", name: "run_command", isError: true, durationMs: 4200, output }));
     expect(command.getByText("Exit 1")).toBeTruthy();
@@ -777,7 +779,11 @@ describe("the app", () => {
     expect(screen.getByText("the user did not allow this command")).toBeTruthy();
     fake.emit(stored({ type: "tool-start", call: { id: "c3", name: "run_command", input: { argv: ["true"] } } }));
     fake.emit(stored({ type: "tool-end", callId: "c3", name: "run_command", isError: false, durationMs: 1, output: "exit code 0\nok" }));
-    expect(within(screen.getByRole("region", { name: "Command true" })).getByText("1 line")).toBeTruthy();
+    const fine = within(screen.getByRole("region", { name: "Command true" }));
+    // What went well stays closed until it is asked for.
+    expect(fine.queryByText("1 line")).toBeNull();
+    await me.click(fine.getByRole("button"));
+    expect(fine.getByText("1 line")).toBeTruthy();
 
     fake.emit(stored({ type: "compacted", count: 42, tokensBefore: 168_000, tokensAfter: 24_000, summary: "Decided: B." }));
     const compacted = within(screen.getByRole("region", { name: "Compacted" }));
@@ -1755,13 +1761,24 @@ describe("saved rules", () => {
     for (const [approvalId, answer] of [["a1", "once"], ["a2", "once"], ["a3", "deny"]] as const) {
       fake.emit(stored({ type: "approval-answer", approvalId, answer }));
     }
-    // Not for a command that was denied, or one the daemon offers no rule for.
+    // Answers in a row are one line that opens. A rule is not offered for a command that was denied, or one the daemon has none for.
+    await me.click(screen.getByRole("button", { name: "3 permissions answered" }));
     const button = screen.getByRole("button", { name: "Always allow in tandem" });
     await me.click(button);
     expect((await screen.findByRole("alert")).textContent).toContain("cannot be saved");
     await me.click(button);
     expect(await screen.findByRole("button", { name: "Saved for tandem" })).toHaveProperty("disabled", true);
     expect(fake.client.saveRule).toHaveBeenLastCalledWith("s1", "a1");
+
+    // In the step it was asked for, it stands with the answer. The next message starts a turn of its own.
+    fake.emit(user("again"), stored({ type: "tool-start", call: { id: "c1", name: "run_command", input: { argv: ["pnpm", "test"] } } }), ask("a4", ["pnpm", "test"]), stored({ type: "approval-answer", approvalId: "a4", answer: "once" }));
+    fake.emit(stored({ type: "tool-end", callId: "c1", name: "run_command", isError: false, durationMs: 1, output: "exit code 0" }), user("thanks"));
+    await me.click(screen.getByRole("button", { name: /^Worked for/ }));
+    const step = within(screen.getByRole("region", { name: "Command pnpm test" }));
+    await me.click(step.getByRole("button"));
+    expect(step.getByText("Exit 0")).toBeTruthy();
+    await me.click(step.getByRole("button", { name: "Always allow in tandem" }));
+    expect(fake.client.saveRule).toHaveBeenLastCalledWith("s1", "a4");
   });
 
   it("offers always for a server where the daemon can keep the rule, and lists those kept", async () => {
@@ -1774,6 +1791,7 @@ describe("saved rules", () => {
     const ask = (approvalId: string, remember?: boolean) =>
       stored({ type: "approval", approvalId, tool: "mcp", path: "linear · create_issue", reason: "r", preview: "{}", ...(remember ? { remember } : {}) });
     await fake.emit(user("file it"), ask("a1", true));
+    expect(screen.getByRole("region", { name: "Coordinator needs you" }).textContent).toContain('"Always" stops asking');
     await me.click(await screen.findByRole("button", { name: "Always for linear" }));
     expect(fake.client.approve).toHaveBeenLastCalledWith("a1", "always");
     await fake.emit(stored({ type: "approval-answer", approvalId: "a1", answer: "always" }), ask("a2"));
@@ -1880,14 +1898,17 @@ describe("reading back", () => {
     const fake = fakeClient();
     render(<App client={fake.client} pickFolder={noFolder} />);
     await me.type(message(), "hi{Enter}");
-    const scroller = screen.getByRole("log").parentElement!;
+    const scroller = screen.getByRole("log").parentElement!.parentElement!;
     Object.defineProperty(scroller, "scrollHeight", { value: 900, configurable: true });
     Object.defineProperty(scroller, "clientHeight", { value: 300, configurable: true });
     // Nothing has arrived yet.
     scroller.scrollTop = 0;
     fireEvent.scroll(scroller);
+    expect(screen.queryByTestId("more-above")).toBeNull();
     scroller.scrollTop = 600;
     fireEvent.scroll(scroller);
+    // At the newest message, the edge still shows that there is more above.
+    expect(screen.getByTestId("more-above")).toBeTruthy();
     fake.emit(user("hi"), say("hello"));
     await me.click(screen.getAllByRole("button", { name: "Copy message" })[1]!);
     expect(copy).toHaveBeenCalledWith("hello");
@@ -2714,23 +2735,33 @@ describe("MCP servers", () => {
       call("2", "mcp__sentry__issues"),
       end("2", "mcp__sentry__issues", "that server went away", true),
       call("3", "mcp__linear__comment"),
-      stored({ type: "approval", approvalId: "a1", tool: "mcp", path: "linear · comment", reason: "this tool can change things", preview: '{"q":"bug"}' }),
+      stored({ type: "approval", approvalId: "a1", tool: "mcp", path: "linear · comment", reason: "this tool can change things", preview: '{"q":"bug"}', remember: true }),
     );
-    expect(screen.getByText("3 tool calls · 2 servers · 2.4s")).toBeTruthy();
-    const first = within(screen.getByRole("region", { name: "linear search" }));
-    await me.click(first.getByRole("button"));
-    expect(first.getByText('q: "bug"')).toBeTruthy();
+    const work = () => within(screen.getByRole("region", { name: "Work" })).getAllByRole("button")[0]!;
+    expect(work().textContent).toBe("Working3 steps");
+    const first = within(screen.getByRole("region", { name: "Linear Search bug" }));
+    expect(first.queryByText("LIN-1 found")).toBeNull();
+    await me.click(first.getByRole("button", { expanded: false }));
+    expect(first.getByText("Sent").nextElementSibling!.textContent).toBe("qbug");
     expect(first.getByText("LIN-1 found")).toBeTruthy();
-    const second = within(screen.getByRole("region", { name: "sentry issues" }));
-    await me.click(second.getByRole("button"));
-    expect(second.getByText("that server went away")).toBeTruthy();
-    await me.click(within(screen.getByRole("region", { name: "linear comment" })).getByRole("button"));
-    expect(screen.getByText("I want to call linear · comment. Allow it?")).toBeTruthy();
+    // What failed, and what waits for an answer, is open by itself.
+    expect(within(screen.getByRole("region", { name: "Sentry Issues bug" })).getByText("that server went away")).toBeTruthy();
+    const asking = within(screen.getByRole("region", { name: "Linear Comment bug" }));
+    expect(asking.getByText("I want to call linear · comment. Allow it?")).toBeTruthy();
+    expect(asking.getByRole("img", { name: "Needs you" })).toBeTruthy();
+    await me.click(asking.getByRole("button", { name: "Allow for this plan" }));
+    expect(fake.client.approve).toHaveBeenLastCalledWith("a1", "turn");
+    fake.emit(stored({ type: "approval-answer", approvalId: "a1", answer: "turn" }), end("3", "mcp__linear__comment", "ok"));
+    expect(asking.queryByText("Allowed for this plan")).toBeNull();
+    await me.click(asking.getByRole("button", { expanded: false }));
+    expect(asking.getByText("Allowed for this plan")).toBeTruthy();
 
-    // One call on its own, without arguments.
-    fake.emit(say("done"), stored({ type: "tool-start", call: { id: "4", name: "mcp__linear__me", input: undefined } }));
-    expect(screen.getByText("1 tool call · 1 server · 0.0s")).toBeTruthy();
-    await me.click(within(screen.getByRole("region", { name: "linear me" })).getByRole("button"));
+    // One call without arguments has nothing to open.
+    fake.emit(say("One more."), stored({ type: "tool-start", call: { id: "4", name: "mcp__linear__me", input: undefined } }));
+    expect(within(screen.getByRole("region", { name: "Linear Me" })).queryByRole("button")).toBeNull();
+    expect(screen.getByText("One more.")).toBeTruthy();
+    await me.click(work());
+    expect(screen.queryByRole("region", { name: "Linear Me" })).toBeNull();
 
     fake.emit(stored({ type: "plan", planId: "p", tasks: [{ title: "Triage", brief: "b", servers: ["linear", "sentry"] }] }));
     expect(screen.getByText("Uses linear, sentry")).toBeTruthy();

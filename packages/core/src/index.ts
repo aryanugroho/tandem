@@ -145,10 +145,12 @@ export type AgentEvent =
   | { type: "text"; text: string }
   /** Pictures, a recording or a clip the coordinator made, shown where it was asked for. */
   | { type: "media"; set: MediaSet }
-  | { type: "tool-start"; call: ToolCall }
+  /** `kind` is what an outside agent says the step does: "read", "edit", "execute" and so on. */
+  | { type: "tool-start"; call: ToolCall; kind?: string }
   /** `output` is kept for commands and MCP tools, whose result the app shows. */
-  /** `file` is what an outside agent says the step read or wrote; Tandem's own tools say it in their input. */
-  | { type: "tool-end"; callId: string; name: string; isError: boolean; durationMs: number; output?: string; files?: FileTouch[] }
+  /** `files` is what an outside agent says the step read or wrote; Tandem's own tools say it in their input. */
+  /** `input` and `kind` are here when an outside agent said them, or changed them, after the step had started. */
+  | { type: "tool-end"; callId: string; name: string; isError: boolean; durationMs: number; output?: string; files?: FileTouch[]; input?: unknown; kind?: string }
   | { type: "quota"; agent: string; windows: QuotaWindow[] }
   /** Tokens an outside agent says are in its context window, and the window's size. No event means it has not said. */
   | { type: "context-use"; agent: string; used: number; size: number }
