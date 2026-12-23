@@ -1,6 +1,6 @@
 import { ChevronDown, CircleAlert, CircleCheck, CircleDashed, CirclePause, CircleStop, Copy, FileText, Folder, Globe, LoaderCircle, Plug, Search, SquarePen, Terminal } from "@wonderblok/icons/react";
 import { brandMarks } from "./brand-marks.ts";
-import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { commandResult, duration, type Step, type ThreadState } from "./view.ts";
 
 /** The vendor of a "vendor:model" spec, as its mark. Vendors without one show nothing. */
@@ -72,6 +72,35 @@ export function Modal({ onClose, onKeyDown, children }: { onClose(): void; onKey
       onKeyDown={onKeyDown}
     >
       {children}
+    </div>
+  );
+}
+
+type SegmentedProps<T extends string | number> = {
+  label: string;
+  value: T;
+  /** `note` stands beside the name, more quietly. */
+  options: readonly { value: T; label: string; note?: string }[];
+  onChange(value: T): void;
+  /** How wide each choice is. */
+  each?: string;
+};
+
+/** Every choice side by side, the one in use filled. Radio buttons underneath, so the arrow keys move between them. */
+export function Segmented<T extends string | number>({ label, value, options, onChange, each = "min-w-[96px]" }: SegmentedProps<T>) {
+  const name = useId();
+  return (
+    <div role="radiogroup" aria-label={label} className="flex shrink-0 rounded-radius-md border border-line bg-ground p-[2px]">
+      {options.map((option) => (
+        <label
+          key={option.value}
+          className={`flex h-[26px] min-w-0 items-center justify-center gap-space-2 rounded-[6px] px-space-3 text-ui-small has-focus-visible:outline-2 has-focus-visible:outline-accent ${each} ${option.value === value ? "bg-pressed font-semibold" : "text-ink-2"}`}
+        >
+          <input type="radio" name={name} checked={option.value === value} onChange={() => onChange(option.value)} className="sr-only" />
+          {option.label}
+          {option.note && <span className="truncate font-normal">{option.note}</span>}
+        </label>
+      ))}
     </div>
   );
 }

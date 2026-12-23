@@ -381,7 +381,7 @@ describe("the desktop UI, end to end", () => {
     expect(problems).toEqual([]);
 
     await page.locator("button[aria-expanded]", { hasText: /Anthropic/ }).click();
-    await page.getByRole("button", { name: /^Runs on/ }).click();
+    await page.getByRole("button", { name: "Threads run on this Mac" }).click();
     await page.getByRole("dialog", { name: "Where threads run" }).waitFor();
     await shot("where");
     await page.getByRole("combobox", { name: "Runtime" }).selectOption("fake");
