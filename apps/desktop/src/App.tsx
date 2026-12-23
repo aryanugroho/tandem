@@ -952,7 +952,7 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
             )}
           </header>
         )}
-        <div className={`flex min-h-0 flex-1 ${compact ? "" : "mr-space-2 mb-space-2 overflow-hidden rounded-radius-ml border border-line bg-ground"}`}>
+        <div className={`flex min-h-0 flex-1 ${compact ? "" : "mr-space-2 mb-space-2 rounded-radius-ml border border-line bg-ground"}`}>
         <div className="flex min-w-0 flex-1 flex-col">
         {compact && sessionId && !settings && !atHome && (
           <nav aria-label="Views" className="flex shrink-0 items-center gap-space-1 border-b border-line px-space-3 pb-space-2">
