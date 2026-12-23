@@ -4,7 +4,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Client } from "../src/api.ts";
-import { Markdown } from "../src/markdown.tsx";
+import { Markdown, Said } from "../src/markdown.tsx";
 import { PreviewPanel } from "../src/Preview.tsx";
 
 afterEach(cleanup);
@@ -264,5 +264,75 @@ describe("Markdown", () => {
     const { container } = view("| not | a table |\nnext line");
     expect(container.querySelector("table")).toBeNull();
     expect(container.textContent).toBe("| not | a table | next line");
+  });
+
+  // Took ten seconds when one pattern read the whole line, longer than a test may run.
+  it("does not hang on a long run of spaces under a table header", () => {
+    expect(render(<Said text={`| a | b |\n|-${" ".repeat(90_000)}x`} onLink={onLink} />).container.querySelector("table")).toBeNull();
+  });
+
+  it("nests what is indented under a list item, and keeps the number a list goes on from", () => {
+    const { container } = view("- a\n  - a1\n    more of a1\n  - a2\n\n  under a\n- b\n1. one\n\ntext\n\n2) two\n   ```\n   code\n   ```");
+    expect([...container.querySelectorAll("ul ul > li")].map((each) => each.textContent)).toEqual(["a1more of a1", "a2"]);
+    expect(container.querySelector("ul > li > p")!.textContent).toBe("under a");
+    expect(container.querySelectorAll("div > ul > li")).toHaveLength(2);
+    expect([...container.querySelectorAll("ol")].map((each) => each.getAttribute("start"))).toEqual(["1", "2"]);
+    expect(container.querySelector("ol pre")!.textContent).toBe("code");
+  });
+
+  it("stops nesting lists after 8 levels", () => {
+    const { container } = view(Array.from({ length: 12 }, (_, level) => `${"  ".repeat(level)}- level ${level}`).join("\n"));
+    expect(container.querySelectorAll("ul")).toHaveLength(8);
+    expect(container.textContent).toContain("level 11");
+  });
+
+  it("shows code inside bold text, and leaves lone stars alone", () => {
+    const { container } = view("**Patch: `restore.ts`** costs 2 * 3 * 4");
+    expect(container.querySelector("strong code")!.textContent).toBe("restore.ts");
+    expect(container.querySelector("em")).toBeNull();
+    expect(container.textContent).toBe("Patch: restore.ts costs 2 * 3 * 4");
+  });
+
+  it("never cuts what an agent said, and shows a very long one as plain text", () => {
+    const said = (text: string) => render(<Said text={text} onLink={vi.fn()} />).container;
+    expect(said("x".repeat(5000)).textContent).toHaveLength(5000);
+    expect(said("- a\n".repeat(6000)).querySelectorAll("li")).toHaveLength(6000);
+    const long = said(`**a**${"x".repeat(100_000)}`);
+    expect(long.querySelector("strong")).toBeNull();
+    expect(long.textContent).toHaveLength(100_005);
+  });
+
+  it("heads the code of an agent with its file or language, marks a change and copies it", async () => {
+    const me = userEvent.setup();
+    const copy = vi.fn(async () => {});
+    vi.spyOn(navigator.clipboard, "writeText").mockImplementation(copy);
+    const said = "```diff src/a.ts\n--- a\n+++ b\n-old\n+new\n+more\n same\n```\n```bash\npnpm test\n```\n```ts\nlet a;\n```\n```\nplain\n```\n| a |\n| - |\n| 1 |";
+    const { container } = render(<Said large text={said} onLink={vi.fn()} />);
+    expect([...container.querySelectorAll(".truncate")].map((each) => each.textContent)).toEqual(["src/a.ts", "Terminal", "ts", "Code"]);
+    expect(screen.getByText("+2")).toBeTruthy();
+    expect(screen.getByText("−1")).toBeTruthy();
+    expect([...container.querySelectorAll(".bg-ok-bg, .bg-danger-bg")].map((each) => each.textContent)).toEqual(["-old\n", "+new\n", "+more\n"]);
+    await me.click(screen.getAllByRole("button", { name: "Copy code" })[1]!);
+    expect(copy).toHaveBeenCalledWith("pnpm test");
+    expect(container.querySelector("td")!.textContent).toBe("1");
+  });
+
+  it("ends a list at an empty last line", () => {
+    const { container } = view("- a\n");
+    expect(container.querySelectorAll("li")).toHaveLength(1);
+    expect(container.querySelector("p")).toBeNull();
+  });
+
+  it("keeps the line breaks of what an agent said, and shows an address before it opens", async () => {
+    const me = userEvent.setup();
+    const open = vi.fn();
+    const { container } = render(<Said text={"one\ntwo [docs](https://git-scm.com/docs)"} onLink={open} />);
+    expect(container.querySelector("p")!.textContent).toBe("one\ntwo docs");
+    await me.click(screen.getByRole("button", { name: "docs" }));
+    screen.getByText("Open https://git-scm.com/docs in your browser?");
+    expect(open).not.toHaveBeenCalled();
+    await me.click(screen.getByRole("button", { name: "Open" }));
+    expect(open).toHaveBeenCalledWith("https://git-scm.com/docs");
+    expect(screen.queryByText(/in your browser\?/)).toBeNull();
   });
 });

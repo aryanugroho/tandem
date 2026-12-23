@@ -356,12 +356,14 @@ describe("the desktop UI, end to end", () => {
     await page.keyboard.press("Enter");
     await card.getByRole("button", { name: "Allow once" }).click({ timeout: 5000 });
     const command = page.getByRole("region", { name: "Command /bin/cat restore.ts missing.ts" });
+    // Once the answer is there, the work above it is one line that opens.
+    await page.getByText("It prints the file.").waitFor();
+    await page.getByRole("region", { name: "Work", exact: true }).last().getByRole("button", { name: /^Worked for/ }).click();
     await command.getByText("Exit 1").waitFor();
     await command.getByText(/No such file/).waitFor();
     await shot("command");
 
     // Allowed for good, the same command runs without asking; once files have changed it asks again.
-    await page.getByText("It prints the file.").waitFor();
     await page.getByRole("button", { name: "Always allow in restore-app" }).click();
     await page.getByRole("button", { name: "Saved for restore-app" }).waitFor();
     await page.getByRole("textbox", { name: "Message" }).fill("Check it");
@@ -374,7 +376,7 @@ describe("the desktop UI, end to end", () => {
     await card.getByText("planted.txt").first().waitFor();
     await card.getByRole("button", { name: "Allow once" }).click();
     await card.getByText(/files changed since you allowed it/).waitFor();
-    expect(await page.getByRole("region", { name: "Command /bin/cat restore.ts missing.ts" }).last().getByText("running").count()).toBe(1);
+    expect(await page.getByRole("region", { name: "Command /bin/cat restore.ts missing.ts" }).last().getByRole("img", { name: "Needs you" }).count()).toBe(1);
     await card.getByRole("button", { name: "Deny" }).click();
     await page.getByText("Stopped there.").waitFor();
 
@@ -605,6 +607,7 @@ describe("the desktop UI, end to end", () => {
     await page.keyboard.press("Enter");
     await page.getByText("Tagged it.").nth(1).waitFor();
     expect(await page.getByRole("button", { name: "Allow once" }).count()).toBe(0);
+    await page.getByRole("region", { name: "Work", exact: true }).last().getByRole("button", { name: /^Worked for/ }).click();
     await page.getByRole("region", { name: "linear echo" }).last().getByRole("button").click();
     await page.getByText("echo: LIN-241").waitFor();
     await shot("mcp-calls");
@@ -852,6 +855,24 @@ describe("the desktop UI, end to end", () => {
     await palette.getByRole("group", { name: "Threads" }).getByRole("option").first().click();
     await page.getByRole("complementary", { name: "Threads" }).getByRole("button", { name: "Back" }).or(page.getByRole("complementary", { name: "Threads" })).first().waitFor();
     await shot("search-opened");
+    // The panel beside the chat is dragged from its left edge, and leaves the chat room to read in.
+    const threadsWide = async () => Math.round((await page.getByRole("complementary", { name: "Threads" }).boundingBox())!.width);
+    const panelEdge = page.getByRole("separator", { name: "Side panel width" });
+    const pull = async (to: number) => {
+      const from = (await panelEdge.boundingBox())!;
+      await page.mouse.move(from.x + 3, 400);
+      await page.mouse.down();
+      await page.mouse.move(from.x + 3 + to, 400, { steps: 5 });
+      await page.mouse.up();
+    };
+    expect(await threadsWide()).toBe(400);
+    await pull(-150);
+    expect(await threadsWide()).toBe(550);
+    await shot("panel-wide");
+    await pull(-900);
+    expect((await page.getByRole("log").boundingBox())!.width).toBeGreaterThan(250);
+    await panelEdge.dblclick();
+    expect(await threadsWide()).toBe(400);
 
     await page.getByRole("button", { name: "Minimize sidebar" }).click();
     await page.getByRole("navigation", { name: "Conversations" }).getByRole("button", { name: "restore-app" }).waitFor();

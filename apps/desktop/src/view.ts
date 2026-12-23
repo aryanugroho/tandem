@@ -3,7 +3,8 @@ import type { Attachment, TaskStatus, ThreadWorktree, AgentEvent, FileTouch, Ans
 import type { StoredEvent } from "@tandem/store";
 
 export type ThreadState = "running" | "completed" | "failed" | "cancelled" | "interrupted" | "held" | "moved";
-export type Step = { call: ToolCall; done: boolean; isError: boolean; durationMs: number; output?: string; files?: FileTouch[] };
+/** `approvals` are what the user was asked about this step, while it ran. `kind` is what an outside agent says it does. */
+export type Step = { call: ToolCall; at: number; done: boolean; isError: boolean; durationMs: number; approvals: ApprovalItem[]; output?: string; files?: FileTouch[]; kind?: string };
 export type ThreadView = {
   id: string;
   title: string;
@@ -56,6 +57,8 @@ export type ApprovalItem = Omit<Extract<AgentEvent, { type: "approval" }>, "type
   at: number;
   threadId: string | null;
   answer: Answer | null;
+  /** The coordinator's step it is about shows it, so the conversation does not show it again. */
+  onStep: boolean;
 };
 /** The files one message changed. `version` moves whenever they should be read again. */
 export type ChangesItem = { kind: "changes"; seq: number; at: number; checkpoint: number; version: number };
@@ -114,11 +117,13 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
   const changes = new Map<number, ChangesItem>();
   // The card comes after everything its message led to, so it is placed when the next message starts.
   const unplaced: ChangesItem[] = [];
-  const started = (call: ToolCall): Step => ({ call, done: false, isError: false, durationMs: 0 });
-  const ended = (steps: Step[], end: { callId: string; isError: boolean; durationMs: number; output?: string; files?: FileTouch[] }) => {
+  const started = ({ call, kind }: Extract<AgentEvent, { type: "tool-start" }>, at: number): Step => ({ call, at, done: false, isError: false, durationMs: 0, approvals: [], ...(kind ? { kind } : {}) });
+  const ended = (steps: Step[], end: Extract<AgentEvent, { type: "tool-end" }>) => {
     // The plan's own call shows as the plan, so it has no step to end.
     const step = steps.find((candidate) => candidate.call.id === end.callId && !candidate.done);
-    if (step) Object.assign(step, { done: true, isError: end.isError, durationMs: end.durationMs, output: end.output, ...(end.files ? { files: end.files } : {}) });
+    if (!step) return;
+    const { isError, durationMs, output, files, kind, input } = end;
+    Object.assign(step, { done: true, isError, durationMs, output, ...(files ? { files } : {}), ...(kind ? { kind } : {}), ...(input === undefined ? {} : { call: { ...step.call, input } }) });
   };
 
   for (const { seq, at, threadId, event } of events) {
@@ -162,7 +167,9 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
     // Approvals show in the conversation whoever asks.
     if (event.type === "approval") {
       const { type, ...request } = event;
-      const item: ApprovalItem = { ...request, kind: "approval", seq, at, threadId, answer: null };
+      const step = askedBy(threadId ? threads.get(threadId)!.steps : coordinatorSteps, event);
+      const item: ApprovalItem = { ...request, kind: "approval", seq, at, threadId, answer: null, onStep: Boolean(step) && !threadId };
+      step?.approvals.push(item);
       approvals.set(item.approvalId, item);
       items.push(item);
       if (threadId) waiting(threadId, 1);
@@ -239,7 +246,7 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
         const task = thread.tasks?.[event.n - 1];
         if (task) task.status = event.type === "task-start" ? "running" : event.status;
       }
-      if (event.type === "tool-start") thread.steps.push(started(event.call));
+      if (event.type === "tool-start") thread.steps.push(started(event, at));
       if (event.type === "tool-end") ended(thread.steps, event);
       if (event.type === "failed" && event.quota) items.push({ kind: "quota", seq, agent: event.quota, threadId });
       if (event.type === "thread-end") {
@@ -266,7 +273,7 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
     }
     if (event.type === "verify") items.push({ kind: "verify", seq, threadId: event.threadId, title: event.title, agent: event.agent, same: event.same, findings: event.findings });
     if (event.type === "tool-start" && !["start_threads", "compare"].includes(event.call.name)) {
-      const step = started(event.call);
+      const step = started(event, at);
       coordinatorSteps.push(step);
       items.push({ kind: "step", seq, at, step });
     }
@@ -294,6 +301,89 @@ export function deriveView(events: StoredEvent[], running: boolean): View {
   // A thread with no end in a session that is not working was cut off with the daemon.
   if (!running) for (const thread of threads.values()) if (thread.status === "running") thread.status = "interrupted";
   return { items, threads, tokens, cost, goals: goalsOf(events.map((stored) => stored.event)), ...(context ? { context } : {}) };
+}
+
+/** What stands in the conversation: one item, or the work of several as one line that opens. */
+export type Block = { kind: "item"; index: number } | { kind: "work"; indexes: number[]; live: boolean; took: number };
+
+// Longer than this is an answer, not a remark between two steps, so it is never folded away.
+const longestNote = 600;
+
+/**
+ * The steps, the remarks between them and the answered approvals of a turn fold into one line. What was said after the last
+ * step is the answer and stands below it. Plans, questions, pictures and the like keep their own place, and end a fold.
+ */
+export function blocksOf(items: Item[], running: boolean): Block[] {
+  const blocks: Block[] = [];
+  let run: number[] = [];
+  const one = (index: number) => blocks.push({ kind: "item", index });
+  const flush = (live: boolean) => {
+    const indexes = run;
+    run = [];
+    // A step that waits for an answer stays open, whatever has been said since: its buttons are inside.
+    live ||= running && indexes.some((index) => {
+      const item = items[index]!;
+      return item.kind === "step" && !item.step.done && item.step.approvals.some((approval) => !approval.answer);
+    });
+    const until = indexes.findLastIndex((index) => items[index]!.kind === "step") + 1;
+    if (until === 0) {
+      // Answers to what threads asked, one after the other, are one line too.
+      const answered = (index: number | undefined) => index !== undefined && items[index]!.kind === "approval";
+      for (let at = 0; at < indexes.length; ) {
+        let end = at;
+        while (answered(indexes[end])) end++;
+        if (end - at > 1) blocks.push({ kind: "work", indexes: indexes.slice(at, end), live: false, took: 0 });
+        else one(indexes[at]!);
+        at = Math.max(end, at + 1);
+      }
+      return;
+    }
+    let folded = indexes.slice(0, until);
+    let below = indexes.slice(until);
+    const said = (index: number) => items[index]!.kind === "coordinator";
+    // A turn that ends on a step still has something to say: its last words, whatever came after them.
+    if (!live && !below.some(said)) {
+      const last = folded.findLast(said);
+      if (last !== undefined) {
+        folded = folded.filter((index) => index !== last);
+        below = [last, ...below];
+      }
+    }
+    const times = folded.map((index) => items[index]! as Extract<Item, { at: number }>);
+    const end = Math.max(...times.map((item) => (item.kind === "step" ? item.step.at + item.step.durationMs : item.at)));
+    blocks.push({ kind: "work", indexes: folded, live, took: end - times[0]!.at });
+    below.forEach(one);
+  };
+  for (const [index, item] of items.entries()) {
+    if (item.kind === "approval" && item.onStep) continue;
+    if (item.kind === "step" || (item.kind === "coordinator" && item.text.length <= longestNote) || (item.kind === "approval" && item.answer !== null)) {
+      run.push(index);
+      continue;
+    }
+    // The changed files stand at the end while their turn still runs, so they do not close its work.
+    flush(running && items.slice(index).every((other) => other.kind === "changes"));
+    one(index);
+  }
+  flush(running);
+  return blocks;
+}
+
+/** The step an approval is about: one that still runs, and is for that tool when the names say so. */
+function askedBy(steps: Step[], { tool, path }: { tool: string; path: string }): Step | undefined {
+  const running = steps.filter((step) => !step.done);
+  // The name a model calls a tool by has no other characters, and is cut when it is long.
+  const plain = path.replace(/[^A-Za-z0-9_-]+/g, "_");
+  const named = running.findLast(({ call }) => {
+    const mcp = mcpCall(call.name);
+    return mcp ? tool === "mcp" && plain.startsWith(`${mcp.server}_${mcp.tool}`) : call.name === tool;
+  });
+  return named ?? running.at(-1);
+}
+
+/** The server and tool of an MCP call, from the name the model used. In older chats an outside agent's own name for it stands there. */
+export function mcpCall(name: string) {
+  const [, server, tool] = /^(?:mcp__(?:tandem__(?=.+?__))?|tandem(?:: ?|[/.]))(.+?)__(.+)$/.exec(name) ?? [];
+  return server ? { server, tool: tool! } : null;
 }
 
 /** A path under the home folder, the way people read it. */

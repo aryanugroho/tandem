@@ -3,6 +3,7 @@ import { BotMessageSquare, ChevronDown, ChevronRight, CircleAlert, CircleCheck, 
 import { type ReactNode, useRef, useState } from "react";
 import type { ActiveChat } from "./active.ts";
 import { TandemMark } from "./parts.tsx";
+import { useWidth, WidthHandle } from "./width.tsx";
 
 type Props = {
   projects: Project[];
@@ -100,50 +101,14 @@ function ChatIcon({ session, state, current, onOpen, onPreview }: { session: Ses
   );
 }
 
-// The full sidebar is as wide as it was last dragged.
-const widthKey = "tandem.sidebarWidth";
-const usualWidth = 248;
-const within = (width: number) => Math.min(420, Math.max(200, Math.round(width)));
-const storedWidth = () => within(Number(localStorage.getItem(widthKey)) || usualWidth);
-
-/** Puts a handle on the sidebar's edge: drag it, use the arrow keys, or double-click for the usual width. */
+/** The full sidebar, as wide as it was last dragged. */
 export function Resizable({ children }: { children: ReactNode }) {
-  const [width, setWidth] = useState(storedWidth);
-  const from = useRef<{ x: number; width: number } | null>(null);
-  // In a small window it shows narrower than what was kept: moving starts from what shows.
-  const shown = () => Math.min(width, Math.max(200, window.innerWidth * 0.3));
-  const keep = (next: number) => {
-    setWidth(within(next));
-    localStorage.setItem(widthKey, String(within(next)));
-  };
+  const size = useWidth({ key: "tandem.sidebarWidth", usual: 248, min: 200, max: 420 });
   return (
     // Never so wide that a small window has no room left for the chat.
-    <div className="relative flex max-w-[30vw] min-w-[200px] shrink-0" style={{ width }}>
+    <div className="relative flex max-w-[30vw] min-w-[200px] shrink-0" style={{ width: size.width }}>
       {children}
-      <div
-        role="separator"
-        aria-label="Sidebar width"
-        aria-orientation="vertical"
-        aria-valuenow={width}
-        aria-valuemin={200}
-        aria-valuemax={420}
-        tabIndex={0}
-        onPointerDown={(event) => {
-          event.currentTarget.setPointerCapture(event.pointerId);
-          from.current = { x: event.clientX, width: shown() };
-        }}
-        onPointerMove={(event) => from.current && setWidth(within(from.current.width + event.clientX - from.current.x))}
-        onLostPointerCapture={() => {
-          from.current = null;
-          keep(width);
-        }}
-        onDoubleClick={() => keep(usualWidth)}
-        onKeyDown={(event) => {
-          if (event.key === "ArrowLeft") keep(shown() - 16);
-          if (event.key === "ArrowRight") keep(shown() + 16);
-        }}
-        className="absolute top-0 -right-[3px] z-[1] h-full w-[6px] cursor-col-resize hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
-      />
+      <WidthHandle label="Sidebar width" edge="right" size={size} />
     </div>
   );
 }

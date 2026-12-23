@@ -183,6 +183,42 @@ export const asksToSignIn = (reason: string) => /auth|log ?in|api key|credential
 
 type ToolCallDetail = RequestPermissionRequest["toolCall"];
 
+/** The tool of Tandem's that a call is for. Agents name it their own way: "mcp__tandem__x", "tandem: x", "tandem/x", "x (tandem MCP Server)". */
+function ownToolOf(call: ToolCallDetail, names: ReadonlyMap<string, string>): string | undefined {
+  const said = [call.name, (call._meta?.["claudeCode"] as { toolName?: unknown } | undefined)?.toolName, call.title];
+  for (const text of said) {
+    if (typeof text !== "string") continue;
+    const [, before, after] = /^(?:Tool: )?(?:mcp__)?tandem(?:__|: ?|[/.])([\w.-]+)|^([\w.-]+) \(tandem MCP Server\)$/.exec(text) ?? [];
+    const name = names.get(before ?? after ?? "");
+    if (name) return name;
+  }
+  return undefined;
+}
+
+/** What a call was given, short enough to keep and to show. */
+function shortened(value: unknown, clean: (text: string) => string, depth = 0): unknown {
+  // Cleaned before it is cut to size, so a secret cut in two is not missed.
+  if (typeof value === "string") return clean(value.slice(0, 4_000)).slice(0, 500);
+  if (typeof value !== "object" || value === null) return value;
+  if (depth > 3) return "…";
+  if (Array.isArray(value)) return value.slice(0, 20).map((item) => shortened(item, clean, depth + 1));
+  return Object.fromEntries(Object.entries(value).slice(0, 20).map(([key, item]) => [clean(key.slice(0, 100)), shortened(item, clean, depth + 1)]));
+}
+
+/** The words of a result, whichever way the agent wraps them. */
+function wordsOf(result: unknown): string {
+  if (typeof result === "string") return result;
+  if (Array.isArray(result)) return result.map(wordsOf).filter(Boolean).join("\n");
+  if (typeof result !== "object" || result === null) return "";
+  const { text, content, formatted_output, output, stdout } = result as Record<string, unknown>;
+  const inside = text ?? content ?? formatted_output ?? output ?? stdout;
+  // A picture, a terminal or a diff has no words of its own.
+  return inside !== undefined ? wordsOf(inside) : "type" in result ? "" : JSON.stringify(result);
+}
+
+// A file's text is not kept: the step says which file it was.
+const withoutWords = new Set(["read", "edit", "delete", "move", "search", "think"]);
+
 function describe(call: ToolCallDetail, secrets?: readonly string[]): string {
   const parts = [call.title ?? call.kind ?? "an action"];
   if (call.rawInput !== undefined) parts.push(JSON.stringify(call.rawInput, null, 2));
@@ -342,7 +378,8 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
       yield { type: "text", text: waiting };
       waiting = "";
     }
-    const calls = new Map<string, { name: string; started: number; kind?: string | undefined; files?: string[] }>();
+    const clean = (text: string) => visible(hidden(text));
+    const calls = new Map<string, { name: string; own: string | undefined; started: number; kind?: string | undefined; files?: string[]; input: unknown; said: string; result?: unknown }>();
     const turn = session.prompt(options.prompt);
     let filled = "";
     const failed = turn.then(() => new Promise<never>(() => {}));
@@ -384,19 +421,29 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
         if (!call) {
           // What was said before the step shows before it.
           yield* rest();
-          call = { name: visible(hidden(update.title ?? "tool")), started: performance.now() };
+          const own = ownToolOf(update, proxy?.names ?? new Map());
+          const input = own || !withoutWords.has(update.kind ?? "") ? shortened(update.rawInput ?? {}, clean) : {};
+          call = { name: own ?? clean(update.title ?? "tool"), own, started: performance.now(), input, said: JSON.stringify([input, update.kind]) };
           calls.set(toolCallId, call);
-          yield { type: "tool-start", call: { id: toolCallId, name: call.name, input: {} } };
+          yield { type: "tool-start", call: { id: toolCallId, name: call.name, input }, ...(update.kind ? { kind: update.kind } : {}) };
         }
         // Which file it is may only be said after the step has started.
         call.kind = update.kind ?? call.kind;
+        const wordless = !call.own && withoutWords.has(call.kind ?? "");
+        if (update.rawInput !== undefined && !wordless) call.input = shortened(update.rawInput, clean);
+        call.result = update.rawOutput ?? update.content ?? call.result;
         const named = [...(update.locations ?? []), ...(update.content ?? []).filter((item) => item.type === "diff")].map((item) => item.path);
         if (named.length) call.files = [...new Set([...(call.files ?? []), ...named])].slice(0, 50);
         if (status === "completed" || status === "failed") {
           const access = call.kind === "read" ? "read" : call.kind === "edit" ? "write" : undefined;
           const files = access && call.files ? { files: call.files.map((file) => ({ path: visible(hidden(path.resolve(cwd, file))), access }) as const) } : {};
           const durationMs = Math.round(performance.now() - call.started);
-          yield { type: "tool-end", callId: toolCallId, name: call.name, isError: status === "failed", durationMs, ...files };
+          const command = call.own ? call.own === "run_command" : call.kind === "execute";
+          const shows = command || (call.own ? call.own.startsWith("mcp__") : !wordless) || status === "failed";
+          const most = command ? 20_000 : 4_000;
+          const output = shows ? clean(wordsOf(call.result).slice(0, 2 * most)).slice(0, most) : "";
+          const later = JSON.stringify([call.input, call.kind]) === call.said ? {} : { input: call.input, ...(call.kind ? { kind: call.kind } : {}) };
+          yield { type: "tool-end", callId: toolCallId, name: call.name, isError: status === "failed", durationMs, ...(output ? { output } : {}), ...files, ...later };
           // Between two steps is where it can stop without cutting one in half.
           const over = hold();
           if (over) {

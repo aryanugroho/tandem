@@ -317,6 +317,8 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
     const coordinator = store.isBot(sessionId) ? undefined : agent ? outsideAgent(agent.id, agent.model) : coordinatorFor(picked, runtime, modelReady);
     // With no model to run threads on, they go to the same agent.
     const threadsOn = runtime ?? (coordinator && (agent || !modelReady) ? coordinator : undefined);
+    // Nobody chose that agent for the threads, so the routing in Settings still does.
+    const standIn = runtime === undefined && threadsOn !== undefined;
     try {
       // A fix of a pull request reaches no server: whatever a log or a comment says, it has no tool to act with.
       servers = autofix ? undefined : await mcp.open(store.session(sessionId)!.projectId, controller.signal);
@@ -330,6 +332,7 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
         text: message,
         ...(attached.length ? { attachments: attached } : {}),
         ...(threadsOn ? { runtime: threadsOn } : {}),
+        ...(standIn ? { standIn } : {}),
         ...(coordinator ? { coordinator } : {}),
         ...(asBackground ? { background: { start: (planId: string, jobs: Parameters<typeof background.start>[2]) => (picked && pickedFor.set(planId, picked), background.start(sessionId, planId, jobs)), steer: (title: string, text: string, kind?: SteerKind) => background.steer(sessionId, title, text, kind), report: () => background.report(sessionId) } } : {}),
         ...(reports ? { reports } : {}),

@@ -206,7 +206,7 @@ export function WatchingPanel({ client, places, onError }: { client: Client; pla
   }, [load]);
   const mine = places.filter((place) => watches.some((watch) => watch.projectId === place.id));
   return (
-    <aside aria-label="Watching" className="flex w-[320px] shrink-0 flex-col gap-space-3 overflow-y-auto border-l border-line p-space-4">
+    <aside aria-label="Watching" className="flex min-w-0 flex-1 flex-col gap-space-3 overflow-y-auto border-l border-line p-space-4">
       <h3 className="text-ui-strong">Watching</h3>
       <p className="rounded-radius-md bg-bg p-space-3 text-ui-meta text-ink-2">Tandem Bot looks at these while Tandem is open, and tells you what is new.</p>
       {watches.length === 0 && <p className="text-ui-meta text-ink-2">Nothing watched yet.</p>}

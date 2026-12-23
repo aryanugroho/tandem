@@ -913,12 +913,39 @@ describe("writing threads in a git project", () => {
     expect(await run({ research: { to: "Fake|big", then: "b" } }, held)).toEqual(["b", "b", undefined, "completed"]);
     expect((await run({ research: { to: "b" } }, { runtime: outside })).slice(0, 3)).toEqual([undefined, undefined, "Fake"]);
     expect((await run({ research: { to: "b" } }, { picked: true })).slice(0, 3)).toEqual([undefined, undefined, undefined]);
+    // An agent that only stands in for a missing key was chosen by nobody, so the routing holds, for a model as for an agent.
+    const standIn = { runtime: { ...outside, name: "Stand" }, standIn: true };
+    expect(await run({ research: { to: "b" } }, standIn)).toEqual(["b", "b", undefined, "completed"]);
+    expect(await run({ research: { to: "Fake|big" } }, standIn)).toEqual(["Fake", undefined, "Fake", "completed"]);
+    expect((await run({ research: { to: "gone" } }, standIn))[0]).toBe("Stand, as gone is not available");
+    expect((await run({ code: { to: "b" } }, standIn)).slice(0, 3)).toEqual([undefined, undefined, "Stand"]);
     // A kind without a rule keeps the coordinator's model next to one that has one.
     const both = callTool("start_threads", { tasks: [{ title: "Read", brief: "b" }, { title: "Write", brief: "b", edits: true }] });
     const mixed = setup(fakeProvider([both, say("wrote"), say("ok")]).provider);
     await runTurn({ ...mixed.options, contenders, agents: { showPlan: true, threads: 3, routing: { research: { to: "a" } } } });
     const planned = mixed.events.find((entry) => entry.event.type === "plan")!.event as Extract<AgentEvent, { type: "plan" }>;
     expect(planned.tasks.map((task) => task.on)).toEqual(["a", undefined]);
+  });
+
+  it("tell the coordinator to hand them the work when the user chose who runs them", async () => {
+    const contenders = async () => [];
+    const told = async (routing: AgentSettings["routing"], extra: Partial<TurnOptions> = {}) => {
+      const fake = fakeProvider([say("ok")]);
+      await runTurn({ ...setup(fake.provider).options, contenders, agents: { showPlan: true, threads: 3, ...(routing ? { routing } : {}) }, ...extra });
+      return fake.requests[0]!.system;
+    };
+    const usual = "Use start_threads only for parallel, long or read-heavy work.";
+
+    const both = await told({ code: { to: "Antigravity|pro" }, research: { to: "b" } });
+    expect(both).toContain("threads that change files run on Antigravity · pro, and read-only threads run on b.");
+    expect(both).toContain("Hand longer work to start_threads");
+    expect(both).not.toContain(usual);
+    expect(await told({ research: { to: "b" } })).toContain("threads: read-only threads run on b.");
+    expect(await told({ code: { to: "b" } })).toContain("threads: threads that change files run on b.");
+    // No rule, or a choice on the message that wins over it: the coordinator judges as before.
+    expect(await told(undefined)).toContain(usual);
+    expect(await told({})).toContain(usual);
+    expect(await told({ code: { to: "b" } }, { picked: true })).toContain(usual);
   });
 
   it("carry held work over to another agent, by themselves when told to or when asked", async () => {

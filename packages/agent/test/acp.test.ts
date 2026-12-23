@@ -95,6 +95,60 @@ describe("runAcp", () => {
     expect(events.flatMap((event) => (event.type === "tool-end" ? [event.files] : []))).toEqual([[{ path: "/w/a.ts", access: "read" }], written, undefined, undefined]);
   });
 
+  it("keeps what a call was given and what came back, short and without secrets", async () => {
+    const call = (toolCallId: string, more: object) => ({ update: { sessionUpdate: "tool_call", toolCallId, title: "x", ...more } });
+    const { events } = await run(
+      [
+        call("1", { kind: "execute", title: "ls", status: "pending" }),
+        call("1", { rawInput: { command: "ls hunter2-value", long: "a".repeat(900), deep: [[[["far"]]]], n: 2, none: null } }),
+        call("1", { status: "completed", rawOutput: { formatted_output: "a.ts hunter2-value\u202e", exit_code: 0 } }),
+        // The text of a file is not kept, but why it could not be read is.
+        call("2", { kind: "read", status: "completed", rawInput: { file: "a.ts" }, rawOutput: "what is in it" }),
+        call("3", { kind: "read", status: "failed", rawOutput: "no such file" }),
+        call("4", { kind: "other", status: "completed", rawInput: { q: "a" }, content: [{ type: "content", content: { type: "text", text: "one" } }, { type: "content", content: { type: "image", data: "", mimeType: "image/png" } }, { type: "content", content: { type: "text", text: "two" } }] }),
+        call("5", { status: "completed", rawOutput: [{ rows: 1 }, 7, "b".repeat(9000)] }),
+        call("6", { status: "completed" }),
+        call("7", { status: "pending" }),
+        call("7", { status: "completed", rawInput: { late: true } }),
+      ],
+      { runtime: runtime(undefined, { secrets: ["hunter2-value"] }) },
+    );
+    const ends = events.flatMap(({ ...event }) => (event.type === "tool-end" ? [event] : []));
+    expect(events.find((event) => event.type === "tool-start")).toEqual({ type: "tool-start", call: { id: "1", name: "ls", input: {} }, kind: "execute" });
+    expect(ends[0]).toMatchObject({ output: "a.ts [redacted]\\u{202e}", input: { command: "ls [redacted]", long: "a".repeat(500), deep: [[["…"]]], n: 2, none: null }, kind: "execute" });
+    expect(ends[1]).not.toHaveProperty("output");
+    expect(ends[1]).not.toHaveProperty("input");
+    expect(ends[2]).toMatchObject({ output: "no such file", isError: true });
+    expect(ends[3]).toMatchObject({ output: "one\ntwo" });
+    expect(events.find((event) => event.type === "tool-start" && event.call.id === "4")).toMatchObject({ call: { input: { q: "a" } }, kind: "other" });
+    expect(ends[4]!.output).toHaveLength(4000);
+    expect(ends[4]!.output).toMatch(/^\{"rows":1\}\nb+$/);
+    expect(ends[5]).not.toHaveProperty("output");
+    expect(ends[6]).toMatchObject({ input: { late: true } });
+    expect(ends[6]).not.toHaveProperty("kind");
+  });
+
+  it("names a call to one of Tandem's tools as Tandem does, however the agent names it", async () => {
+    const named = (toolCallId: string, more: object) => ({ update: { sessionUpdate: "tool_call", toolCallId, status: "completed", rawInput: { q: 1 }, rawOutput: "found", ...more } });
+    const tools = ["mcp__linear__search_issues", "run_command", "read_file"].map((name): Tool => ({ name, description: "", parameters: {}, run: async () => "" }));
+    const { events } = await run(
+      [
+        named("1", { title: "tandem: linear__search_issues" }),
+        named("2", { title: "Search", _meta: { claudeCode: { toolName: "mcp__tandem__linear__search_issues" } } }),
+        named("3", { title: "linear__search_issues (tandem MCP Server)" }),
+        named("4", { title: "Tool: tandem/run_command", name: "nothing" }),
+        named("5", { title: "tandem.read_file" }),
+        named("6", { title: "tandem: unknown_tool" }),
+      ],
+      { tools },
+    );
+    const starts = events.flatMap((event) => (event.type === "tool-start" ? [event.call.name] : []));
+    const outputs = events.flatMap((event) => (event.type === "tool-end" ? [event.output] : []));
+    expect(starts).toEqual(["mcp__linear__search_issues", "mcp__linear__search_issues", "mcp__linear__search_issues", "run_command", "read_file", "tandem: unknown_tool"]);
+    // What a file holds is not kept, whoever read it.
+    expect(outputs).toEqual(["found", "found", "found", "found", undefined, "found"]);
+  });
+
   const limit = (info: unknown) => ({ update: { sessionUpdate: "usage_update", used: 1, size: 2, _meta: { "_claude/rateLimit": info } } });
 
   it("passes on the plan window an agent reports, and waits between steps when told", async () => {

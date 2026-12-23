@@ -83,6 +83,8 @@ export async function serveTools(tools: Tool[], signal: AbortSignal) {
   await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
   const { port } = http.address() as { port: number };
   return {
+    /** The name each tool is offered under, with the name it has in Tandem. */
+    names: new Map([...byName].map(([name, tool]) => [name, tool.name])),
     url: `http://127.0.0.1:${port}/mcp`,
     token,
     close() {

@@ -97,9 +97,14 @@ export function ModelChooser({ client, chosen, chosenName, coordinator, onChoose
   const list = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   // It opens upwards, from the middle of the window in a new chat: only as tall as the room there.
-  const [room, setRoom] = useState(0);
+  // In a narrow chat it is wider than what is left of its button, and goes over what is on the right instead.
+  const [room, setRoom] = useState({ maxHeight: 0, right: 0 });
   useLayoutEffect(() => {
-    const measure = () => setRoom(panel.current!.parentElement!.getBoundingClientRect().top - titleBar - 2 * gap);
+    const measure = () => {
+      // The row it is placed in.
+      const anchor = panel.current!.parentElement!.closest(".relative")!.getBoundingClientRect();
+      setRoom({ maxHeight: anchor.top - titleBar - 2 * gap, right: Math.min(0, anchor.right - panel.current!.offsetWidth - gap) });
+    };
     measure();
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
@@ -199,7 +204,7 @@ export function ModelChooser({ client, chosen, chosenName, coordinator, onChoose
   };
 
   return (
-    <div ref={panel} style={{ maxHeight: room }} role="dialog" aria-label="Model" onKeyDown={keys} className="absolute right-0 bottom-full z-10 mb-space-2 flex w-[560px] max-w-[calc(100vw-48px)] flex-col gap-space-2 rounded-radius-ml border border-line bg-surface p-space-3 shadow-lg">
+    <div ref={panel} style={room} role="dialog" aria-label="Model" onKeyDown={keys} className="absolute bottom-full z-10 mb-space-2 flex w-[560px] max-w-[calc(100vw-48px)] flex-col gap-space-2 rounded-radius-ml border border-line bg-surface p-space-3 shadow-lg">
       {runtimes.length > 0 && (
         <Segmented<"coordinator" | "threads">
           label="Choose for"

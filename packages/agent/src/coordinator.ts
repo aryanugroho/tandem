@@ -69,6 +69,8 @@ export type TurnOptions = {
   mcp?: { session: McpSession; coordinator: boolean; askAll: boolean };
   /** The outside agent that runs this turn's threads, instead of the native loop. */
   runtime?: PreparedRuntime;
+  /** `runtime` is only there because no model has a key; the user did not choose it, so their routing still says who runs a thread. */
+  standIn?: boolean;
   /** The outside agent that is the coordinator of this turn, with Tandem's tools over MCP, instead of a model with a key. */
   coordinator?: PreparedRuntime;
   agents?: AgentSettings;
@@ -380,6 +382,12 @@ function gated({ bot }: TurnOptions, project: Project | undefined) {
   if (!bot) return {};
   const repo = project?.folders[0] && originRepo(project.folders[0].path);
   return { gate: (tool: string, writes: boolean, input: unknown) => botGate(bot, tool, writes, input, repo) };
+}
+
+/** The user's rules for who runs a thread, when they hold for this turn: what was chosen for the message wins over them. */
+function routingFor({ agents, runtime, standIn, picked, contenders }: TurnOptions): NonNullable<AgentSettings["routing"]> | undefined {
+  const routing = agents?.routing;
+  return (runtime && !standIn) || picked || !contenders || !routing || Object.keys(routing).length === 0 ? undefined : routing;
 }
 
 const botBrief =
@@ -901,7 +909,8 @@ function threadTool(
 
   /** One task, carried on by another agent when the first runs out and the user allowed that. */
   async function delegate(task: PlanTask, signal: AbortSignal, target?: Contender, onThread?: (id: string, control: ThreadControl) => void): Promise<string> {
-    const on = target?.runtime?.() ?? runtime;
+    // A model the routing names is not run on the agent that stands in.
+    const on = target?.provider ? undefined : (target?.runtime?.() ?? runtime);
     const first = await runThread(task, signal, on, undefined, { ...(target?.provider ? { model: target.provider(), label: target.name } : {}), ...(onThread ? { onThread } : {}) });
     const next = first.status === "held" && on && !signal.aborted ? options.switchTo?.(on.name) : undefined;
     if (!next) return first.report + (await verify(first, task, target?.name ?? on?.name ?? options.modelName ?? "", signal));
@@ -913,10 +922,11 @@ function threadTool(
 
   /** Who each task goes to under the user's routing. A runtime or model chosen for the message wins over it. */
   async function route(tasks: PlanTask[]): Promise<{ target?: Contender; on?: string }[]> {
-    const { routing = {}, useFallback = true } = options.agents ?? defaultAgentSettings;
-    const rules = tasks.map((task) => routing[task.edits ? "code" : "research"]);
-    if (runtime || options.picked || !options.contenders || !rules.some(Boolean)) return [];
-    const all = await options.contenders(rules.flatMap((rule) => (rule ? [rule.to, rule.then ?? ""] : [])));
+    const { useFallback = true } = options.agents ?? defaultAgentSettings;
+    const routing = routingFor(options);
+    const rules = tasks.map((task) => routing?.[task.edits ? "code" : "research"]);
+    if (!rules.some(Boolean)) return [];
+    const all = await options.contenders!(rules.flatMap((rule) => (rule ? [rule.to, rule.then ?? ""] : [])));
     const find = (name: string | undefined) => all.find((each) => (each.key ?? each.name) === name);
     return rules.map((rule) => {
       if (!rule) return {};
@@ -924,7 +934,7 @@ function threadTool(
       // Not there, or out of its plan window.
       const low = !first || (first.runtime !== undefined && Boolean(options.held?.(first.agent ?? first.name)));
       const target = low && useFallback ? (find(rule.then) ?? first) : first;
-      return target ? { target, on: target.agent ?? target.name } : { on: `the coordinator's model, as ${rule.to} is not available` };
+      return target ? { target, on: target.agent ?? target.name } : { on: `${runtime?.name ?? "the coordinator's model"}, as ${rule.to} is not available` };
     });
   }
 
@@ -953,7 +963,7 @@ function threadTool(
   /** What the user decides on: the goal, who runs, how many at once, the plan windows touched, the Verifier. */
   function planCard(tasks: PlanTask[], workers: number): PlanCard {
     const now = Date.now();
-    const agents = new Set(tasks.flatMap((task) => task.on ?? runtime?.name ?? []));
+    const agents = new Set(tasks.flatMap((task) => task.on?.split(", as ")[0] ?? runtime?.name ?? []));
     // shortcut: Tandem keeps no record of what a thread costs a window yet, so the share is always unknown; add history to estimate it.
     const quota = (options.quota?.() ?? [])
       .filter((window) => agents.has(window.agent) && (window.resetsAt === null || window.resetsAt > now))
@@ -1296,7 +1306,8 @@ export async function runTurn(asked: TurnOptions): Promise<void> {
   };
 
   const memory = project ? listMemory(options.storageRoot, project.name) : [];
-  const { system: built, files } = buildContext(instructed, { memory, storage: options.storageRoot, ...(options.workspaceRoot ? { apart: options.workspaceRoot } : { documents: documentsOf(options.storageRoot, project) }), ...(project ? { settings: store.projectSettings(project.id), brought: broughtInto(store, project.id) } : {}) });
+  const routing = routingFor(options);
+  const { system: built, files } = buildContext(instructed, { ...(routing ? { routing } : {}), memory, storage: options.storageRoot, ...(options.workspaceRoot ? { apart: options.workspaceRoot } : { documents: documentsOf(options.storageRoot, project) }), ...(project ? { settings: store.projectSettings(project.id), brought: broughtInto(store, project.id) } : {}) });
   if (project && memory.length) files.push(memoryFolder(options.storageRoot, project.name));
   emit(null, { type: "context", files });
   const system = options.bot ? [built, botBrief, ...(seen.length ? [`Their projects, to read:\n${seen.map((folder) => `- ${JSON.stringify(folder.path)}`).join("\n")}`] : [])].join("\n\n") : built;
