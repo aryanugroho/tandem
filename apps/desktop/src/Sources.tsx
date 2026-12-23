@@ -104,7 +104,7 @@ type PanelProps = { sources: Source[]; full: boolean; opener: FileOpener; onLink
 export function SourcesPanel({ sources, full, opener, onLink, onClose }: PanelProps) {
   const title = `${sources.length} ${sources.length === 1 ? "source" : "sources"}`;
   return (
-    <aside aria-label="Sources" className={full ? "flex min-h-0 flex-1 flex-col" : "flex w-[400px] shrink-0 flex-col border-l border-line"}>
+    <aside aria-label="Sources" className={full ? "flex min-h-0 flex-1 flex-col" : "flex min-w-0 flex-1 flex-col border-l border-line"}>
       <header className="flex h-[48px] shrink-0 items-center gap-space-2 px-space-3">
         <button type="button" aria-label="Back" onClick={onClose} className="flex size-[28px] items-center justify-center">
           <ChevronLeft size={16} />

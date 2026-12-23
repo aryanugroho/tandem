@@ -4,6 +4,7 @@ import { CalendarClock, ChevronLeft, CircleAlert, CircleCheck, CirclePause, Play
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import type { Client, JobDraft, JobView } from "./api.ts";
 import { Modal, Toggle } from "./parts.tsx";
+import { useWidth, WidthHandle } from "./width.tsx";
 import { clock } from "./view.ts";
 
 const field = "h-[32px] rounded-radius-md border border-line bg-surface px-space-2";
@@ -133,8 +134,11 @@ function NewJob({ client, places, onClose, onAdded, onError }: { client: Client;
 const row = "flex min-h-[44px] items-center justify-between gap-space-3 text-ink-2";
 
 function Detail({ job, places, onSave, onRun, onRemove, onClose }: { job: JobView; places: Place[]; onSave(change: Partial<JobDraft & Pick<Job, "enabled">>): void; onRun(): void; onRemove(): void; onClose(): void }) {
+  const size = useWidth({ key: "tandem.jobWidth", usual: 360, min: 300, max: 800 });
   return (
-    <aside aria-label={job.name} className="flex w-[360px] shrink-0 flex-col gap-space-3 overflow-y-auto border-l border-line p-space-4">
+    <div className="relative flex max-w-[60%] min-w-[300px] shrink-0" style={{ width: size.width }}>
+    <WidthHandle label="Job width" edge="left" size={size} />
+    <aside aria-label={job.name} className="flex min-w-0 flex-1 flex-col gap-space-3 overflow-y-auto border-l border-line p-space-4">
       <div className="flex items-center gap-space-2">
         <button type="button" aria-label="Close job" onClick={onClose} className="flex size-[24px] items-center justify-center">
           <ChevronLeft size={16} aria-hidden="true" />
@@ -197,6 +201,7 @@ function Detail({ job, places, onSave, onRun, onRemove, onClose }: { job: JobVie
         </button>
       </div>
     </aside>
+    </div>
   );
 }
 

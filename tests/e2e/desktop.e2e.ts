@@ -837,6 +837,24 @@ describe("the desktop UI, end to end", () => {
     await palette.getByRole("group", { name: "Threads" }).getByRole("option").first().click();
     await page.getByRole("complementary", { name: "Threads" }).getByRole("button", { name: "Back" }).or(page.getByRole("complementary", { name: "Threads" })).first().waitFor();
     await shot("search-opened");
+    // The panel beside the chat is dragged from its left edge, and leaves the chat room to read in.
+    const threadsWide = async () => Math.round((await page.getByRole("complementary", { name: "Threads" }).boundingBox())!.width);
+    const panelEdge = page.getByRole("separator", { name: "Side panel width" });
+    const pull = async (to: number) => {
+      const from = (await panelEdge.boundingBox())!;
+      await page.mouse.move(from.x + 3, 400);
+      await page.mouse.down();
+      await page.mouse.move(from.x + 3 + to, 400, { steps: 5 });
+      await page.mouse.up();
+    };
+    expect(await threadsWide()).toBe(400);
+    await pull(-150);
+    expect(await threadsWide()).toBe(550);
+    await shot("panel-wide");
+    await pull(-900);
+    expect((await page.getByRole("log").boundingBox())!.width).toBeGreaterThan(250);
+    await panelEdge.dblclick();
+    expect(await threadsWide()).toBe(400);
 
     await page.getByRole("button", { name: "Minimize sidebar" }).click();
     await page.getByRole("navigation", { name: "Conversations" }).getByRole("button", { name: "restore-app" }).waitFor();

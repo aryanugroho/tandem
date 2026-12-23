@@ -3084,17 +3084,20 @@ describe("providers and models", () => {
     expect(chooser.queryByText(/Authentication required/)).toBeNull();
   });
 
-  it("is only as tall as the room above the box", async () => {
-    const top = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ top: 500 } as DOMRect);
+  it("fits the room above the box, and stays inside the window", async () => {
+    const top = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ top: 500, right: 600 } as DOMRect);
     try {
       const { me } = await setup({});
       await screen.findByRole("option", { name: "tandem" });
       await me.click(document.querySelector<HTMLButtonElement>("button[aria-expanded][class*='max-w-full']")!);
       const chooser = screen.getByRole("dialog", { name: "Model" });
       expect(chooser.style.maxHeight).toBe("440px");
-      top.mockReturnValue({ top: 300 } as DOMRect);
+      expect(chooser.style.right).toBe("0px");
+      top.mockReturnValue({ top: 300, right: -92 } as DOMRect);
       fireEvent(window, new Event("resize"));
       expect(chooser.style.maxHeight).toBe("240px");
+      // Too close to the window's left edge: it moves right until it fits.
+      expect(chooser.style.right).toBe("-100px");
     } finally {
       top.mockRestore();
     }
@@ -4064,6 +4067,36 @@ describe("sidebar width and sections", () => {
     unmount();
     await start();
     expect(width()).toBe(264);
+  });
+
+  it("lets the panel beside the chat be dragged, at one width for all its tabs", async () => {
+    const { me, nav, unmount } = await start();
+    await me.click(nav().getByRole("button", { name: "In a project" }));
+    const edge = () => screen.getByRole("separator", { name: "Side panel width" });
+    const wide = () => Number(edge().getAttribute("aria-valuenow"));
+    // Until it is dragged each tab has the width that suits it, and a click on the edge changes nothing.
+    expect(wide()).toBe(400);
+    fireEvent.pointerDown(edge(), { clientX: 900, pointerId: 1 });
+    fireEvent.lostPointerCapture(edge());
+    await me.click(screen.getByRole("button", { name: "Browser" }));
+    expect(wide()).toBe(520);
+    // It grows to the left.
+    fireEvent.pointerDown(edge(), { clientX: 900, pointerId: 1 });
+    fireEvent.pointerMove(edge(), { clientX: 800 });
+    fireEvent.lostPointerCapture(edge());
+    expect(wide()).toBe(620);
+    await me.click(screen.getByRole("button", { name: /^Threads/ }));
+    expect(wide()).toBe(620);
+    act(() => edge().focus());
+    await me.keyboard("{ArrowLeft}{ArrowLeft}{ArrowRight}");
+    expect(wide()).toBe(636);
+    unmount();
+    const again = await start();
+    await again.me.click(again.nav().getByRole("button", { name: "In a project" }));
+    expect(wide()).toBe(636);
+    await again.me.dblClick(edge());
+    expect(wide()).toBe(400);
+    expect(localStorage.getItem("tandem.panelWidth")).toBeNull();
   });
 
   it("folds the sections and a project's chats, and remembers it", async () => {

@@ -76,7 +76,7 @@ export function BrowserPanel({ state, onChange, tabs, full, running, onOpen, onS
   const change = (at: number, comment: string) => onChange({ ...state, marks: marks.map((mark, each) => (each === at ? { ...mark, comment } : mark)) });
 
   return (
-    <aside aria-label="Browser" className={full ? "flex min-h-0 flex-1 flex-col" : "flex w-[520px] shrink-0 flex-col border-l border-line"}>
+    <aside aria-label="Browser" className={full ? "flex min-h-0 flex-1 flex-col" : "flex min-w-0 flex-1 flex-col border-l border-line"}>
       <header className={`flex h-[48px] shrink-0 items-center justify-between px-space-3 ${full ? "sr-only" : ""}`}>
         {tabs}
       </header>
