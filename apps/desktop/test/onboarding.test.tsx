@@ -9,7 +9,7 @@ import { agentName, FirstRun, needsOnboarding } from "../src/Onboarding.tsx";
 const runtime = (id: string, name: string, installed: boolean, signIn = "") => ({ id, name, installed, signIn, install: `npm install -g ${id}`, installable: true });
 const provider = (id: string, name: string, extra: object = {}) => ({ id, name, key: null, fromEnv: false, local: false, check: null, ...extra });
 
-function fake(found = [runtime("claude", "Claude Code", true, "claude"), runtime("codex", "Codex CLI", true), runtime("gemini", "Gemini CLI", false), runtime("aider", "Aider", false)]) {
+function fake(found = [runtime("claude", "Claude Code", true, "claude"), { ...runtime("codex", "Codex CLI", true), browserSignIn: true }, runtime("gemini", "Gemini CLI", false), runtime("aider", "Aider", false)]) {
   let root = "/Users/someone/Tandem";
   return {
     projects: vi.fn(async () => [] as unknown[]),
@@ -105,6 +105,7 @@ describe("the first run", () => {
     expect(await screen.findByText(/Claude Code and Codex CLI are already here. I can use them./)).toBeTruthy();
     const agents = screen.getByRole("region", { name: "Bring your own agent" });
     expect(within(agents).getByText("Installed. Sign in with: claude")).toBeTruthy();
+    expect(within(agents).getByText("Installed. Sign in under Settings > Providers.")).toBeTruthy();
     expect(within(agents).getByText("Not installed. npm install -g gemini")).toBeTruthy();
     const command = screen.getByRole("textbox", { name: "Command" });
     expect(button("Add")).toHaveProperty("disabled", true);

@@ -12,6 +12,7 @@ import { createApiServer } from "../src/server.ts";
 import { defaultPaths, start } from "../src/start.ts";
 import { openStore } from "@tandem/store";
 import { listen, listenOAuth } from "../../../packages/agent/test/fake-mcp.ts";
+import { keychainTokens } from "../src/mcp-keychain.ts";
 import { fakeKeychain } from "../../../packages/providers/test/fake-keychain.ts";
 
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "tandem-daemon-")));
@@ -1308,6 +1309,110 @@ describe("outside agents", () => {
       daemon = before;
       await other.stop();
     }
+  });
+
+  it("sign an agent in with a token approved in the browser, keep it in the Keychain once it works, and drop it on Disconnect", async () => {
+    const fake = fileURLToPath(new URL("../../../packages/agent/test/fake-acp.ts", import.meta.url));
+    const made = (kind: string[], over: object = {}) => ({ name: "Fake", command: [process.execPath, fake, "default default", ...kind], install: "add it", modes: ["default"], moveWith: { variable: "FAKE_HOME" }, tokenVariable: "FAKE_TOKEN", cli: { variable: "FAKE_CLI", command: "sh" }, securityTool: false, locked: [], ...over });
+    const chain = fakeKeychain();
+    const token = `sk-ant-oat01-${"a".repeat(30)}`;
+    const asked: { program: string; profile: string; signal: AbortSignal }[] = [];
+    let approve = (_: string) => {};
+    let refuse = (_: Error) => {};
+    const setup = (options: { program: string; profile: string; signal: AbortSignal }) => {
+      asked.push(options);
+      return new Promise<string>((resolve, reject) => {
+        approve = resolve;
+        refuse = reject;
+      });
+    };
+    const settings = { userHome: root, provider, setupToken: setup, runtimes: { good: made(["quota"]), bad: made(["signed-out"]), spent: made(["limit"]), mute: made(["unanswered"]), gone: made([], { cli: { variable: "FAKE_CLI", command: "no-such-program" } }) } };
+    const other = await start({ ...settings, dataDirectory: path.join(root, "data-token"), storageRoot: path.join(root, "Tandem-token"), keychain: chain.run });
+    const before = daemon;
+    daemon = other;
+    try {
+      const account = async (id: string) => (await call(`/runtimes/${id}/account`)).body as { signedIn: boolean; waiting?: boolean; failed?: string };
+      expect(await account("good")).toEqual({ signedIn: false });
+      expect(((await call("/runtimes")).body as object[])[0]).toMatchObject({ signIn: "", browserSignIn: true, signedOut: true });
+      // It answers at once; the account says it is waiting until the user approves.
+      expect((await call("/runtimes/good/sign-in", { body: { command: "rm -rf /" } })).body).toEqual({ ok: true });
+      expect(await account("good")).toEqual({ signedIn: false, waiting: true });
+      expect(asked.at(-1)).toMatchObject({ profile: path.join(root, "data-token Agents", "good") });
+      expect(asked.at(-1)!.program).toContain("sh");
+      approve(token);
+      await until(async () => (await account("good")).signedIn);
+      expect(await account("good")).toEqual({ signedIn: true });
+      expect(((await call("/runtimes")).body as object[])[0]).not.toHaveProperty("signedOut");
+      expect(chain.items).toEqual({ "agent:good": token });
+      // It is what the agent is started with from then on.
+      expect((await call("/runtimes/good/quota", { body: {} })).body).not.toHaveProperty("error");
+      // A plan window used up stops the prompt, not the sign-in.
+      await call("/runtimes/spent/sign-in", { body: {} });
+      approve(token);
+      await until(async () => (await account("spent")).signedIn);
+      expect((await call("/runtimes/spent/sign-out", { body: {} })).body).toEqual({});
+      // Disconnect removes it; a second one has nothing to remove.
+      expect((await call("/runtimes/good/sign-out", { body: {} })).body).toEqual({});
+      expect((await call("/runtimes/good/sign-out", { body: {} })).body).toEqual({});
+      expect(await account("good")).toEqual({ signedIn: false });
+      expect(chain.items).toEqual({});
+      // A token that no prompt works with is not kept.
+      await call("/runtimes/bad/sign-in", { body: {} });
+      approve(token);
+      await until(async () => (await account("bad")).failed !== undefined);
+      expect((await account("bad")).signedIn).toBe(false);
+      expect(chain.items).toEqual({});
+      // Nor one a prompt never answered, though nothing failed.
+      await call("/runtimes/mute/sign-in", { body: {} });
+      approve(token);
+      await until(async () => (await account("mute")).failed !== undefined);
+      expect(await account("mute")).toEqual({ signedIn: false, failed: "no answer came back with the new sign-in" });
+      expect(chain.items).toEqual({});
+      // Nor is one that was never approved.
+      await call("/runtimes/good/sign-in", { body: {} });
+      refuse(new Error("the browser sign-in was not finished"));
+      await until(async () => (await account("good")).failed !== undefined);
+      expect(await account("good")).toEqual({ signedIn: false, failed: "the browser sign-in was not finished" });
+      // Cancel stops it, and a token that arrives after all is dropped.
+      await call("/runtimes/good/sign-in", { body: {} });
+      expect((await call("/runtimes/good/cancel-sign-in", { body: {} })).body).toEqual({ ok: true });
+      expect(asked.at(-1)!.signal.aborted).toBe(true);
+      approve(token);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      expect(await account("good")).toEqual({ signedIn: false });
+      expect(chain.items).toEqual({});
+      // One cancelled before it was approved says nothing when it fails.
+      await call("/runtimes/good/sign-in", { body: {} });
+      await call("/runtimes/good/cancel-sign-in", { body: {} });
+      refuse(new Error("stopped"));
+      expect(await account("good")).toEqual({ signedIn: false });
+      expect((await call("/runtimes/gone/sign-in", { body: {} })).status).toBe(400);
+      expect((await call("/runtimes/nope/sign-in", { body: {} })).status).toBe(404);
+      // Stopping the daemon ends one still waiting.
+      await call("/runtimes/good/sign-in", { body: {} });
+    } finally {
+      daemon = before;
+      await other.stop();
+    }
+    expect(asked.at(-1)!.signal.aborted).toBe(true);
+    // With no Keychain there is nowhere to keep one.
+    const keyless = await start({ ...settings, dataDirectory: path.join(root, "data-keyless"), storageRoot: path.join(root, "Tandem-keyless"), secret: () => undefined });
+    daemon = keyless;
+    try {
+      expect((await call("/runtimes/good/sign-in", { body: {} })).status).toBe(500);
+      expect((await call("/runtimes/good/account")).body).toEqual({ signedIn: false });
+      expect(((await call("/runtimes/good/models")).body as { error: string }).error).toContain("not signed in");
+      expect((await call("/runtimes/good/sign-out", { body: {} })).body).toEqual({});
+    } finally {
+      daemon = before;
+      await keyless.stop();
+    }
+  });
+
+  it("are not believed to have kept or dropped a sign-in the Keychain still says otherwise about", () => {
+    const deaf = keychainTokens(() => "");
+    expect(() => deaf.save("good", "sk-ant-oat01-x")).toThrow("did not save");
+    expect(() => deaf.drop("good")).toThrow("did not remove");
   });
 
   it("say who a built-in agent is signed in as, sign it out, and read its plan windows with its own usage command", async () => {

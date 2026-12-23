@@ -12,7 +12,7 @@ import { openStore } from "@tandem/store";
 import { loadAgentSettings } from "./agents.ts";
 import { type AppOptions, createApp } from "./app.ts";
 import { createMcpService } from "./mcp.ts";
-import { keychainKeep, mcpSecret, saveMcpSecret } from "./mcp-keychain.ts";
+import { keychainKeep, keychainTokens, mcpSecret, saveMcpSecret } from "./mcp-keychain.ts";
 import { openPage } from "./open.ts";
 import { createBot } from "./bot.ts";
 import { createPermissions } from "./permissions.ts";
@@ -60,6 +60,8 @@ export type StartOptions = ReturnType<typeof defaultPaths> & {
   /** Reads GitHub for PR autofix. Only tests replace it. */
   gh?: AppOptions["gh"];
   install?: AppOptions["install"];
+  /** Gets an agent's sign-in token through the browser. Only tests replace it. */
+  setupToken?: AppOptions["setupToken"];
   versions?: AppOptions["versions"];
 };
 
@@ -100,7 +102,7 @@ export async function start(options: StartOptions) {
   const host = { home: path.join(agentHomes, "mcp"), denied, // Only accounts made for MCP: a server's config can never name one of Tandem's model keys.
   secret: options.secret ?? ((name: string) => mcpSecret(vault!, name)), env, ...signIns };
   const mcp = createMcpService({ file: path.join(settings, "mcp.json"), host, store, storageRoot: storage, browse: options.browse ?? openPage, fetch: options.fetch ?? fetch, ...(vault ? { saveSecret: (name: string, value: string) => saveMcpSecret(vault, name, value) } : {}) });
-  const handle = createApp({ store, storageRoot: storage, workspaceRoot, chooseStorage: (folder) => chooseStorage(dataDirectory, folder, [dataDirectory, agentHomes, storage]), browse: options.browse ?? openPage, importRoots: defaultRoots(options.userHome ?? homedir()), denied, agentHomes, provider, model, mcp, agentsFile, providers, permissions, ...(options.fetch ? { fetch: options.fetch } : {}), ...(options.converter ? { converter: options.converter } : {}), bot: createBot(path.join(dataDirectory, "bot.json")), ...(options.clock ? { clock: options.clock } : {}), ...(options.gh ? { gh: options.gh } : {}), ...(options.install ? { install: options.install } : {}), ...(options.versions ? { versions: options.versions } : {}), quota: createQuota(store, permissions), customFile: path.join(settings, "custom-agents.json"), secret: host.secret, ...open, ...agents });
+  const handle = createApp({ store, storageRoot: storage, workspaceRoot, chooseStorage: (folder) => chooseStorage(dataDirectory, folder, [dataDirectory, agentHomes, storage]), browse: options.browse ?? openPage, importRoots: defaultRoots(options.userHome ?? homedir()), denied, agentHomes, provider, model, mcp, agentsFile, providers, permissions, ...(options.fetch ? { fetch: options.fetch } : {}), ...(options.converter ? { converter: options.converter } : {}), bot: createBot(path.join(dataDirectory, "bot.json")), ...(options.clock ? { clock: options.clock } : {}), ...(options.gh ? { gh: options.gh } : {}), ...(options.install ? { install: options.install } : {}), ...(options.versions ? { versions: options.versions } : {}), quota: createQuota(store, permissions), ...(vault ? { tokens: keychainTokens(vault) } : {}), ...(options.setupToken ? { setupToken: options.setupToken } : {}), customFile: path.join(settings, "custom-agents.json"), secret: host.secret, ...open, ...agents });
   // Unref'd: only the server keeps the daemon alive.
   const timer = setInterval(() => {
     try {

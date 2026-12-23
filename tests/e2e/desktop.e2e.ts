@@ -25,6 +25,7 @@ git("add", "restore.ts");
 git("commit", "-qm", "restore");
 const address = "http://localhost:1420";
 const shots = process.env["TANDEM_SHOTS"];
+let browserApproval: { resolve: (token: string) => void; reject: (error: Error) => void };
 // The app follows the system theme: "dark" walks the same screens in it.
 const colorScheme = process.env["TANDEM_SCHEME"] === "dark" ? "dark" : "light";
 
@@ -168,7 +169,20 @@ beforeAll(async () => {
         securityTool: false,
         locked: [],
       },
+      // One that is signed in through the browser; the approval is a stand-in.
+      web: {
+        name: "Web Agent",
+        command: [process.execPath, path.resolve("packages/agent/test/fake-acp.ts"), "default default"],
+        install: "add it",
+        modes: ["default"],
+        moveWith: { variable: "FAKE_HOME" },
+        tokenVariable: "FAKE_TOKEN",
+        cli: { variable: "FAKE_CLI", command: "sh" },
+        securityTool: false,
+        locked: [],
+      },
     },
+    setupToken: () => new Promise<string>((resolve, reject) => (browserApproval = { resolve, reject })),
     provider: () => ({
       async *stream(request) {
         yield* reply(request);
@@ -755,6 +769,27 @@ describe("the desktop UI, end to end", () => {
     await page.getByRole("dialog", { name: "Google API key" }).waitFor();
     await shot("key-sheet");
     await page.getByRole("button", { name: "Cancel" }).click();
+    // One click, the browser, done: waiting, not finished, and signed in, at both narrow widths.
+    const full = page.viewportSize()!;
+    const signInShots = async (state: string) => {
+      for (const width of [900, 480]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.getByText("Web Agent", { exact: true }).scrollIntoViewIfNeeded();
+        await shot(`sign-in-${state}-${width}`);
+      }
+      await page.setViewportSize(full);
+    };
+    await page.getByRole("button", { name: "Sign in Web Agent" }).click();
+    await page.getByText("Waiting for your browser…").waitFor();
+    await signInShots("waiting");
+    browserApproval.reject(new Error("the browser sign-in was not finished"));
+    await page.getByText("the browser sign-in was not finished").waitFor();
+    await signInShots("failed");
+    await page.getByRole("button", { name: "Sign in Web Agent" }).click();
+    await page.getByText("Waiting for your browser…").waitFor();
+    browserApproval.resolve(`sk-ant-oat01-${"e2e".repeat(10)}`);
+    await page.getByRole("button", { name: "Disconnect Web Agent" }).waitFor();
+    await signInShots("done");
     await page.getByRole("button", { name: /^Back/ }).click();
     await page.getByRole("button", { name: /Anthropic$/ }).click();
     await page.getByRole("dialog", { name: "Model" }).getByRole("button", { name: /Claude Opus/ }).waitFor();

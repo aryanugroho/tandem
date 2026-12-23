@@ -103,6 +103,7 @@ describe("the desktop client against a real daemon", () => {
     await expect(client.refreshQuota("nobody")).rejects.toThrow("not found");
     await expect(client.runtimeAccount("nobody")).rejects.toThrow("not found");
     await expect(client.signOutRuntime("nobody")).rejects.toThrow("not found");
+    await expect(client.cancelSignIn("nobody")).resolves.toEqual({ ok: true });
     // Without a key, ElevenLabs offers no model.
     expect(await client.speechModels()).toEqual({ models: [] });
   });

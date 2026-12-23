@@ -21,6 +21,35 @@ export function saveMcpSecret(run: Run, name: string, value: string): void {
   if (mcpSecret(run, name) !== value) throw new Error("the Keychain did not save the key");
 }
 
+/** The sign-in tokens of agents that are handed one, each under its own account. */
+export function keychainTokens(run: Run) {
+  const item = (id: string) => ["-s", keychainService, "-a", `agent:${id}`];
+  const get = (id: string): string | undefined => {
+    try {
+      return run("/usr/bin/security", ["find-generic-password", ...item(id), "-w"]).trim();
+    } catch {
+      return undefined;
+    }
+  };
+  return {
+    get,
+    save(id: string, token: string): void {
+      // The token's shape has nothing `security -i` reads as syntax; on stdin, it is never in the process list.
+      run("/usr/bin/security", ["-i"], `add-generic-password -U -s ${keychainService} -a agent:${id} -w "${token}"\n`);
+      if (get(id) !== token) throw new Error("the Keychain did not save the sign-in");
+    },
+    drop(id: string): void {
+      try {
+        run("/usr/bin/security", ["delete-generic-password", ...item(id)]);
+      } catch {
+        // Not there to delete.
+      }
+      if (get(id) !== undefined) throw new Error("the Keychain did not remove the sign-in");
+    },
+  };
+}
+export type AgentTokens = ReturnType<typeof keychainTokens>;
+
 // `security -i` reads lines of limited length, and tokens can be longer than one.
 const piece = 3_000;
 const pieces = 16;

@@ -15,8 +15,8 @@ export type InboxCard = { id: number; at: number; label: TriageLabel; kind: Watc
 
 export type AgentForm = { name: string; command: string; env: string[] };
 /** Who an agent is signed in as for Tandem; `error` says why that could not be told. */
-export type RuntimeAccount = { signedIn: boolean; email?: string; error?: string };
-export type RuntimeChoice = { id: string; name: string; installed: boolean; install: string; installable: boolean; signIn: string; freeQuota?: boolean; added?: { line: string; missing: string[] } };
+export type RuntimeAccount = { signedIn: boolean; waiting?: boolean; failed?: string; email?: string; error?: string };
+export type RuntimeChoice = { id: string; name: string; installed: boolean; install: string; installable: boolean; signIn: string; browserSignIn?: boolean; signedOut?: boolean; freeQuota?: boolean; added?: { line: string; missing: string[] } };
 
 export type McpRule = { projectId: string; project: string; key: string; name: string; line: string; origin: string; at: number };
 
@@ -168,6 +168,7 @@ export function createClient(daemon: Connection, fetcher: typeof fetch = fetch) 
     runtimeAccount: (id: string) => json<RuntimeAccount>(`/runtimes/${id}/account`),
     signOutRuntime: (id: string) => json<{ error?: string }>(`/runtimes/${id}/sign-out`, {}),
     signInRuntime: (id: string) => json<{ ok: boolean }>(`/runtimes/${id}/sign-in`, {}),
+    cancelSignIn: (id: string) => json<{ ok: boolean }>(`/runtimes/${id}/cancel-sign-in`, {}),
     /** Reads the agent's plan windows now: Codex asks its app server, the others get one tiny prompt. */
     refreshQuota: (id: string) => json<{ error?: string }>(`/runtimes/${id}/quota`, {}),
     /** Which installed agents have a newer release. */

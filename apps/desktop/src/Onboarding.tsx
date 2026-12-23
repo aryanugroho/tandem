@@ -286,7 +286,7 @@ function AgentsStep({ client, onBack, onNext }: { client: Client; onBack(): void
             <div className="flex min-w-0 flex-1 flex-col">
               <span className="text-ui-strong">{runtime.name}</span>
               <span className="selectable text-ui-meta break-all text-ink-2">
-                {runtime.installed ? (runtime.signIn ? `Installed. Sign in with: ${runtime.signIn}` : "Installed") : `Not installed. ${runtime.install}`}
+                {!runtime.installed ? `Not installed. ${runtime.install}` : runtime.browserSignIn ? "Installed. Sign in under Settings > Providers." : runtime.signIn ? `Installed. Sign in with: ${runtime.signIn}` : "Installed"}
               </span>
             </div>
             {runtime.installed && <span className="shrink-0 rounded-radius-full bg-ok-bg px-space-2 text-ui-label text-ok">Ready</span>}

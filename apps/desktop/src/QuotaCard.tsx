@@ -20,7 +20,7 @@ type Props = {
 /** Where the work can go: outside agents with plan left, the most first, then Tandem's own on a key. */
 function choices(quota: Quota, runtimes: RuntimeChoice[], held: string) {
   const outside = runtimes
-    .filter((each) => each.installed && each.name !== held)
+    .filter((each) => each.installed && !each.signedOut && each.name !== held)
     .map((each) => {
       const window = openWindows(quota.windows, each.name)[0];
       return { id: each.id, name: each.name, used: window ? filled(window) : 0, note: window ? `${windowName(window)} ${usedText(window)}` : "usage not known" };

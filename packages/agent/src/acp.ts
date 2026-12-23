@@ -5,10 +5,11 @@ import path from "node:path";
 import { Readable, Writable } from "node:stream";
 import { client, ndJsonStream, PROTOCOL_VERSION, type RequestPermissionRequest, type RequestPermissionResponse } from "@agentclientprotocol/sdk";
 import type { Answer, AgentEvent, Tool } from "@tandem/core";
-import { agentProfile, commandEnvironment, isDenied, isNeverRead, keychainClosed, type Policy, redact } from "@tandem/tools";
+import { agentProfile, commandEnvironment, isDenied, isNeverRead, type Policy, redact } from "@tandem/tools";
 import { serveTools } from "./mcp-proxy.ts";
 import { killTree, visible } from "./process.ts";
 import { quotaWindows } from "./quota.ts";
+import { tokenPipe } from "./token-pipe.ts";
 
 /** An agent with its own tools, run through the Agent Client Protocol. */
 export type Runtime = {
@@ -25,8 +26,10 @@ export type Runtime = {
   meta?: Record<string, unknown>;
   /** How it is told to keep its sign-in, sessions and settings in Tandem's folder instead of the user's. */
   moveWith: { variable: string } | { flag: string };
-  /** The command that signs it in there, once. */
-  signIn: string;
+  /** The command that signs it in there, once, in Terminal. */
+  signIn?: string;
+  /** It signs in with a token the user approves in the browser, which Tandem keeps and hands it in this variable. */
+  tokenVariable?: string;
   /** A command that answers its plan windows over JSON-RPC, so they are known without a prompt. */
   appServer?: string[];
   /** Commands of the agent's own, run in its profile: who is signed in, how to sign out, and its plan windows as JSON. */
@@ -46,7 +49,7 @@ export type Runtime = {
 };
 
 /** A runtime with the folder of Tandem's that holds its profile, and the model the user chose for it, if any. */
-export type PreparedRuntime = Runtime & { profile: string; model?: string };
+export type PreparedRuntime = Runtime & { profile: string; model?: string; token?: string };
 
 /** One model an agent offers. */
 export type AgentModel = { id: string; name: string };
@@ -78,14 +81,12 @@ export const runtimes = {
     cli: { variable: "CLAUDE_CODE_EXECUTABLE", command: "claude" },
     // No settings files or MCP config: a repository's could allow its own commands. Tandem sends the instructions itself.
     meta: { claudeCode: { options: { settingSources: [], strictMcpConfig: true, allowDangerouslySkipPermissions: false } } },
-    env: { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" },
+    // The scrub keeps API keys out of the commands, hooks and servers it starts.
+    env: { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1" },
     locked: ["settings.json", "settings.local.json", "CLAUDE.md", "hooks", "agents", "commands", "skills", "plugins", "rules", "output-styles"],
     moveWith: { variable: "CLAUDE_CONFIG_DIR" },
-    // Its sandbox cannot write the Keychain, so a sign-in kept there could never be renewed. With the Keychain
-    // closed Claude keeps it in a file in its profile instead, at sign-in and in every turn.
-    signIn: `/usr/bin/sandbox-exec -p '${keychainClosed}' claude auth login`,
-    status: ["claude", "auth", "status", "--json"],
-    signOut: ["claude", "auth", "logout"],
+    // Its sandbox keeps the Keychain closed, where Claude could not save a sign-in at all, so it gets a long-lived token.
+    tokenVariable: "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR",
     securityTool: false,
   },
   codex: {
@@ -214,6 +215,16 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
     const reason = options.held?.();
     return reason ? ({ type: "failed", reason, quota: runtime.name } as const) : null;
   };
+  if (runtime.tokenVariable && !runtime.token) {
+    yield { type: "failed", reason: `${runtime.name} is not signed in. Sign in under Settings > Providers.` };
+    return;
+  }
+  const installed = runtime.cli && findProgram(runtime.cli.command, env);
+  // Its sign-in is handed to its own CLI, so without that there is no safe way to sign it in.
+  if (runtime.token && !installed) {
+    yield { type: "failed", reason: `${runtime.name} needs ${runtime.cli?.command ?? "its own CLI"}, which is not installed.` };
+    return;
+  }
   const temporary = mkdtempSync(path.join(tmpdir(), "tandem-agent-"));
   const own = runtime.fresh ? path.join(temporary, "home") : runtime.profile;
   // The agent can write inside its profile but not replace it, so a link here was never its doing to follow.
@@ -230,17 +241,23 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
   // The folders around locked files exist first, so the agent never needs to make or move them.
   for (const name of runtime.locked) mkdirSync(path.join(own, path.dirname(name)), { recursive: true });
   // The proxy's token joins them once there is one.
-  const secrets = [...(runtime.secrets ?? [])];
+  const secrets = [...(runtime.secrets ?? []), ...(runtime.token ? [runtime.token] : [])];
   const hidden = (text: string) => redact(text, secrets);
   const environment: NodeJS.ProcessEnv = { ...commandEnvironment(env, temporary), ...runtime.env };
   environment["PATH"] = `${environment["PATH"]}:${path.join(env["HOME"] ?? homedir(), ".local/bin")}`;
-  const installed = runtime.cli && findProgram(runtime.cli.command, env);
   if (installed) environment[runtime.cli!.variable] = installed;
+  const handed = runtime.token ? tokenPipe(path.dirname(runtime.profile), runtime.token) : undefined;
+  if (handed) {
+    environment[runtime.tokenVariable!] = "3";
+    environment["TANDEM_TOKEN_PIPE"] = handed.pipe;
+    environment["TANDEM_CLI"] = installed!;
+    environment[runtime.cli!.variable] = handed.wrapper;
+  }
   const { moveWith } = runtime;
   if ("variable" in moveWith) environment[moveWith.variable] = own;
   else args.push(moveWith.flag, own);
 
-  const profile = agentProfile(policy, temporary, { ...runtime, profile: own }, env["HOME"] ?? homedir());
+  const profile = agentProfile(policy, temporary, { ...runtime, profile: own, ...(handed ? { readable: handed.folder } : {}) }, env["HOME"] ?? homedir());
   const child = spawn(sandbox, ["-p", profile, program, ...args], { cwd, env: environment, detached: true, stdio: "pipe" });
   let errors = "";
   child.stderr.on("data", (chunk: Buffer) => (errors = (errors + chunk.toString()).slice(-2000)));
@@ -383,7 +400,8 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
     await exited;
     const said = hidden(errors.trim().split("\n").slice(-3).join("\n"));
     const reason = `${runtime.name}: ${hidden((error as Error).message)}${said ? `\n${said}` : ""}`;
-    const hint = runtime.signIn && signedOut.test(reason) ? `\nSign in once for Tandem, in Terminal: ${signInCommand(runtime, own)}` : "";
+    const how = runtime.tokenVariable ? "Sign in again under Settings > Providers." : runtime.signIn && `Sign in once for Tandem, in Terminal: ${signInCommand(runtime, own)}`;
+    const hint = how && signedOut.test(reason) ? `\n${how}` : "";
     // A turn refused for the plan's limit says when it can run again.
     const windows = quotaWindows((error as { data?: { rateLimit?: unknown } }).data?.rateLimit);
     if (windows.length) yield { type: "quota", agent: runtime.name, windows };
@@ -395,6 +413,7 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
     connection.close();
     stop();
     await exited;
+    handed?.close();
     rmSync(temporary, { recursive: true, force: true });
   }
 }

@@ -149,6 +149,7 @@ function fakeClient(overrides: Partial<Client> = {}) {
     signInRuntime: vi.fn(async (_id: string) => ({ ok: true })),
     runtimeAccount: vi.fn(async (_id: string): Promise<{ signedIn: boolean; email?: string; error?: string }> => ({ signedIn: false })),
     signOutRuntime: vi.fn(async (_id: string): Promise<{ error?: string }> => ({})),
+    cancelSignIn: vi.fn(async (_id: string) => ({ ok: true })),
     refreshQuota: vi.fn(async (_id: string): Promise<{ error?: string }> => ({})),
     runtimeModels: vi.fn(async (id: string): Promise<{ models: { id: string; name: string }[]; error?: string }> => ({ models: id === "codex" ? [{ id: "gpt-9", name: "GPT 9" }, { id: "gpt-8", name: "GPT 8" }] : [] })),
     runtimes: vi.fn(async () => [
@@ -1273,7 +1274,9 @@ describe("plan windows", () => {
     const { me, fake } = await start([reading(), reading({ agent: "Gemini", used: 0.3 })]);
     const agy = { id: "agy", name: "Antigravity", installed: true, install: "", installable: false, signIn: "" };
     const gemini = { id: "gemini", name: "Gemini", installed: true, install: "", installable: false, signIn: "" };
-    fake.client.runtimes.mockResolvedValue([claude, codex, gemini, agy]);
+    // One with no sign-in is not offered.
+    const out = { ...agy, id: "out", name: "Signed out", signedOut: true };
+    fake.client.runtimes.mockResolvedValue([claude, codex, gemini, agy, out]);
     cleanup();
     render(<App client={fake.client} pickFolder={noFolder} />);
     await me.type(message(), "fix it{Enter}");
@@ -2629,6 +2632,66 @@ describe("providers and models", () => {
     expect(await screen.findByText("Codex CLI could not sign out: it did not sign out")).toBeTruthy();
     signOutRuntime.mockRejectedValueOnce(new Error("daemon went away"));
     await me.click(screen.getByRole("button", { name: "Disconnect Codex CLI" }));
+    expect(await screen.findByText(/daemon went away/)).toBeTruthy();
+  });
+  it("sends an agent that signs in through the browser to Settings, wherever signing in is mentioned", async () => {
+    const me = userEvent.setup();
+    const fake = fakeClient({
+      runtimes: vi.fn(async () => [{ id: "claude", name: "Claude Code", installed: true, install: "x", installable: true, signIn: "", browserSignIn: true }]),
+      runtimeModels: vi.fn(async () => ({ models: [], error: "not signed in" })),
+    });
+    render(<App client={fake.client} pickFolder={noFolder} />);
+    await me.click(await screen.findByRole("button", { name: "This Mac" }));
+    await me.selectOptions(await screen.findByRole("combobox", { name: "Runtime" }), "claude");
+    expect(screen.getByText("Tandem keeps its own sign-in for it. Sign in under Settings > Providers.")).toBeTruthy();
+    await me.keyboard("{Escape}");
+    await me.click(screen.getByRole("button", { name: "Settings" }));
+    await me.click(screen.getByRole("button", { name: "Agents" }));
+    expect((await screen.findByRole("note")).textContent).toBe("Claude Code did not list its models: not signed in. Sign it in under Settings > Providers.");
+  });
+  it("signs an agent in through the browser, waiting for it to finish by itself, and offers Cancel and Try again", async () => {
+    let account: { signedIn: boolean; waiting?: boolean; failed?: string } = { signedIn: false };
+    const runtimeAccount = vi.fn(async (_id: string) => account);
+    const signInRuntime = vi.fn(async (_id: string) => ((account = { signedIn: false, waiting: true }), { ok: true }));
+    const cancelSignIn = vi.fn(async (_id: string) => ((account = { signedIn: false }), { ok: true }));
+    const { me } = await setup({ runtimeAccount, signInRuntime, cancelSignIn, runtimes: vi.fn(async () => [
+      { id: "claude", name: "Claude Code", installed: true, install: "x", installable: true, signIn: "", browserSignIn: true },
+    ]) });
+    await openPage(me);
+    expect(screen.getByText(/Tandem keeps a one-year token in the Keychain/)).toBeTruthy();
+    const signIn = await screen.findByRole("button", { name: "Sign in Claude Code" });
+    expect(screen.getByText("Not logged in")).toBeTruthy();
+    // Its plan cannot be read before it is signed in.
+    expect(screen.queryByRole("button", { name: "Refresh quota of Claude Code" })).toBeNull();
+    expect(signIn.title).toBe("Opens your browser to approve it, for Tandem only");
+    await me.click(signIn);
+    expect(await screen.findByText("Waiting for your browser…")).toBeTruthy();
+    expect(screen.getByText("Approve in your browser. Tandem finishes by itself.")).toBeTruthy();
+    await me.click(screen.getByRole("button", { name: "Cancel signing in Claude Code" }));
+    expect(cancelSignIn).toHaveBeenCalledWith("claude");
+    // It failed: the daemon says why, and the button offers another go.
+    await me.click(await screen.findByRole("button", { name: "Sign in Claude Code" }));
+    account = { signedIn: false, failed: "the browser sign-in was not finished" };
+    expect(await screen.findByText("the browser sign-in was not finished", undefined, { timeout: 4000 })).toBeTruthy();
+    expect(screen.getByText("Not logged in")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Sign in Claude Code" }).textContent).toBe("Try again");
+    // Approved: the next look finds it, with nothing for the user to do.
+    await me.click(screen.getByRole("button", { name: "Sign in Claude Code" }));
+    await screen.findByText("Waiting for your browser…");
+    account = { signedIn: true };
+    expect(await screen.findByText("Logged in for Tandem with your Claude subscription", undefined, { timeout: 4000 })).toBeTruthy();
+    expect(within(screen.getByText("Logged in for Tandem with your Claude subscription").closest("li")!).getByText("Connected")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Refresh quota of Claude Code" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Disconnect Claude Code" }).title).toBe("Removes the token Tandem keeps for it. Sign in again any time.");
+    // Refusals are reported like the other buttons'.
+    account = { signedIn: false };
+    await me.click(screen.getByRole("button", { name: "Disconnect Claude Code" }));
+    signInRuntime.mockRejectedValueOnce(new Error("claude is not installed"));
+    await me.click(await screen.findByRole("button", { name: "Sign in Claude Code" }));
+    expect(await screen.findByText(/claude is not installed/)).toBeTruthy();
+    await me.click(screen.getByRole("button", { name: "Sign in Claude Code" }));
+    cancelSignIn.mockRejectedValueOnce(new Error("daemon went away"));
+    await me.click(await screen.findByRole("button", { name: "Cancel signing in Claude Code" }));
     expect(await screen.findByText(/daemon went away/)).toBeTruthy();
   });
   it("reports an install the daemon refused, and keeps the buttons usable", async () => {

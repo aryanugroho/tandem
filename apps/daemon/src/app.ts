@@ -7,7 +7,8 @@ import { type Attachment, type ImportMode, maxAttachmentBytes, maxAttachmentsPer
 import type { Roots } from "@tandem/importers";
 import { createImports } from "./imports.ts";
 import { storageUse } from "./storage.ts";
-import { type AgentModel, type Contender, findInstructions, findMemory, readAccount, readCodexAccount, readCodexQuota, readUsage, signOut, type OwnOptions, findProgram, installPackage, type PreparedRuntime, type Runtime, runtimes as installable, type SteerKind, runAcp, signInCommand, runTurn, type TurnOptions } from "@tandem/agent";
+import { type AgentModel, type Contender, findInstructions, findMemory, readAccount, readCodexAccount, readCodexQuota, readUsage, signOut, type OwnOptions, findProgram, installPackage, type PreparedRuntime, type Runtime, runtimes as installable, type SteerKind, runAcp, setupToken as runSetupToken, signInCommand, runTurn, type TurnOptions } from "@tandem/agent";
+import type { AgentTokens } from "./mcp-keychain.ts";
 import { type AgentEvent, type Answer, cardOf, describeSchedule, type FixKind, fixRecords, goalMet, goalSettled, goalsOf, type GoalState, parseGoal, showCheck, type HatName, hatOf, isHat, lastRun, type ModelProvider, nextRun, parseSchedule, type ProjectSettings, replyLanguages, type UndoMode, type WatchEvent, type WatchKind, watchKinds } from "@tandem/core";
 import { isModelSpec, type KeyName, providerNames, voiceProviders } from "@tandem/providers";
 import { type PreviewError, readPreview } from "./preview.ts";
@@ -94,6 +95,10 @@ export type AppOptions = {
   /** Runs an agent's install command once the user clicked Install; tests pass their own. */
   install?: Installer;
   /** What npm says is installed and published for an agent's package; tests pass their own. */
+  /** Where the sign-in tokens of agents are kept. Absent, there is no Keychain. */
+  tokens?: AgentTokens;
+  /** Gets such a token through the browser. Only tests replace it. */
+  setupToken?: typeof runSetupToken;
   versions?: Versions;
 };
 
@@ -163,7 +168,7 @@ function projectFolder(value: unknown, own: string[]): Folder {
   return { path: real, access: input["access"] === "ro" ? "ro" : "rw", trusted: input["trusted"] === true };
 }
 
-export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseStorage, denied, provider, model, open = openWith, show = reveal, browse, runtimes: builtIn = installable, customFile, secret, agentHomes, mcp, agentsFile, providers, permissions, fetch: sendRequest, converter, bot, clock = Date.now, quota, importRoots, gh = runGh, install = runInstall, versions = runVersions }: AppOptions): Handler & { stop(): Promise<void>; tick(): void } {
+export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseStorage, denied, provider, model, open = openWith, show = reveal, browse, runtimes: builtIn = installable, customFile, secret, agentHomes, mcp, agentsFile, providers, permissions, fetch: sendRequest, converter, bot, clock = Date.now, quota, importRoots, gh = runGh, install = runInstall, versions = runVersions, tokens, setupToken = runSetupToken }: AppOptions): Handler & { stop(): Promise<void>; tick(): void } {
   const running = new Map<string, AbortController>();
   const ends = new Set<Promise<void>>();
   /** What was asked of the user, by approval, so that stopping one thread can turn its waiting questions into a no. */
@@ -527,8 +532,10 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
     if (id === undefined || !Object.hasOwn(runtimes(), id) || (model !== undefined && !modelName.test(model))) return undefined;
     return { id, ...(model === undefined ? {} : { model }) };
   };
+  /** One known to have no sign-in: no work goes to it that the user did not send there. */
+  const signedOut = (id: string, runtime: Runtime) => runtime.tokenVariable !== undefined && tokens?.get(id) === undefined;
   /** The first installed agent: it coordinates when no model has a key. */
-  const firstAgent = () => Object.entries(runtimes()).find(([, runtime]) => !runtime.fresh && findProgram(runtime.command[0]!) !== null)?.[0];
+  const firstAgent = () => Object.entries(runtimes()).find(([id, runtime]) => !runtime.fresh && findProgram(runtime.command[0]!) !== null && !signedOut(id, runtime))?.[0];
   /** What plans a message with nothing picked for it, as the composer shows it. */
   const standing = () => {
     const { coordinator: set, coordinatorModel } = loadAgentSettings(agentsFile);
@@ -539,8 +546,69 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
   // The Keychain is read only for the agent about to run.
   const outsideAgent = (id: string, model?: string) => {
     const added = loadCustomAgents(customFile).find((agent) => customId(agent.name) === id);
-    return { ...(added ? customRuntime(added, secret) : runtimes()[id]!), profile: path.join(agentHomes, id), ...(model === undefined ? {} : { model }) };
+    const runtime = added ? customRuntime(added, secret) : runtimes()[id]!;
+    const token = runtime.tokenVariable ? tokens?.get(id) : undefined;
+    return { ...runtime, profile: path.join(agentHomes, id), ...(model === undefined ? {} : { model }), ...(token ? { token } : {}) };
   };
+  /** One tiny prompt to an agent, which tells its plan windows and whether it can answer at all. */
+  const tryAgent = async (agent: ReturnType<typeof outsideAgent>, cancelled?: AbortSignal) => {
+    const empty = mkdtempSync(path.join(tmpdir(), "tandem-try-"));
+    const windows: QuotaWindow[] = [];
+    let error: string | undefined;
+    let answered = false;
+    try {
+      const policy = { folders: [{ path: empty, access: "ro" as const, trusted: false }], rules: [], allowedHosts: [], denied };
+      if (agent.appServer || agent.usage) {
+        const read = await (agent.appServer ? readCodexQuota : readUsage)({ runtime: agent, policy, signal: AbortSignal.timeout(20_000) });
+        windows.push(...read.windows);
+        error = read.error;
+      } else {
+        const events = runAcp({ runtime: agent, policy, cwd: empty, prompt: "Reply with the single word ok. Do not use any tool.", edits: false, signal: AbortSignal.any([AbortSignal.timeout(60_000), ...(cancelled ? [cancelled] : [])]) });
+        for await (const event of events) {
+          if (event.type === "quota") windows.push(...event.windows);
+          if (event.type === "done") answered = true;
+          if (event.type === "failed") error = event.reason.split("\n")[0]!.slice(0, 300);
+        }
+      }
+    } finally {
+      rmSync(empty, { recursive: true, force: true });
+    }
+    if (windows.length) store.recordQuota(agent.name, windows);
+    return { windows, error, answered };
+  };
+  /** The browser sign-ins under way, or why the last one of an agent did not finish. */
+  const signingIn = new Map<string, { controller: AbortController; failed?: string }>();
+  const cancelSignIn = (id: string) => {
+    signingIn.get(id)?.controller.abort();
+    signingIn.delete(id);
+  };
+  /**
+   * Has the user approve a token in the browser, and keeps it once a prompt has worked with it. It runs on by itself,
+   * as the user can take longer than a request may stay open; the account route tells how it stands.
+   */
+  function browserSignIn(id: string): void {
+    if (!tokens) throw new HttpError(500, "the Keychain is not available");
+    const agent = outsideAgent(id);
+    const program = findProgram(agent.cli!.command);
+    if (program === null) throw new HttpError(400, `${agent.cli!.command} is not installed`);
+    cancelSignIn(id);
+    const controller = new AbortController();
+    signingIn.set(id, { controller });
+    const approve = async () => {
+      const token = await setupToken({ program, profile: agent.profile, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(600_000)]) });
+      const { windows, error, answered } = await tryAgent({ ...agent, token }, controller.signal);
+      if (controller.signal.aborted) return;
+      // Only an answer shows the token works; a used-up plan window stops the prompt, not the sign-in.
+      if (!answered && !windows.some((window) => window.blocked)) throw new Error(error ?? "no answer came back with the new sign-in");
+      tokens.save(id, token);
+      offers.delete(id);
+      signingIn.delete(id);
+    };
+    void approve().catch((error: Error) => {
+      // A cancelled one was already taken off the list.
+      if (!controller.signal.aborted) signingIn.set(id, { controller, failed: error.message });
+    });
+  }
   /** One of a built-in agent's own commands, run in its sandbox and profile in an empty folder, for at most 20 seconds. */
   const asAgent = async <T,>(id: string, run: (options: OwnOptions) => Promise<T>): Promise<T> => {
     if (!Object.hasOwn(builtIn, id)) throw new HttpError(404, "not found");
@@ -674,7 +742,7 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
       Math.max(0, ...windows.filter((window) => window.agent === name && Number(window.resetsAt) > Date.now()).map((window) => Number(window.used)));
     const [best] = Object.entries(runtimes())
       // Nor one the user added: it may be billed per use, and reports no window.
-      .filter(([, runtime]) => !runtime.fresh && runtime.name !== agent && findProgram(runtime.command[0]!) !== null && quota.held(runtime.name) === null)
+      .filter(([id, runtime]) => !runtime.fresh && runtime.name !== agent && findProgram(runtime.command[0]!) !== null && quota.held(runtime.name) === null && !signedOut(id, runtime))
       .sort(([, a], [, b]) => used(a.name) - used(b.name));
     return best ? outsideAgent(best[0]) : null;
   }
@@ -842,6 +910,10 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
       // Opens Terminal on the one command that signs a built-in agent in to Tandem's own profile of it. Nothing comes from the request but the name.
       case "POST runtimes/:id/sign-in": {
         if (!Object.hasOwn(builtIn, id!)) throw new HttpError(404, "not found");
+        if (builtIn[id!]!.tokenVariable) {
+          browserSignIn(id!);
+          return sendJson(response, 200, { ok: true });
+        }
         mkdirSync(path.join(agentHomes, id!), { recursive: true, mode: 0o700 });
         // One private script for each agent, written again at each click.
         const folder = path.join(agentHomes, ".sign-in");
@@ -851,38 +923,35 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
         await open("terminal", file);
         return sendJson(response, 200, { ok: true });
       }
+      case "POST runtimes/:id/cancel-sign-in":
+        cancelSignIn(id!);
+        return sendJson(response, 200, { ok: true });
       // Who an agent is signed in as, asked of the agent itself. Nothing comes from the request but the name.
       case "GET runtimes/:id/account":
+        if (Object.hasOwn(builtIn, id!) && builtIn[id!]!.tokenVariable) {
+          const now = signingIn.get(id!);
+          const under = now && (now.failed === undefined ? { waiting: true } : { failed: now.failed });
+          return sendJson(response, 200, { signedIn: tokens?.get(id!) !== undefined, ...under });
+        }
         return sendJson(response, 200, await asAgent(id!, (options) => (options.runtime.appServer ? readCodexAccount(options) : readAccount(options))));
       // Has the agent sign out of Tandem's profile of it, with its own command.
       case "POST runtimes/:id/sign-out":
+        if (Object.hasOwn(builtIn, id!) && builtIn[id!]!.tokenVariable) {
+          cancelSignIn(id!);
+          tokens?.drop(id!);
+          offers.delete(id!);
+          return sendJson(response, 200, {});
+        }
         return sendJson(response, 200, await asAgent(id!, signOut));
       // The agent's plan windows, read now: Codex over its app server and Antigravity with its usage command, at no cost; the others get one tiny prompt, which costs a few tokens.
       case "POST runtimes/:id/quota": {
         if (!Object.hasOwn(builtIn, id!)) throw new HttpError(404, "not found");
         const agent = outsideAgent(id!);
         if (findProgram(agent.command[0]!) === null) throw new HttpError(400, "it is not installed");
-        const empty = mkdtempSync(path.join(tmpdir(), "tandem-quota-"));
-        const windows: QuotaWindow[] = [];
-        let error: string | undefined;
-        try {
-          const policy = { folders: [{ path: empty, access: "ro" as const, trusted: false }], rules: [], allowedHosts: [], denied };
-          if (agent.appServer || agent.usage) {
-            const read = await (agent.appServer ? readCodexQuota : readUsage)({ runtime: agent, policy, signal: AbortSignal.timeout(20_000) });
-            windows.push(...read.windows);
-            error = read.error;
-          } else {
-            const events = runAcp({ runtime: agent, policy, cwd: empty, prompt: "Reply with the single word ok. Do not use any tool.", edits: false, signal: AbortSignal.timeout(60_000) });
-            for await (const event of events) {
-              if (event.type === "quota") windows.push(...event.windows);
-              if (event.type === "failed") error = event.reason.split("\n")[0]!.slice(0, 300);
-            }
-          }
-        } finally {
-          rmSync(empty, { recursive: true, force: true });
-        }
-        if (windows.length) store.recordQuota(agent.name, windows);
-        else error ??= "it reported no plan window";
+        const tried = await tryAgent(agent);
+        const { windows } = tried;
+        let { error } = tried;
+        if (!windows.length) error ??= "it reported no plan window";
         return sendJson(response, 200, { ...(error === undefined ? {} : { error }), quota: quota.read() });
       }
       // Which installed agents have a newer release, for the Update button; cached, as npm is asked over the network.
@@ -911,7 +980,9 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
             installed: findProgram(runtime.command[0]!) !== null,
             install: runtime.install,
             installable: Object.hasOwn(builtIn, name) && installPackage(runtime) !== null,
-            signIn: runtime.signIn && signInCommand(runtime, path.join(agentHomes, name)),
+            signIn: runtime.signIn ? signInCommand(runtime, path.join(agentHomes, name)) : "",
+            ...(runtime.tokenVariable ? { browserSignIn: true } : {}),
+            ...(signedOut(name, runtime) ? { signedOut: true } : {}),
             ...(runtime.appServer || runtime.usage ? { freeQuota: true } : {}),
           })),
         );
@@ -1462,6 +1533,7 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
   const stop = async () => {
     stopping = true;
     for (const controller of running.values()) controller.abort();
+    for (const id of signingIn.keys()) cancelSignIn(id);
     const stopped = background.stop();
     // A thread that waits for an answer would hold the daemon open.
     for (const waiting of approvals.values()) waiting.answer("deny");
