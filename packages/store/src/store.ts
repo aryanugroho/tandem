@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
-import { type AgentEvent, type Message, parseSchedule, type ProjectSettings, type QuotaReading, type QuotaWindow, type Schedule, type TriageLabel, type WatchKind } from "@tandem/core";
+import { type AgentEvent, type Message, parseSchedule, type PermissionMode, type ProjectSettings, type QuotaReading, type QuotaWindow, type Schedule, type TriageLabel, type WatchKind } from "@tandem/core";
 import { type Worktree, canonicalPath, type Change, type Folder } from "@tandem/tools";
 
 export type Project = { id: string; name: string; folders: Folder[] };
-export type Session = { id: string; projectId: string | null };
+export type Session = { id: string; projectId: string | null; mode: PermissionMode };
 export type ThreadStatus = "running" | "completed" | "failed" | "cancelled" | "interrupted" | "held" | "moved";
 export type Thread = {
   id: string;
@@ -14,6 +14,8 @@ export type Thread = {
   brief: string;
   status: ThreadStatus;
   result: string;
+  /** Null: the same as its chat. */
+  mode: PermissionMode | null;
 };
 export type SessionSummary = Session & { title: string };
 export type FoundChat = { sessionId: string; projectId: string | null; title: string; at: number };
@@ -88,6 +90,9 @@ const migrations = [
    CREATE TABLE inbox (watch_id TEXT NOT NULL REFERENCES watches(id) ON DELETE CASCADE, event_id TEXT NOT NULL,
      at INTEGER NOT NULL, label TEXT NOT NULL, title TEXT NOT NULL, url TEXT, ref TEXT NOT NULL,
      state TEXT NOT NULL DEFAULT 'new', PRIMARY KEY (watch_id, event_id));`,
+  // How much a chat does before it asks. A thread without a mode of its own follows its chat. Chats from before ask, as they did.
+  `ALTER TABLE sessions ADD COLUMN mode TEXT NOT NULL DEFAULT 'manual';
+   ALTER TABLE threads ADD COLUMN mode TEXT;`,
 ];
 
 /** A tool of an MCP server that Tandem Bot reads every so often, to see what is new in a project. */
@@ -329,21 +334,38 @@ export function openStore(file: string) {
       return { id, name, folders: canonical };
     },
 
-    createSession(projectId: string | null): Session {
+    createSession(projectId: string | null, mode: PermissionMode = "manual"): Session {
       const id = randomUUID();
-      run("INSERT INTO sessions (id, project_id) VALUES (?, ?)", id, projectId);
-      return { id, projectId };
+      run("INSERT INTO sessions (id, project_id, mode) VALUES (?, ?, ?)", id, projectId, mode);
+      return { id, projectId, mode };
     },
     session: (id: string): Session | undefined =>
-      all<Session>("SELECT id, project_id AS projectId FROM sessions WHERE id = ?", id)[0],
+      all<Session>("SELECT id, project_id AS projectId, mode FROM sessions WHERE id = ?", id)[0],
+
+    /** The mode a chat, or one of its threads, works in now. */
+    modeOf(sessionId: string, threadId: string | null): PermissionMode {
+      const [found] = all<{ mode: PermissionMode }>(
+        "SELECT COALESCE((SELECT mode FROM threads WHERE id = ? AND session_id = s.id), s.mode) AS mode FROM sessions s WHERE s.id = ?",
+        threadId,
+        sessionId,
+      );
+      return found!.mode;
+    },
+    setMode(sessionId: string, mode: PermissionMode): void {
+      run("UPDATE sessions SET mode = ? WHERE id = ?", mode, sessionId);
+    },
+    /** Null: the thread follows its chat again. */
+    setThreadMode(threadId: string, mode: PermissionMode | null): void {
+      run("UPDATE threads SET mode = ? WHERE id = ?", mode, threadId);
+    },
 
     /** Tandem Bot's conversation about one project, or about everything. Made when first asked for. */
     botSession(projectId: string | null): Session {
-      const [found] = all<Session>("SELECT id, project_id AS projectId FROM sessions WHERE bot = 1 AND project_id IS ?", projectId);
+      const [found] = all<Session>("SELECT id, project_id AS projectId, mode FROM sessions WHERE bot = 1 AND project_id IS ?", projectId);
       if (found) return found;
       const id = randomUUID();
       run("INSERT INTO sessions (id, project_id, bot) VALUES (?, ?, 1)", id, projectId);
-      return { id, projectId };
+      return { id, projectId, mode: "manual" };
     },
     isBot: (id: string): boolean => all("SELECT 1 FROM sessions WHERE id = ? AND bot = 1", id).length > 0,
 
@@ -441,7 +463,7 @@ export function openStore(file: string) {
     /** Conversations that have at least one message, newest first, named after the first one. */
     sessions: (): SessionSummary[] =>
       all<Session & { first: string }>(
-        `SELECT s.id, s.project_id AS projectId, m.body AS first FROM sessions s
+        `SELECT s.id, s.project_id AS projectId, s.mode, m.body AS first FROM sessions s
          JOIN messages m ON m.seq = (SELECT MIN(seq) FROM messages WHERE session_id = s.id)
          WHERE s.bot = 0 ORDER BY s.rowid DESC`,
       ).map(({ first, ...session }) => ({ ...session, title: titleOf(first) })),
@@ -508,7 +530,7 @@ export function openStore(file: string) {
     },
 
     createThread(input: Pick<Thread, "sessionId" | "originMessage" | "title" | "brief">): Thread {
-      const thread: Thread = { ...input, id: randomUUID(), status: "running", result: "" };
+      const thread: Thread = { ...input, mode: null, id: randomUUID(), status: "running", result: "" };
       run(
         "INSERT INTO threads (id, session_id, origin_message, title, brief, status) VALUES (?, ?, ?, ?, ?, ?)",
         thread.id,
@@ -536,7 +558,7 @@ export function openStore(file: string) {
     },
     threads: (sessionId: string): Thread[] =>
       all<Thread>(
-        `SELECT id, session_id AS sessionId, origin_message AS originMessage, title, brief, status, result
+        `SELECT id, session_id AS sessionId, origin_message AS originMessage, title, brief, status, result, mode
          FROM threads WHERE session_id = ? ORDER BY rowid`,
         sessionId,
       ),

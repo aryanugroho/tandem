@@ -1,5 +1,5 @@
 import path from "node:path";
-import type { BotRules } from "@tandem/core";
+import type { BotRules, PermissionMode } from "@tandem/core";
 import { isNeverRead } from "./never-read.ts";
 import { canonicalPath, isInside } from "./paths.ts";
 import { executableFiles, executableFolders, instructionFiles } from "./protected.ts";
@@ -17,8 +17,10 @@ export type Policy = {
   allowedHosts: string[];
   /** Tandem's own data: the launch token there would let an agent approve itself. */
   denied?: string[];
-  /** The user's stricter choices in Settings. */
-  asks?: { trustedWrites: "allow" | "ask"; outsideWrites: "ask" | "never"; commands: "ask" | "never"; network: "ask" | "never" };
+  /** The mode of the chat or thread, read at each use so that a switch reaches a turn already running. Tandem Bot has none. */
+  mode?: () => PermissionMode;
+  /** What the user blocked in Settings, in every mode. */
+  asks?: { outsideWrites: "ask" | "never"; commands: "ask" | "never"; network: "ask" | "never" };
   /** Folders where every write asks, such as saved memory. */
   guarded?: string[];
   /** Writable folders that only Tandem's file tools may change, one asked write at a time: commands and outside agents may not. */
@@ -51,8 +53,10 @@ export type Action =
   | { type: "network"; host: string };
 
 export type Decision =
-  | { kind: "allow"; path?: string }
-  | { kind: "ask"; reason: string; path?: string }
+  /** `byMode`: nobody was asked and no saved rule covers it; the mode let it through. */
+  | { kind: "allow"; path?: string; byMode?: true }
+  /** `routine`: ordinary work, which Auto does on its own. */
+  | { kind: "ask"; reason: string; path?: string; routine?: true }
   | { kind: "deny"; reason: string };
 
 const readOnlyRoles = new Set<Role>(["researcher", "analyst", "reviewer"]);
@@ -87,6 +91,15 @@ export function whyNoRule(argv: string[]): string | null {
   if (name === "git" && (!ruleSafeGit.has(args[0] ?? "") || args.includes("--amend"))) return "this git command always needs approval";
   if (args.some(isNeverRead)) return "the command names a file that is never read";
   return null;
+}
+
+/** Why Auto leaves this command to the user, or null: what no rule may cover, and other ways to delete. */
+function whyNotAuto(argv: string[]): string | null {
+  const [program = "", ...args] = argv;
+  const name = path.basename(program);
+  if (["unlink", "shred", "truncate"].includes(name)) return `${name} always needs approval`;
+  if (name === "find" && args.some((arg) => /^-(delete|exec|ok)/.test(arg))) return "this find command changes files";
+  return whyNoRule(argv);
 }
 
 const botGit = new Set("status diff log show rev-parse ls-files blame add commit fetch push switch branch merge-base".split(" "));
@@ -158,7 +171,9 @@ function decideCommand(argv: string[], cwd: string, policy: Policy): Decision {
   const saved = !policy.bot && policy.rules.some(
     (rule) => rule.argv.length === argv.length && rule.argv.every((part, index) => part === argv[index]),
   );
-  return saved ? { kind: "allow", path: directory } : ask("running commands needs approval");
+  if (saved) return { kind: "allow", path: directory };
+  const risky = whyNotAuto(argv);
+  return risky ? ask(risky) : { kind: "ask", reason: "running commands needs approval", path: directory, routine: true };
 }
 
 /**
@@ -166,6 +181,14 @@ function decideCommand(argv: string[], cwd: string, policy: Policy): Decision {
  * For file actions, do the I/O on the returned `path`.
  */
 export function decide(role: Role, action: Action, policy: Policy): Decision {
+  const decision = withoutMode(role, action, policy);
+  const mode = policy.mode?.();
+  // A mode only answers questions. What is refused stays refused.
+  if (decision.kind !== "ask" || !(mode === "bypass" || (mode === "auto" && decision.routine))) return decision;
+  return { kind: "allow", byMode: true, ...(decision.path === undefined ? {} : { path: decision.path }) };
+}
+
+function withoutMode(role: Role, action: Action, policy: Policy): Decision {
   if (readOnlyRoles.has(role) && action.type !== "read" && action.type !== "network") {
     return { kind: "deny", reason: `${role} is read-only` };
   }
@@ -217,6 +240,6 @@ export function decide(role: Role, action: Action, policy: Policy): Decision {
   if (action.type === "delete" && !action.checkpointed) {
     return { kind: "ask", reason: "deleting without a checkpoint", path: target };
   }
-  if (policy.asks?.trustedWrites === "ask") return { kind: "ask", reason: "you ask to approve every write", path: target };
+  if (policy.mode?.() === "manual") return { kind: "ask", reason: "Manual mode asks before every write", path: target };
   return { kind: "allow", path: target };
 }

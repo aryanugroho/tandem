@@ -449,6 +449,36 @@ describe("runTurn", () => {
     expect(events.flatMap((entry) => (entry.event.type === "approval" ? [entry.event.preview] : []))).toEqual(["echo a", "echo b"]);
   });
 
+  it("follows the mode of the chat, read again before each step", async () => {
+    const run = (id: string, ...argv: string[]) => callTool("run_command", { argv }, id);
+    const note = callTool("remember", { kind: "fact", text: "The tests need Node 26." }, "m");
+    const write = callTool("write_file", { path: "by-mode.txt", content: "x" }, "w");
+    const steps = (): ModelEvent[][] => [run("1", "echo", "a"), run("2", "rm", "nothing-here"), write, note, say("done")];
+    const inMode = async (...modes: ("manual" | "auto" | "bypass")[]) => {
+      const { store, events, options } = setup(fakeProvider(steps()).provider);
+      const projectId = store.projects()[0]!.id;
+      store.saveRule(projectId, ["true"], "a chat", store.revision(projectId));
+      let at = 0;
+      await runTurn({ ...options, mode: () => modes[Math.min(at, modes.length - 1)]!, approve: async () => (at++, "once") });
+      return { asked: events.flatMap((entry) => (entry.event.type === "approval" ? [entry.event.tool] : [])), rule: store.rules()[0]! };
+    };
+    expect((await inMode("manual")).asked).toEqual(["run_command", "run_command", "write_file", "remember"]);
+    expect((await inMode("auto")).asked).toEqual(["run_command", "remember"]);
+    // Nothing is asked, and what ran without a rule makes the saved ones ask again.
+    const bypass = await inMode("bypass");
+    expect(bypass.asked).toEqual([]);
+    expect(bypass.rule.stale).toBe(true);
+    // Switched while it runs.
+    expect((await inMode("manual", "bypass")).asked).toEqual(["run_command"]);
+    rmSync(path.join(project, "by-mode.txt"));
+  });
+
+  it("does not apply a mode to Tandem Bot", async () => {
+    const { events, options } = setup(fakeProvider([callTool("run_command", { argv: ["echo", "a"] }), say("done")]).provider);
+    await runTurn({ ...options, bot: defaultBotRules, mode: () => "bypass" });
+    expect(events.filter((entry) => entry.event.type === "approval")).toHaveLength(1);
+  });
+
   it("asks again for an allowed command once it would do something else", async () => {
     const echo = (id: string, network = false) => callTool("run_command", { argv: ["echo", "a"], network }, id);
     const write = callTool("write_file", { path: "changed.txt", content: "x" }, "w");
@@ -1432,6 +1462,32 @@ describe("MCP servers in a turn", () => {
   });
   const comment = (id: string, text = "hi"): ModelEvent[] => callTool("mcp__linear__comment", { text }, id);
   const threadsWith = (...tasks: object[]) => callTool("start_threads", { tasks });
+
+  it("in Auto asks once for a tool in the whole chat when told so, and in Bypass not at all", async () => {
+    const keyed: McpSession = {
+      ...session([]),
+      tools: (ask) => [
+        {
+          name: "mcp__linear__comment",
+          description: "Comments.",
+          parameters: { type: "object" },
+          run: async (input) => ((await ask({ server: "linear", tool: "comment", args: JSON.stringify(input), preview: "p", reason: "r", key: "linear:1" })) ? "sent" : "refused"),
+        },
+      ],
+    };
+    const chatTools = new Set<string>();
+    const asked = async (mode: "auto" | "bypass" | "manual", answer: "once" | "turn", ...steps: ModelEvent[][]) => {
+      const { options, events } = setup(fakeProvider([...steps, say("done")]).provider);
+      await runTurn({ ...options, mode: () => mode, chatTools, approve: async () => answer, mcp: { session: keyed, coordinator: true, askAll: false } });
+      return events.flatMap((entry) => (entry.event.type === "approval" ? [entry.event.chat] : []));
+    };
+    expect(await asked("bypass", "once", comment("1"))).toEqual([]);
+    expect(await asked("auto", "once", comment("1"), comment("2"))).toEqual([true, true]);
+    expect(await asked("auto", "turn", comment("1"), comment("2", "other"))).toEqual([true]);
+    // Also in the next turn, but not once the chat is back in Manual.
+    expect(await asked("auto", "once", comment("3", "more"))).toEqual([]);
+    expect(await asked("manual", "once", comment("4"))).toEqual([undefined]);
+  });
 
   it("asks again for other arguments, and tells the model which servers are down", async () => {
     const fake = fakeProvider([comment("1"), comment("2"), comment("3", "other"), say("done")]);

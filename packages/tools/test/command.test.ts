@@ -129,9 +129,22 @@ describe("run_command", () => {
     expect(asked.at(-1)).toEqual({ tool: "run_command", path: at("project"), reason: "sh always needs approval", preview: expect.stringContaining('sh -c "pwd; echo') });
   });
   it("refuses the network when it is turned off in Settings", async () => {
-    const off = { ...policy, asks: { trustedWrites: "allow" as const, outsideWrites: "ask" as const, commands: "ask" as const, network: "never" as const } };
+    const off = { ...policy, asks: { outsideWrites: "ask" as const, commands: "ask" as const, network: "never" as const } };
     const tool = commandTool("executor", off, at("project"), { approve: async () => true, sandbox: shim });
     await expect(tool.run({ argv: ["echo", "hi"], network: true }, new AbortController().signal)).rejects.toThrow("turned off");
+  });
+
+  it("runs without asking as its mode says, and tells who let it", async () => {
+    const seen: string[] = [];
+    const tool = (mode: "auto" | "bypass") =>
+      commandTool("executor", { ...policy, mode: () => mode }, at("project"), { approve: async () => (seen.push("asked"), true), unasked: (argv, by) => seen.push(`${argv[1]} ${by}`), sandbox: shim });
+    const go = (mode: "auto" | "bypass", input: object) => tool(mode).run(input, new AbortController().signal);
+    await go("auto", { argv: ["echo", "saved"] });
+    await go("auto", { argv: ["echo", "plain"] });
+    await go("auto", { argv: ["echo", "plain"], network: true });
+    await go("bypass", { argv: ["echo", "saved"], network: true });
+    await go("bypass", { argv: ["sh", "-c", "true"] });
+    expect(seen).toEqual(["saved rule", "plain mode", "asked", "saved mode", "-c mode"]);
   });
 
   it("runs a saved command without asking, except when it wants the network", async () => {

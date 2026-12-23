@@ -109,7 +109,7 @@ export type AgentEvent =
   /** What PR autofix did with one thing to fix on a pull request. */
   | { type: "autofix"; key: string; pr: number; kind: FixKind; title: string; state: FixState; note: string; commits: string[] }
   /** An action the policy will not take on its own; the run waits for the user. */
-  | { type: "approval"; approvalId: string; tool: string; path: string; reason: string; preview: string; argv?: string[]; /** An outside agent's shell command. It can be allowed once, never saved as a rule, which takes `argv`. */ command?: string; /** `always` can be answered: the server gets a saved rule. */ remember?: boolean }
+  | { type: "approval"; approvalId: string; tool: string; path: string; reason: string; preview: string; argv?: string[]; /** An outside agent's shell command. It can be allowed once, never saved as a rule, which takes `argv`. */ command?: string; /** `always` can be answered: the server gets a saved rule. */ remember?: boolean; /** `turn` covers this tool, whatever it is given, for the rest of the chat. */ chat?: true }
   /** `revision` is the project's state when it was answered; a rule saved from it goes stale after that. */
   | { type: "approval-answer"; approvalId: string; answer: Answer; revision?: number }
   /** A file was changed. The checkpoint id undoes everything one user message changed. */
@@ -241,10 +241,17 @@ export type ProviderCheck = { status: "ok" | "rejected" | "no-credit" | "unreach
 /** `voice` marks a provider of speech: it takes a key like the others but is never offered as a chat model. */
 export type ProviderInfo = { id: string; name: string; local: boolean; key: string | null; fromEnv: boolean; voice?: true };
 
-/** What Tandem's own tools may do without asking. Each choice is as strict as the default or stricter, bar `manyThreads`. */
+/**
+ * How much agents do before they ask, per chat or thread. `manual`: every write, command and change asks. `auto`: ordinary work in
+ * trusted folders runs and what is risky asks. `bypass`: nothing asks. What is refused stays refused in all three.
+ */
+export const permissionModes = ["manual", "auto", "bypass"] as const;
+export type PermissionMode = (typeof permissionModes)[number];
+
+/** What agents may do without asking. `never` holds in every mode. */
 export type Permissions = {
-  /** Writes in the storage folder and folders marked trusted. */
-  trustedWrites: "allow" | "ask";
+  /** What a new chat starts in. */
+  mode: PermissionMode;
   outsideWrites: "ask" | "never";
   commands: "ask" | "never";
   /** A command reaching another machine. */
@@ -252,7 +259,7 @@ export type Permissions = {
   /** More than three threads running at once, also when plans are not shown. */
   manyThreads: "ask" | "allow";
 };
-export const defaultPermissions: Permissions = { trustedWrites: "allow", outsideWrites: "ask", commands: "ask", network: "ask", manyThreads: "ask" };
+export const defaultPermissions: Permissions = { mode: "auto", outsideWrites: "ask", commands: "ask", network: "ask", manyThreads: "ask" };
 /** At `warnAt` percent of a plan window the user is told; near the end a thread waits, unless told to go on. */
 export type QuotaGuard = {
   warnAt: 70 | 80 | 90;

@@ -51,7 +51,7 @@ describe("the desktop client against a real daemon", () => {
     expect(replay.map((stored) => stored.event.type)).toEqual(seen);
     expect(await client.events(id, replay[0]!.seq)).toHaveLength(seen.length - 1);
     expect((await client.session(id)).running).toBe(false);
-    expect(await client.sessions()).toEqual([{ id, projectId: null, title: "hi" }]);
+    expect(await client.sessions()).toEqual([{ id, projectId: null, title: "hi", mode: "auto" }]);
     await client.cancel(id);
   });
   it("attaches a file, reads it back, and sends its id with a message", async () => {
@@ -108,6 +108,12 @@ describe("the desktop client against a real daemon", () => {
     // Without a key, ElevenLabs offers no model.
     expect(await client.speechModels()).toEqual({ models: [] });
   });
+  it("starts a chat in a mode and changes it", async () => {
+    const { id } = await client.createSession(null, "manual");
+    await client.setMode(id, "bypass");
+    expect((await client.session(id)).mode).toBe("bypass");
+  });
+
   it("reads and changes the coordinator settings", async () => {
     expect((await client.agents()).showPlan).toBe(true);
     expect((await client.saveAgents({ threads: 2 })).threads).toBe(2);

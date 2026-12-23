@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
-import { type AgentEvent, type AgentSettings, type GoalCheck, type Answer, type PlanCard, type QuotaReading, type Attachment, defaultAgentSettings, defaultPermissions, heldBack, maxTasksPerThread, modelFamily, parseFindings, type Permissions, type ModelProvider, type PlanTask, type ThreadTask, type ThreadWorktree, type Tool, type Variant } from "@tandem/core";
+import { type AgentEvent, type AgentSettings, type GoalCheck, type Answer, type PlanCard, type QuotaReading, type Attachment, defaultAgentSettings, defaultPermissions, heldBack, maxTasksPerThread, modelFamily, parseFindings, type PermissionMode, type Permissions, type ModelProvider, type PlanTask, type ThreadTask, type ThreadWorktree, type Tool, type Variant } from "@tandem/core";
 import { addMemory, listMemory, maxMemoryText, memoryFolder, memoryKinds, type Project, type Store } from "@tandem/store";
 import {
   addWorktree,
@@ -75,6 +75,10 @@ export type TurnOptions = {
   /** What makes pictures; without it the coordinator has no tool for them. */
   media?: MediaService;
   permissions?: Permissions;
+  /** The mode of the chat (null) or one of its threads, as it is now. Without it, or for Tandem Bot, no mode applies. */
+  mode?(threadId: string | null): PermissionMode;
+  /** Tools of servers the user allowed for the whole chat, kept between its turns. */
+  chatTools?: Set<string>;
   /** Why a thread on an outside agent waits for its plan window, or null. */
   held?(agent: string): string | null;
   /** The agent to go on with when a thread on `agent` waits for its plan, without asking. */
@@ -226,7 +230,8 @@ function fileTools(options: TurnOptions, policy: Policy, cwd: string, checkpoint
     });
   }
   return (role, threadId, own) => {
-    const scope = own ?? policy;
+    // On top of the policy rather than a copy of it: its saved rules are read at each use.
+    const scope: Policy = Object.assign(Object.create(own ?? policy), inMode(options, threadId));
     const root = own ? own.folders[0]!.path : cwd;
     async function approve(asked: ApprovalRequest) {
       // Allowing a command in a worktree says nothing about the same command in the user's own checkout.
@@ -271,7 +276,15 @@ function fileTools(options: TurnOptions, policy: Policy, cwd: string, checkpoint
           };
         },
       }),
-      commandTool(role, scope, root, { approve, used: (argv) => projectId && store.ruleUsed(projectId, argv) }),
+      commandTool(role, scope, root, {
+        approve,
+        unasked(argv, by) {
+          if (by === "rule") return void (projectId && store.ruleUsed(projectId, argv));
+          // Run without a rule, so it may change what a rule or an earlier yes covers.
+          store.touch(writable(scope), projectId);
+          commands.clear();
+        },
+      }),
     ], scope, root);
   };
 }
@@ -292,7 +305,7 @@ function oneLine(value: unknown, what: string) {
   return redact(said);
 }
 
-/** Lets an agent keep a decision, fact or preference. Every call asks, and shows exactly what is saved. */
+/** Lets an agent keep a decision, fact or preference. Every call asks, but in Bypass, and shows exactly what is saved. */
 function rememberTool(options: TurnOptions, project: Project, threadId: string | null, source: string): Tool {
   return {
     name: "remember",
@@ -313,36 +326,51 @@ function rememberTool(options: TurnOptions, project: Project, threadId: string |
       }
       if (unseen.test(line)) throw new Error("this has characters that do not show, which are never saved to memory");
       if (redact(line) !== line) throw new Error("this looks like it holds a secret, which is never saved to memory");
-      const approvalId = randomUUID();
-      options.emit(threadId, {
-        type: "approval",
-        approvalId,
-        tool: "remember",
-        path: memoryFolder(options.storageRoot, project.name),
-        reason: "memory goes into every later chat in this project",
-        preview: `${known}: ${line}`,
-      });
-      const answer = await options.approve(approvalId);
-      options.emit(threadId, { type: "approval-answer", approvalId, answer });
-      if (answer === "deny") throw new Error("the user did not want this remembered");
+      if (modeOf(options, threadId)?.() !== "bypass") {
+        const approvalId = randomUUID();
+        options.emit(threadId, {
+          type: "approval",
+          approvalId,
+          tool: "remember",
+          path: memoryFolder(options.storageRoot, project.name),
+          reason: "memory goes into every later chat in this project",
+          preview: `${known}: ${line}`,
+        });
+        const answer = await options.approve(approvalId);
+        options.emit(threadId, { type: "approval-answer", approvalId, answer });
+        if (answer === "deny") throw new Error("the user did not want this remembered");
+      }
       addMemory(options.storageRoot, project.name, { kind: known, source, text: line });
       return "Saved to project memory.";
     },
   };
 }
 
-/** Asks before an MCP tool runs. "Allow for this plan" covers the same tool with the same arguments. */
+/** The mode of a chat or thread, read again at each use. Tandem Bot has rules of its own instead. */
+const modeOf = (options: TurnOptions, threadId: string | null) => (options.mode && !options.bot ? () => options.mode!(threadId) : undefined);
+const inMode = (options: TurnOptions, threadId: string | null): Pick<Policy, "mode"> => {
+  const mode = modeOf(options, threadId);
+  return mode ? { mode } : {};
+};
+
+/**
+ * Asks before an MCP tool runs. "Allow for this plan" covers the same tool with the same arguments. In Auto it is "Allow in this
+ * chat" instead, which covers the tool whatever it is given.
+ */
 function mcpAsker(options: TurnOptions) {
   const allowed = new Set<string>();
   return (threadId: string | null) =>
-    async ({ server, tool, args, preview, reason, remember, signal }: McpRequest) => {
-      const key = `${server}\n${tool}\n${args}`;
-      if (allowed.has(key)) return true;
+    async ({ server, tool, args, preview, reason, key: whole, remember, signal }: McpRequest) => {
+      const mode = modeOf(options, threadId)?.();
+      if (mode === "bypass") return true;
+      const chat = mode === "auto" && whole !== undefined ? options.chatTools : undefined;
+      const key = chat ? whole! : `${server}\n${tool}\n${args}`;
+      if ((chat ?? allowed).has(key)) return true;
       const approvalId = randomUUID();
-      options.emit(threadId, { type: "approval", approvalId, tool: "mcp", path: `${server} · ${tool}`, reason, preview, ...(remember ? { remember: true } : {}) });
+      options.emit(threadId, { type: "approval", approvalId, tool: "mcp", path: `${server} · ${tool}`, reason, preview, ...(remember ? { remember: true } : {}), ...(chat ? { chat: true } : {}) });
       const answer = await options.approve(approvalId, signal);
       options.emit(threadId, { type: "approval-answer", approvalId, answer });
-      if (answer === "turn") allowed.add(key);
+      if (answer === "turn") (chat ?? allowed).add(key);
       if (answer === "always") remember?.(options.store.threads(options.sessionId).find((thread) => thread.id === threadId)?.title ?? "the coordinator");
       return answer !== "deny";
     };
@@ -454,7 +482,7 @@ function threadTool(
     );
     return runAcp({
       runtime: agent,
-      policy: { ...scope, folders },
+      policy: { ...scope, folders, ...inMode(options, thread) },
       cwd: folders[0]!.path,
       prompt,
       edits,
@@ -1296,7 +1324,7 @@ export async function runTurn(asked: TurnOptions): Promise<void> {
     const folders = policy.folders.map((folder): Folder => ({ ...folder, access: "ro" }));
     for await (const event of runAcp({
       runtime: agent,
-      policy: { ...policy, folders },
+      policy: { ...policy, folders, ...inMode(options, null) },
       cwd,
       prompt: agentPrompt(told, messages),
       edits: false,

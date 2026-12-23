@@ -1,26 +1,15 @@
 import type { PermissionSettings, Quota } from "@tandem/core";
-import { ArrowDown, ArrowRight, ArrowUp, ChevronRight, CirclePause, CornerDownRight, FolderCheck, FolderX, Gauge, GitBranch, Globe, Terminal } from "@wonderblok/icons/react";
+import { ArrowDown, ArrowRight, ArrowUp, Check, ChevronRight, CirclePause, CornerDownRight, FolderCheck, FolderX, Gauge, GitBranch, Globe, Hand, Plug, Terminal } from "@wonderblok/icons/react";
 import { type ReactNode, useEffect, useState } from "react";
 import { makers } from "./Agents.tsx";
 import type { Client, RuntimeChoice } from "./api.ts";
+import { modes } from "./Mode.tsx";
 import { BrandMark, Segmented, Toggle } from "./parts.tsx";
 import { planWindows } from "./QuotaMonitor.tsx";
 import { usedText } from "./windows.ts";
 
 const row = "flex min-h-[56px] flex-wrap items-center gap-space-3 px-space-4 py-space-3 [&+&]:border-t [&+&]:border-line";
 const control = "ml-auto shrink-0 rounded-radius-md border border-line bg-surface px-space-2";
-
-const ask = { value: "ask", label: "Ask" } as const;
-const allow = { value: "allow", label: "Allow" } as const;
-const never = { value: "never", label: "Never" } as const;
-// The stricter choice is on the left.
-const rows = [
-  { name: "trustedWrites", Icon: FolderCheck, label: "Write in trusted folders", about: "Your storage folder and folders you trust", options: [ask, allow] },
-  { name: "outsideWrites", Icon: FolderX, label: "Write anywhere else", about: "Any other folder on this Mac", options: [never, ask] },
-  { name: "commands", Icon: Terminal, label: "Run commands", about: "Tests, installs, git", options: [never, ask] },
-  { name: "network", Icon: Globe, label: "Use the network", about: "A command that reaches another machine", options: [never, ask] },
-  { name: "manyThreads", Icon: GitBranch, label: "Start more than 3 threads at once", about: "Uses quota faster", options: [ask, allow] },
-] as const;
 
 function Setting({ Icon, label, about, children }: { Icon: typeof Gauge; label: string; about: string; children: ReactNode }) {
   return (
@@ -102,6 +91,93 @@ function SwitchOrder({ order, agents, onChange }: { order: string[] | undefined;
   );
 }
 
+const does = [
+  { Icon: FolderCheck, label: "Write in trusted folders", about: "Your storage folder and folders you trust", in: ["Asks", "Runs", "Runs"] },
+  { Icon: FolderX, label: "Write anywhere else", about: "Any other folder on this Mac", in: ["Asks", "Asks", "Runs"], block: "outsideWrites" },
+  { Icon: Terminal, label: "Run commands", about: "Tests, builds, git. In Auto, deleting and pushing still ask", in: ["Asks", "Runs", "Runs"], block: "commands" },
+  { Icon: Globe, label: "Use the network", about: "A command that reaches another machine", in: ["Asks", "Asks", "Runs"], block: "network" },
+  { Icon: Plug, label: "Change things with MCP tools", about: "Reading never asks", in: ["Asks", "Asks once", "Runs"] },
+] as const;
+const always = "In every mode, secret files stay closed and agents stay in their sandbox. Pictures, voice and PR autofix pushes still ask.";
+
+function Heading({ rules, onRules }: { rules: number; onRules(): void }) {
+  return (
+    <div className="flex items-center">
+      <h3 className="text-ui-label text-ink-2">Permission mode</h3>
+      <button type="button" onClick={onRules} className="ml-auto flex items-center gap-space-1 text-ui-small">
+        {rules} saved {rules === 1 ? "rule" : "rules"}
+        <ChevronRight size={14} className="text-ink-2" aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
+type Choices = { settings: PermissionSettings; onSave(change: Partial<PermissionSettings>): void };
+
+function Blocks({ settings, onSave }: Choices) {
+  return (
+    <section className="flex flex-col gap-space-2">
+      <h3 className="text-ui-label text-ink-2">Block in every mode</h3>
+      <div className="flex flex-col rounded-radius-ml border border-line bg-surface">
+        {does.flatMap((each) =>
+          "block" in each
+            ? [
+                <Setting key={each.block} Icon={each.Icon} label={each.label} about={settings[each.block] === "never" ? "Blocked, also in Bypass" : "Follows the mode"}>
+                  <Toggle label={`Block: ${each.label}`} on={settings[each.block] === "never"} onChange={(on) => onSave({ [each.block]: on ? "never" : "ask" })} />
+                </Setting>,
+              ]
+            : [],
+        )}
+      </div>
+    </section>
+  );
+}
+
+function ModeSettings({ settings, onSave, rules, onRules }: Choices & { rules: number; onRules(): void }) {
+  const { mode } = settings;
+  const chosen = modes.findIndex((each) => each.value === mode);
+  const cell = "flex w-[88px] shrink-0 items-center justify-center gap-space-1 text-ui-small";
+  return (
+    <>
+      <p className="-mt-space-3 text-ink-2">New chats start in the mode you pick here. Each chat and thread can switch in its chatbox.</p>
+      <section className="flex flex-col gap-space-2">
+        <Heading rules={rules} onRules={onRules} />
+        <div className="relative flex flex-col rounded-radius-ml border border-line bg-surface">
+          <div role="radiogroup" aria-label="New chats start in" className="flex min-h-[56px] items-stretch px-space-4">
+            <span className="mr-auto self-center">New chats start in</span>
+            {modes.map((each) => (
+              <label key={each.value} className={`mt-space-2 flex w-[88px] shrink-0 flex-col items-center justify-center rounded-t-radius-md ${each.value === mode ? "bg-pressed" : ""} has-focus-visible:outline-2 has-focus-visible:outline-accent`}>
+                <input type="radio" name="usual" checked={each.value === mode} onChange={() => onSave({ mode: each.value })} className="sr-only" />
+                <each.Icon size={16} className={each.value === "bypass" ? "text-warn" : each.value === mode ? "" : "text-ink-2"} aria-hidden="true" />
+                <span className={`text-ui-small ${each.value === mode ? "font-semibold" : "text-ink-2"}`}>{"short" in each ? each.short : each.label}</span>
+              </label>
+            ))}
+          </div>
+          {does.map((each, index) => (
+            <div key={each.label} className="flex min-h-[56px] items-stretch gap-space-3 border-t border-line px-space-4">
+              <each.Icon size={16} className="shrink-0 self-center text-ink-2" aria-hidden="true" />
+              <span className="flex min-w-0 flex-1 flex-col self-center py-space-2">
+                <span>{each.label}</span>
+                <span className="text-ui-meta text-ink-2">{each.about}</span>
+              </span>
+              <span className="flex">
+                {each.in.map((says, at) => (
+                  <span key={at} className={`${cell} ${at === chosen ? `bg-pressed ${index === does.length - 1 ? "mb-space-2 rounded-b-radius-md pt-space-2" : ""}` : "text-ink-2"}`}>
+                    {says === "Runs" ? <Check size={14} className={at === chosen ? "text-ok" : ""} aria-hidden="true" /> : <Hand size={14} aria-hidden="true" />}
+                    {says}
+                  </span>
+                ))}
+              </span>
+            </div>
+          ))}
+        </div>
+        <p className="text-ui-meta text-ink-2">{always}</p>
+      </section>
+      <Blocks settings={settings} onSave={onSave} />
+    </>
+  );
+}
+
 type Props = { client: Client; onRules(): void; onError(cause: unknown): void };
 
 export function Permissions({ client, onRules, onError }: Props) {
@@ -132,27 +208,7 @@ export function Permissions({ client, onRules, onError }: Props) {
     .join(", ");
   return (
     <div className="flex flex-col gap-space-5">
-      {/* Right under the page's title. */}
-      <p className="-mt-space-3 text-ink-2">
-        Agents ask you first for {rows.filter((each) => settings[each.name] === "ask").length} of these {rows.length} actions.
-      </p>
-      <section className="flex flex-col gap-space-2">
-        <div className="flex items-center">
-          <h3 className="text-ui-label text-ink-2">What agents may do</h3>
-          <button type="button" onClick={onRules} className="ml-auto flex items-center gap-space-1 text-ui-small">
-            {rules} saved {rules === 1 ? "rule" : "rules"}
-            <ChevronRight size={14} className="text-ink-2" aria-hidden="true" />
-          </button>
-        </div>
-        <div className="flex flex-col rounded-radius-ml border border-line bg-surface">
-          {rows.map((each) => (
-            <Setting key={each.name} Icon={each.Icon} label={each.label} about={each.about}>
-              <Segmented<string> label={each.label} value={settings[each.name]} options={each.options} onChange={(value) => void save({ [each.name]: value })} />
-            </Setting>
-          ))}
-        </div>
-        <p className="text-ui-meta text-ink-2">These cover Tandem's own tools. Outside agents bring their own, held by their sandbox.</p>
-      </section>
+      <ModeSettings settings={settings} onSave={(change) => void save(change)} rules={rules} onRules={onRules} />
       <section className="flex flex-col gap-space-2">
         <h3 className="text-ui-label text-ink-2">Quota guard</h3>
         <div className="flex flex-col rounded-radius-ml border border-line bg-surface">
@@ -170,6 +226,9 @@ export function Permissions({ client, onRules, onError }: Props) {
               ]}
               onChange={(atLimit) => void save({ atLimit })}
             />
+          </Setting>
+          <Setting Icon={GitBranch} label="Start more than 3 threads at once" about="Uses quota faster">
+            <Segmented<string> label="Start more than 3 threads at once" value={settings.manyThreads} options={[{ value: "ask", label: "Ask" }, { value: "allow", label: "Allow" }]} onChange={(value) => void save({ manyThreads: value as "ask" })} />
           </Setting>
           {/* Never one the user added, which may be paid per use. */}
           {settings.atLimit === "switch" && <SwitchOrder order={settings.order} agents={runtimes.filter((each) => each.installed && !each.signedOut && !each.added)} onChange={(order) => void save({ order })} />}

@@ -266,6 +266,8 @@ describe("the servers of one turn", () => {
     const run = async (session: Awaited<ReturnType<typeof openMcp>>, extra = {}) => {
       const tools = session.tools(async (request) => (asked.push(request), request.remember?.("a thread"), true), extra);
       await tools.find((tool) => tool.name.endsWith("write_file"))!.run({ text: "x" }, signal());
+      // What can be allowed for the whole chat is named by the server's definition.
+      expect(asked.every((request) => (request.key === undefined) === (request.remember === undefined))).toBe(true);
       return asked.splice(0).map((request) => Boolean(request.remember));
     };
     const session = await openMcp([local()], options);

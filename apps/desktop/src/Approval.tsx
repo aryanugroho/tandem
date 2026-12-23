@@ -48,7 +48,7 @@ export function Approval({ item, who, running, onAnswer, project, onSaveRule }: 
     return (
       <p className="flex flex-wrap items-center gap-space-2 pl-[22px] text-ui-meta text-ink-2">
         <span className="min-w-0 break-words">
-          {item.answer ? outcomes[item.answer] : "Not answered"}: {command ? `run ${item.preview}` : `${action} ${tilde(item.path)}`}
+          {item.answer ? (item.chat && item.answer === "turn" ? "Allowed in this chat" : outcomes[item.answer]) : "Not answered"}: {command ? `run ${item.preview}` : `${action} ${tilde(item.path)}`}
         </span>
         {item.argv && project && item.answer && item.answer !== "deny" && (
           <button
@@ -92,7 +92,7 @@ export function Approval({ item, who, running, onAnswer, project, onSaveRule }: 
         {/* Every memory is asked about on its own; a push is asked about every time. */}
         {!memory && !pictures && !push && (
           <button type="button" onClick={() => onAnswer(item.approvalId, "turn")} className="h-[28px] rounded-radius-md border border-line bg-surface px-space-3">
-            Allow for this plan
+            {item.chat ? "Allow in this chat" : "Allow for this plan"}
           </button>
         )}
         {item.remember && (

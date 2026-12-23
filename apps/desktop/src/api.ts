@@ -1,5 +1,5 @@
-import type { Attachment, BotPrefs, HatName, Schedule, TriageLabel, WatchKind, Answer, CheckpointFile, ProjectSettings, UndoMode, AgentSettings, ProviderCheck, ProviderInfo, PermissionSettings, BotRules, Spend, Quota, SearchResults, Home, Message, ImportFound, ImportMode, ImportResult, StorageUse, Artifact, FixRecord, Preview } from "@tandem/core";
-import type { Job, JobRun, Watch, Memory, Project, Rule, Session, SessionSummary, StoredEvent } from "@tandem/store";
+import type { Attachment, BotPrefs, HatName, Schedule, TriageLabel, WatchKind, Answer, CheckpointFile, ProjectSettings, UndoMode, AgentSettings, ProviderCheck, ProviderInfo, PermissionMode, PermissionSettings, BotRules, Spend, Quota, SearchResults, Home, Message, ImportFound, ImportMode, ImportResult, StorageUse, Artifact, FixRecord, Preview } from "@tandem/core";
+import type { Job, JobRun, Watch, Memory, Project, Rule, Session, SessionSummary, StoredEvent, Thread } from "@tandem/store";
 
 export type ProjectDetails = Project & { settings: ProjectSettings; instructions: string[]; memoryFiles: string[]; memories: number; git: boolean };
 
@@ -117,7 +117,7 @@ export function createClient(daemon: Connection, fetcher: typeof fetch = fetch) 
     /** A folder the user picked themselves, so agents may read and trust it. */
     addProject: (name: string, path: string) =>
       json<Project>("/projects", { name, folders: [{ path, access: "rw", trusted: true }] }),
-    session: (id: string) => json<{ running: boolean; working?: boolean; background?: Background; messages: Message[]; bot: boolean; queue: Queue }>(`/sessions/${id}`),
+    session: (id: string) => json<{ mode: PermissionMode; threads: Pick<Thread, "id" | "mode">[]; running: boolean; working?: boolean; background?: Background; messages: Message[]; bot: boolean; queue: Queue }>(`/sessions/${id}`),
     /** Keeps a message written while the coordinator is busy; it goes when the coordinator is free. */
     queueMessage: (id: string, text: string, runtime?: string, model?: string, attachments?: string[]) => json<{ id: string }>(`/sessions/${id}/queue`, { text, runtime, model, attachments }),
     editQueued: (id: string, item: string, text: string) => json(`/sessions/${id}/queue-edit`, { id: item, text }),
@@ -144,7 +144,9 @@ export function createClient(daemon: Connection, fetcher: typeof fetch = fetch) 
     botPrefs: () => json<BotPrefs>("/bot-prefs"),
     saveBotPrefs: (change: Partial<BotPrefs>) => json<BotPrefs>("/bot-prefs", change),
     events: (id: string, after = 0) => json<StoredEvent[]>(`/sessions/${id}/events?after=${after}`),
-    createSession: (projectId: string | null) => json<Session>("/sessions", { projectId }),
+    createSession: (projectId: string | null, mode?: PermissionMode) => json<Session>("/sessions", { projectId, mode }),
+    /** The mode of a chat, or of one of its threads: null follows the chat again. */
+    setMode: (id: string, mode: PermissionMode | null, threadId?: string) => json(`/sessions/${id}/mode`, { mode, threadId }),
     cancel: (id: string) => json(`/sessions/${id}/cancel`, {}),
     /** Stops one thread that runs in the background. The others go on. */
     stopThread: (threadId: string) => json(`/threads/${threadId}/stop`, {}),

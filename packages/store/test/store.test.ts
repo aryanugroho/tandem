@@ -70,8 +70,23 @@ describe("store", () => {
     store.addMessage(newer.id, { role: "user", text: `${"x".repeat(100)}\nmore` });
     // Empty conversations are not listed; the newest comes first, named after its first message.
     expect(store.sessions().map((entry) => entry.id)).toEqual([newer.id, session.id]);
-    expect(store.sessions()[0]).toEqual({ id: newer.id, projectId: null, title: "x".repeat(80) });
+    expect(store.sessions()[0]).toEqual({ id: newer.id, projectId: null, title: "x".repeat(80), mode: "manual" });
     expect(store.events(session.id, first.seq)).toMatchObject([{ threadId: thread.id, event: { type: "cancelled" } }]);
+    store.close();
+  });
+
+  it("keeps the mode of a chat, which its threads follow unless they have their own", () => {
+    const store = openStore(":memory:");
+    expect(store.createSession(null).mode).toBe("manual");
+    const { id } = store.createSession(null, "auto");
+    const origin = store.addMessage(id, { role: "user", text: "hi" });
+    const thread = store.createThread({ sessionId: id, originMessage: origin, title: "t", brief: "b" });
+    expect([store.session(id)!.mode, store.modeOf(id, null), store.modeOf(id, thread.id)]).toEqual(["auto", "auto", "auto"]);
+    store.setThreadMode(thread.id, "manual");
+    store.setMode(id, "bypass");
+    expect([store.modeOf(id, null), store.modeOf(id, thread.id), store.threads(id)[0]!.mode]).toEqual(["bypass", "manual", "manual"]);
+    store.setThreadMode(thread.id, null);
+    expect(store.modeOf(id, thread.id)).toBe("bypass");
     store.close();
   });
 

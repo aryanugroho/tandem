@@ -1,3 +1,4 @@
+export * from "./agent-action.ts";
 export * from "./bot.ts";
 export * from "./never-read.ts";
 export * from "./paths.ts";

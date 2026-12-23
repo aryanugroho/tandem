@@ -1,7 +1,9 @@
+import type { PermissionMode } from "@tandem/core";
 import type { ReactNode } from "react";
 import { Check, ChevronLeft, CircleAlert, GitBranch, MessageCircle } from "@wonderblok/icons/react";
 import { useState } from "react";
 import type { Background } from "./api.ts";
+import { ModePicker } from "./Mode.tsx";
 import { ContextMeter } from "./Meter.tsx";
 import { BrandMark, modelName, StateIcon, StepRow, stateLabel } from "./parts.tsx";
 import { clock, duration, type FindingItem, type TaskView, type ThreadView, tilde } from "./view.ts";
@@ -24,6 +26,10 @@ type Props = {
   onStop(threadId: string): void;
   /** The user's own words, as one more task for a thread that still runs. */
   onAdd(threadId: string, text: string): Promise<boolean>;
+  /** The chat's permission mode, and the threads that have one of their own. */
+  chatMode: PermissionMode;
+  threadModes: Record<string, PermissionMode>;
+  onMode(threadId: string, mode: PermissionMode | null): void;
   onStartWaiting(planId: string, index: number): void;
   /** What the coordinator passed from one thread to another. */
   findings: FindingItem[];
@@ -211,11 +217,11 @@ function Talk({ talk, outside, over }: { talk: ThreadView["talk"]; outside: stri
   );
 }
 
-function AddTask({ onAdd }: { onAdd(text: string): Promise<boolean> }) {
+function AddTask({ onAdd, chatMode, mode, onMode }: { onAdd(text: string): Promise<boolean>; chatMode: PermissionMode; /** Null: the same as the chat. */ mode: PermissionMode | null; onMode(mode: PermissionMode | null): void }) {
   const [text, setText] = useState("");
   return (
     <form
-      className="flex shrink-0 items-center gap-space-2 border-t border-line px-space-3 py-space-2"
+      className="mx-space-3 mt-auto mb-space-3 flex shrink-0 flex-col gap-space-2 rounded-radius-lg border border-line bg-surface pt-space-3 pr-space-2 pb-space-2 pl-space-3"
       onSubmit={async (event) => {
         event.preventDefault();
         if (text.trim() === "") return;
@@ -223,10 +229,13 @@ function AddTask({ onAdd }: { onAdd(text: string): Promise<boolean> }) {
         if (await onAdd(text)) setText("");
       }}
     >
-      <input value={text} onChange={(event) => setText(event.target.value)} aria-label="Message this thread" placeholder="Message this thread" className="min-w-0 flex-1 rounded-radius-full bg-bg px-space-3 py-space-1" />
-      <button type="submit" className="flex h-[26px] items-center rounded-radius-full bg-bg px-space-2 text-ui-meta">
-        Add as a task
-      </button>
+      <input value={text} onChange={(event) => setText(event.target.value)} aria-label="Message this thread" placeholder="Message this thread" className="min-w-0 bg-transparent outline-none! placeholder:text-ink-2" />
+      <div className="relative -ml-space-1 flex items-center gap-space-2">
+        <ModePicker mode={mode ?? chatMode} onMode={onMode} usual={chatMode} thread={{ own: mode !== null, onFollow: () => onMode(null) }} />
+        <button type="submit" className="ml-auto flex h-[28px] items-center rounded-radius-md border border-line px-space-3 text-ui-small">
+          Add as a task
+        </button>
+      </div>
     </form>
   );
 }
@@ -283,7 +292,7 @@ function ThreadMenu({ thread, onStop, onPause, onCoordinator }: { thread: Thread
   );
 }
 
-function Detail({ thread, model, stoppable, onSelect, onOpen, onRemove, onStop, onAdd, onPause, onCoordinator }: { thread: ThreadView; stoppable: boolean } & Pick<Props, "model" | "onSelect" | "onOpen" | "onRemove" | "onStop" | "onAdd" | "onPause" | "onCoordinator">) {
+function Detail({ thread, model, stoppable, onSelect, onOpen, onRemove, onStop, onAdd, onPause, onCoordinator, chatMode, threadModes, onMode }: { thread: ThreadView; stoppable: boolean } & Pick<Props, "chatMode" | "threadModes" | "onMode" | "model" | "onSelect" | "onOpen" | "onRemove" | "onStop" | "onAdd" | "onPause" | "onCoordinator">) {
   return (
     <>
       <header className="flex h-[48px] shrink-0 items-center gap-space-2 px-space-3">
@@ -337,19 +346,19 @@ function Detail({ thread, model, stoppable, onSelect, onOpen, onRemove, onStop, 
         </ul>
         {thread.report && <p className="whitespace-pre-wrap">{thread.report}</p>}
       </div>
-      {stoppable && <AddTask onAdd={(text) => onAdd(thread.id, text)} />}
+      {stoppable && <AddTask onAdd={(text) => onAdd(thread.id, text)} chatMode={chatMode} mode={threadModes[thread.id] ?? null} onMode={(mode) => onMode(thread.id, mode)} />}
     </>
   );
 }
 
-export function ThreadsPanel({ threads, selected, model, now, full, tabs, background, findings, onSelect, onClose, onOpen, onRemove, onStop, onAdd, onStartWaiting, onPause, onCoordinator }: Props) {
+export function ThreadsPanel({ threads, selected, model, now, full, tabs, background, findings, onSelect, onClose, onOpen, onRemove, onStop, onAdd, onStartWaiting, onPause, onCoordinator, ...permission }: Props) {
   const thread = threads.find((candidate) => candidate.id === selected);
   // Grouped by the message that started them, newest group first.
   const groups = [...Map.groupBy(threads, (entry) => entry.originAt)].reverse();
   return (
     <aside aria-label="Threads" className={full ? "flex min-h-0 flex-1 flex-col" : "flex w-[400px] shrink-0 flex-col border-l border-line"}>
       {thread ? (
-        <Detail thread={thread} model={model} stoppable={thread.status === "running" && Boolean(background?.running.some((each) => each.threads.includes(thread.id)))} onSelect={onSelect} onOpen={onOpen} onRemove={onRemove} onStop={onStop} onAdd={onAdd} onPause={onPause} onCoordinator={onCoordinator} />
+        <Detail thread={thread} model={model} stoppable={thread.status === "running" && Boolean(background?.running.some((each) => each.threads.includes(thread.id)))} onSelect={onSelect} onOpen={onOpen} onRemove={onRemove} onStop={onStop} onAdd={onAdd} onPause={onPause} onCoordinator={onCoordinator} {...permission} />
       ) : (
         <>
           {/* In a small window the tab above already names the list. */}
