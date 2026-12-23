@@ -266,6 +266,11 @@ describe("Markdown", () => {
     expect(container.textContent).toBe("| not | a table | next line");
   });
 
+  // Took ten seconds when one pattern read the whole line, longer than a test may run.
+  it("does not hang on a long run of spaces under a table header", () => {
+    expect(render(<Said text={`| a | b |\n|-${" ".repeat(90_000)}x`} onLink={onLink} />).container.querySelector("table")).toBeNull();
+  });
+
   it("nests what is indented under a list item, and keeps the number a list goes on from", () => {
     const { container } = view("- a\n  - a1\n    more of a1\n  - a2\n\n  under a\n- b\n1. one\n\ntext\n\n2) two\n   ```\n   code\n   ```");
     expect([...container.querySelectorAll("ul ul > li")].map((each) => each.textContent)).toEqual(["a1more of a1", "a2"]);

@@ -27,7 +27,8 @@ function inline(text: string, onLink: Link): ReactNode[] {
 }
 
 const cells = (line: string) => line.replace(/^\s*\|/, "").replace(/\|\s*$/, "").split("|").map((cell) => cell.trim());
-const isRule = (line: string) => /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(line);
+// Cell by cell: one pattern for the whole line takes seconds on a long run of spaces.
+const isRule = (line: string) => cells(line).every((cell) => /^:?-+:?$/.test(cell));
 const startsBlock = (line: string) => /^(#{1,6}\s|```|>\s?|[-*]\s|\d+[.)]\s|---+\s*$)/.test(line);
 
 const marker = /^([-*]|\d+[.)])\s+/;
