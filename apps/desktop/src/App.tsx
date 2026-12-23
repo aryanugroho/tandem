@@ -19,7 +19,7 @@ import { BriefCard, WatchingPanel } from "./Watching.tsx";
 import { Palette } from "./Palette.tsx";
 import { type SettingsPage, SettingsNav, SettingsScreen } from "./Settings.tsx";
 import { QuotaMonitor } from "./QuotaMonitor.tsx";
-import { Sidebar } from "./Sidebar.tsx";
+import { Resizable, Sidebar } from "./Sidebar.tsx";
 import { ThreadsPanel } from "./Threads.tsx";
 import { ProjectChip } from "./parts.tsx";
 import { ArtifactsPanel, FoundCard, type PanelTab, PanelTabs } from "./Artifacts.tsx";
@@ -752,7 +752,7 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
 
   return (
     <div className="flex h-full">
-      {!compact && nav}
+      {!compact && (mini && !settings ? nav : <Resizable>{nav}</Resizable>)}
       {drawer && (
         <div className="fixed inset-0 z-20 flex">
           <div ref={drawerBox} role="dialog" aria-label="Navigation" onKeyDown={(event) => event.key === "Escape" && setDrawerOpen(false)} className="flex bg-ground shadow-lg">

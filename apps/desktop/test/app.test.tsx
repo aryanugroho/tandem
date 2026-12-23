@@ -4,7 +4,7 @@ import type { AgentEvent, Artifact, CheckpointFile, FixRecord, Home, ImportFound
 import type { Memory, Rule, StoredEvent } from "@tandem/store";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HatName } from "@tandem/core";
 import type { AgentForm, Background, Client, InboxCard, JobDraft, JobView, WatchDraft, WatchView, McpItem, McpRule, McpList, McpTest, CatalogChoice, CatalogEntry, CatalogFound, CatalogPick } from "../src/api.ts";
 import { App, pollMilliseconds } from "../src/App.tsx";
@@ -3516,6 +3516,86 @@ describe("minimized sidebar", () => {
     await waitFor(() => expect(fake.client.events).toHaveBeenCalledWith("s2"));
     expect(screen.queryByRole("tooltip")).toBeNull();
     localStorage.clear();
+  });
+});
+
+describe("sidebar width and sections", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    HTMLElement.prototype.setPointerCapture = () => {};
+  });
+  afterEach(() => localStorage.clear());
+  const start = async () => {
+    const me = userEvent.setup();
+    const fake = fakeClient();
+    fake.client.sessions.mockImplementation(async () => [
+      { id: "s1", projectId: "p1", title: "In a project" },
+      { id: "s2", projectId: null, title: "Explain the ACP spec" },
+    ]);
+    const shown = render(<App start="home" client={fake.client} pickFolder={noFolder} />);
+    await screen.findByRole("button", { name: "In a project" });
+    const nav = () => within(screen.getByRole("navigation", { name: "Conversations" }));
+    return { me, nav, unmount: shown.unmount };
+  };
+  const handle = () => screen.getByRole("separator", { name: "Sidebar width" });
+  const width = () => Number(handle().getAttribute("aria-valuenow"));
+
+  it("is resized by dragging and by the keys, between its limits, and remembered", async () => {
+    const { me, unmount } = await start();
+    expect(width()).toBe(248);
+    fireEvent.pointerMove(handle(), { clientX: 900 });
+    expect(width()).toBe(248);
+    fireEvent.pointerDown(handle(), { clientX: 250, pointerId: 1 });
+    fireEvent.pointerMove(handle(), { clientX: 300 });
+    expect(width()).toBe(298);
+    fireEvent.pointerMove(handle(), { clientX: 2000 });
+    expect(width()).toBe(420);
+    fireEvent.pointerMove(handle(), { clientX: 0 });
+    expect(width()).toBe(200);
+    fireEvent.lostPointerCapture(handle());
+    expect(localStorage.getItem("tandem.sidebarWidth")).toBe("200");
+    fireEvent.pointerMove(handle(), { clientX: 500 });
+    expect(width()).toBe(200);
+    await me.dblClick(handle());
+    expect(width()).toBe(248);
+    act(() => handle().focus());
+    await me.keyboard("{ArrowRight}{ArrowRight}{ArrowLeft}{Enter}");
+    expect(width()).toBe(264);
+    unmount();
+    await start();
+    expect(width()).toBe(264);
+  });
+
+  it("folds the sections and a project's chats, and remembers it", async () => {
+    const { me, nav, unmount } = await start();
+    const project = () => nav().getByRole("button", { name: "Chats of tandem" });
+    await me.click(project());
+    expect(project().getAttribute("aria-expanded")).toBe("false");
+    expect(nav().queryByRole("button", { name: "In a project" })).toBeNull();
+    await me.click(nav().getByRole("button", { name: "Chats" }));
+    expect(nav().queryByRole("button", { name: "Explain the ACP spec" })).toBeNull();
+    unmount();
+    const again = userEvent.setup();
+    const fake = fakeClient();
+    render(<App start="home" client={fake.client} pickFolder={noFolder} />);
+    const folded = await screen.findByRole("button", { name: "Chats" });
+    expect(folded.getAttribute("aria-expanded")).toBe("false");
+    await again.click(folded);
+    expect(folded.getAttribute("aria-expanded")).toBe("true");
+    await again.click(screen.getByRole("button", { name: "Projects" }));
+    expect(screen.queryByRole("button", { name: "tandem" })).toBeNull();
+  });
+
+  it("opens everything and takes the usual width when what was kept makes no sense", async () => {
+    localStorage.setItem("tandem.closedSections", "{");
+    localStorage.setItem("tandem.sidebarWidth", "wide");
+    const { nav, unmount } = await start();
+    expect(width()).toBe(248);
+    expect(nav().getByRole("button", { name: "Projects" }).getAttribute("aria-expanded")).toBe("true");
+    unmount();
+    localStorage.setItem("tandem.closedSections", '"chats"');
+    const again = await start();
+    expect(again.nav().getByRole("button", { name: "Chats" }).getAttribute("aria-expanded")).toBe("true");
   });
 });
 

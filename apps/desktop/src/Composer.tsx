@@ -182,10 +182,10 @@ export function Composer({ client, model, coordinator, onModel, onManageProvider
             <Paperclip size={14} aria-hidden="true" />
           </button>
           {project}
-          <span ref={chooser} onKeyDown={(event) => event.key === "Escape" && setChoosing(false)}>
-            <button type="button" aria-expanded={choosing} onClick={() => setChoosing(!choosing)} className="flex items-center gap-space-1">
+          <span ref={chooser} className="min-w-0" onKeyDown={(event) => event.key === "Escape" && setChoosing(false)}>
+            <button type="button" aria-expanded={choosing} onClick={() => setChoosing(!choosing)} className="flex min-w-0 items-center gap-space-1">
               <BrandMark model={kind === "agent" ? `${makers[agentId]}:` : model} />
-              {kind === "agent" ? (offered ?? (agentModel || "Default model")) : modelName(model)}
+              <span className="truncate">{kind === "agent" ? (offered ?? (agentModel || "Default model")) : modelName(model)}</span>
               <span className="text-ui-meta text-ink-2">{kind === "agent" ? (agent?.name ?? agentId) : vendorName(model)}</span>
             </button>
             {choosing && (

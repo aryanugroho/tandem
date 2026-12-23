@@ -116,7 +116,7 @@ export function BrowserPanel({ state, onChange, tabs, full, running, onClose, on
             {problem}
           </p>
         )}
-        <div className="flex items-center gap-space-1">
+        <div className="flex flex-wrap items-center gap-space-1">
           {tools.map(([each, name, Icon]) => (
             <button key={each} type="button" aria-label={name} aria-pressed={tool === each} disabled={!local} onClick={() => setTool(each)} className={`${iconButton} ${tool === each ? "bg-accent-bg text-accent" : "text-ink-2"}`}>
               <Icon size={16} aria-hidden={true} />
@@ -125,20 +125,23 @@ export function BrowserPanel({ state, onChange, tabs, full, running, onClose, on
           <button type="button" aria-label="Undo" disabled={marks.length === 0} onClick={() => onChange({ ...state, marks: marks.slice(0, -1) })} className={`${iconButton} text-ink-2`}>
             <Undo2 size={16} aria-hidden={true} />
           </button>
-          <span className="ml-auto text-ui-meta text-ink-2">
-            {plural(marks.length, "mark")} · {plural(comments, "comment")}
-          </span>
-          <button
-            type="button"
-            disabled={marks.length === 0 || running}
-            onClick={() => {
-              void onSend(describeMarks(url!, marks)).then((sent) => sent && onChange({ ...latest.current, marks: [] }));
-            }}
-            className="flex h-[28px] items-center gap-space-1 rounded-radius-md bg-primary px-space-3 text-ui-strong text-on-primary disabled:opacity-40"
-          >
-            <Send size={14} aria-hidden={true} />
-            Send to coordinator
-          </button>
+          {/* One group, so a narrow panel moves both to a second line instead of breaking the label. */}
+          <div className="ml-auto flex items-center gap-space-2 whitespace-nowrap">
+            <span className="text-ui-meta text-ink-2">
+              {plural(marks.length, "mark")} · {plural(comments, "comment")}
+            </span>
+            <button
+              type="button"
+              disabled={marks.length === 0 || running}
+              onClick={() => {
+                void onSend(describeMarks(url!, marks)).then((sent) => sent && onChange({ ...latest.current, marks: [] }));
+              }}
+              className="flex h-[28px] items-center gap-space-1 rounded-radius-md bg-primary px-space-3 text-ui-strong text-on-primary disabled:opacity-40"
+            >
+              <Send size={14} aria-hidden={true} />
+              Send to coordinator
+            </button>
+          </div>
         </div>
         {!url && <p className="rounded-radius-ml border border-line bg-surface p-space-4 text-ui-small text-ink-2">Type the address of a page on this Mac, such as localhost:5173. Draw on it or leave comments, then send them to the coordinator.</p>}
         {url && !local && (

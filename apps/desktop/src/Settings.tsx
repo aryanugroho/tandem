@@ -25,7 +25,7 @@ function Item({ current, onClick, children }: { current: boolean; onClick(): voi
       type="button"
       aria-current={current ? "page" : undefined}
       onClick={onClick}
-      className={`flex h-[30px] w-full shrink-0 items-center gap-space-2 rounded-radius-md px-space-2 text-left ${current ? "bg-accent-bg font-semibold" : "hover:bg-bg"}`}
+      className={`flex h-[34px] w-full shrink-0 items-center gap-space-2 rounded-radius-md px-space-2 text-left ${current ? "bg-accent-bg font-semibold" : "hover:bg-bg"}`}
     >
       {children}
     </button>

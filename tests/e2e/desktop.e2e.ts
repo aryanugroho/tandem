@@ -202,7 +202,13 @@ afterAll(async () => {
   rmSync(root, { recursive: true, force: true });
 });
 
+// Arya found the text in fields too small: no field on any screen that is looked at is under 14 px.
+const smallFields = `[...document.querySelectorAll("input:not([type=checkbox]):not([type=radio]), textarea, select")]
+  .filter((field) => field.checkVisibility() && parseFloat(getComputedStyle(field).fontSize) < 14)
+  .map((field) => field.outerHTML.slice(0, 160))`;
+
 const shot = async (name: string) => {
+  expect(await page.evaluate(smallFields), name).toEqual([]);
   if (shots) await page.screenshot({ path: path.join(shots, `${name}.png`) });
 };
 
@@ -731,6 +737,36 @@ describe("the desktop UI, end to end", () => {
     await shot("model-chooser");
 
     await page.keyboard.press("Escape");
+    // The sidebar is dragged wider, stops at its limit, gives way in a small window, and folds.
+    const conversations = page.getByRole("navigation", { name: "Conversations" });
+    const handle = page.getByRole("separator", { name: "Sidebar width" });
+    const wide = async () => Math.round((await conversations.boundingBox())!.width);
+    const edge = (await handle.boundingBox())!;
+    await page.mouse.move(edge.x + 3, 400);
+    await page.mouse.down();
+    await page.mouse.move(edge.x + 600, 400, { steps: 5 });
+    await page.mouse.up();
+    expect(await wide()).toBe(420);
+    await shot("sidebar-wide");
+    await page.setViewportSize({ width: 900, height: 900 });
+    expect(await wide()).toBe(270);
+    // A picture taken in the same frame as the resize comes out tiled.
+    await page.waitForTimeout(300);
+    await shot("sidebar-wide-900");
+    // Kept at 420 but showing 270: dragging left moves it at once.
+    const narrowed = (await handle.boundingBox())!;
+    await page.mouse.move(narrowed.x + 3, 400);
+    await page.mouse.down();
+    await page.mouse.move(narrowed.x - 47, 400, { steps: 5 });
+    await page.mouse.up();
+    expect(await wide()).toBe(220);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await handle.dblclick();
+    expect(await wide()).toBe(248);
+    await conversations.getByRole("button", { name: "Chats of restore-app" }).click();
+    await shot("sidebar-folded");
+    await conversations.getByRole("button", { name: "Chats of restore-app" }).click();
+    expect(await page.evaluate(`getComputedStyle(document.querySelector("textarea")).fontSize`)).toBe("15px");
     await page.keyboard.press("Meta+k");
     const palette = page.getByRole("dialog", { name: "Search" });
     await palette.getByRole("group", { name: /^Recent|^Chats in/ }).first().waitFor();
