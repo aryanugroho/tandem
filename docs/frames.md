@@ -11,7 +11,7 @@ Milestones here are a plan, not the PRD's contract.
 | uatn0d | Decision card from a thread | M2 | partial | Only its style, for plan approval; thread decisions not built |
 | X5En1Z | Thread needs you | M2 | partial | Ask why, ⌘↵, the pill above the composer, "Needs you" group in the panel |
 | NWbdTr | Open a thread worktree in your editor | M2 | partial | Diff size and Review diff on the card, pausing the thread while you edit, keyboard shortcuts, worktree settings, parallel writers. Failed and cancelled threads are committed too, so their work can be reviewed |
-| vyPCkF | Changes, review diff | M2 | partial | Open in, per-file diff in the panel only for one checkpoint at a time |
+| vyPCkF | Changes, review diff | M2 | partial | Beside the chat, which narrows to 380 px while the sidebar folds to its rail (drawn on the canvas as Proposal 4): files on the left, the diff on the right, or above each other when there is no room. Files are marked viewed (kept in the app, by checkpoint), opened in Cursor or VS Code, and walked with J, K, N, V; C puts a line in the box to write about it. Missing: the function a change is in, more than one line at a time. |
 | bbBCYr | Undo, a file changed since | M2 | partial | Who changed it and which lines, the banner in the panel |
 | BUpqp6 | Undo done, redo | M2 | built |  |
 | pS5j4z | Where threads run | M2 | partial | Runtime chooser and outside agents built. No MCP line yet. Cloud sandbox is out of the MVP |

@@ -47,7 +47,7 @@ export function Approval({ item, who, running, onAnswer, project, onSaveRule }: 
   if (item.answer || !running) {
     return (
       <p className="flex flex-wrap items-center gap-space-2 pl-[22px] text-ui-meta text-ink-2">
-        <span>
+        <span className="min-w-0 break-words">
           {item.answer ? outcomes[item.answer] : "Not answered"}: {command ? `run ${item.preview}` : `${action} ${tilde(item.path)}`}
         </span>
         {item.argv && project && item.answer && item.answer !== "deny" && (
@@ -70,7 +70,7 @@ export function Approval({ item, who, running, onAnswer, project, onSaveRule }: 
         <h2 className="text-ui-strong">{who} needs you</h2>
         <p className="text-ui-meta text-ink-2">· {clock(item.at)}</p>
       </div>
-      <p>
+      <p className="break-words">
         I want to {action} {tilde(item.path)}. Allow it?
       </p>
       <pre className={`selectable overflow-auto rounded-radius-md border border-line bg-surface p-space-3 font-mono text-ui-small whitespace-pre-wrap ${memory || agent || mcp || pictures ? "" : "max-h-[160px]"}`}>

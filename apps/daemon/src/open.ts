@@ -22,7 +22,7 @@ export async function reveal(file: string, opener = "/usr/bin/open"): Promise<vo
   await promisify(execFile)(opener, ["-R", file], { timeout: 30_000 });
 }
 
-/** Opens a folder in one of the apps above. Only the user asks for this; it is not an agent's tool. */
-export async function openWith(app: Editor, directory: string, opener = "/usr/bin/open"): Promise<void> {
-  await promisify(execFile)(opener, [...applications[app], directory], { timeout: 30_000 });
+/** Opens a folder, or a file in an editor, in one of the apps above. Only the user asks for this; it is not an agent's tool. */
+export async function openWith(app: Editor, target: string, opener = "/usr/bin/open"): Promise<void> {
+  await promisify(execFile)(opener, [...applications[app], target], { timeout: 30_000 });
 }

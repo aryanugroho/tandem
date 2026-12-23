@@ -1,6 +1,6 @@
 import { maxAttachmentsPerMessage } from "@tandem/core";
-import { ArrowUp, Check, ChevronDown, CornerDownLeft, Cpu, GitBranch, Laptop, Moon, Plus, Square } from "@wonderblok/icons/react";
-import { type ReactNode, useRef, useState } from "react";
+import { ArrowUp, Check, ChevronDown, CornerDownLeft, Cpu, FileCode, GitBranch, Laptop, Moon, Plus, Square, X } from "@wonderblok/icons/react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Client, RuntimeChoice } from "./api.ts";
 import { makers } from "./Agents.tsx";
 import { attachable, PendingTile } from "./Attachments.tsx";
@@ -33,6 +33,9 @@ type Props = Runtimes &
     placeholder?: string | undefined;
     /** Picks the project, in the box, where one can still be picked. */
     project?: ReactNode;
+    /** The line of a diff the message is about, as "restore.ts:39". */
+    line?: string | undefined;
+    onForgetLine?(): void;
     onSend: Submit;
     /** Keeps a message for after the running turn. Without it, nothing can be written then. */
     onQueue?: Submit | undefined;
@@ -124,7 +127,7 @@ function WhereThreadsRun({ runtimes, runtime, onRuntime, open, setOpen }: Runtim
   );
 }
 
-export function Composer({ client, model, coordinator, onModel, onManageProviders, onError, running, placeholder = "Ask the coordinator, or start threads", project, onSend, onQueue, held, context, onStop, ...where }: Props) {
+export function Composer({ client, model, coordinator, onModel, onManageProviders, onError, running, placeholder = "Ask the coordinator, or start threads", project, line, onForgetLine, onSend, onQueue, held, context, onStop, ...where }: Props) {
   const [text, setText] = useState("");
   const [menu, setMenu] = useState<"model" | "where" | null>(null);
   const choosing = menu === "model";
@@ -132,6 +135,11 @@ export function Composer({ client, model, coordinator, onModel, onManageProvider
   const chooser = useDismiss<HTMLSpanElement>(choosing, () => setChoosing(false));
   const [files, setFiles] = useState<File[]>([]);
   const picker = useRef<HTMLInputElement>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
+  // A line was picked to say something about it.
+  useEffect(() => {
+    if (line) box.current!.focus();
+  }, [line]);
   const [kind, agentId = "", ...rest] = model.split(":");
   const agentModel = rest.join(":");
   const agent = kind === "agent" ? where.runtimes.find((each) => each.id === agentId) : undefined;
@@ -184,6 +192,7 @@ export function Composer({ client, model, coordinator, onModel, onManageProvider
         </div>
       )}
       <textarea
+        ref={box}
         aria-label="Message"
         placeholder={running && onQueue ? "Message will be queued" : held && !running ? "Message the coordinator now. The queue stays held." : placeholder}
         rows={1}
@@ -221,6 +230,15 @@ export function Composer({ client, model, coordinator, onModel, onManageProvider
           <Plus size={16} aria-hidden="true" />
         </button>
         {project}
+        {line && (
+          <span className="flex h-[28px] min-w-0 items-center gap-space-1 rounded-radius-full border border-line pr-space-1 pl-space-2">
+            <FileCode size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
+            <span className="truncate">{line}</span>
+            <button type="button" aria-label={`Not about ${line}`} onClick={onForgetLine} className="flex size-[20px] shrink-0 items-center justify-center">
+              <X size={12} aria-hidden="true" />
+            </button>
+          </span>
+        )}
         <WhereThreadsRun {...where} open={menu === "where"} setOpen={(open) => setMenu(open ? "where" : null)} />
         <span className="ml-auto" />
         {reading !== undefined && <ContextMeter reading={reading} model={mark} name={label} by={by} scope="Coordinator" up />}

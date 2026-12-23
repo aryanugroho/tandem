@@ -147,6 +147,7 @@ function fakeClient(overrides: Partial<Client> = {}) {
     artifacts: vi.fn(async (): Promise<Artifact[]> => []),
     discovered: vi.fn(async () => ({ count: 0 })),
     openLink: vi.fn(async () => ({})),
+    openFile: vi.fn(async (_projectId: string, _path: string, _app: string) => ({})),
     revealArtifact: vi.fn(async () => ({})),
     imports: vi.fn(async (): Promise<ImportFound[]> => []),
     runImport: vi.fn(async (): Promise<ImportResult> => ({ imported: 0, unchanged: 0, secrets: [], problems: [] })),
@@ -818,15 +819,13 @@ describe("the app", () => {
     const panel = within(screen.getByRole("complementary", { name: "Changes" }));
     expect(panel.getByText("old")).toBeTruthy();
     await me.click(panel.getByRole("button", { name: /restore.test.ts/ }));
-    expect(panel.getByRole("heading", { name: "restore.test.ts" })).toBeTruthy();
+    expect(panel.getByRole("heading", { name: "src/restore.test.ts" })).toBeTruthy();
 
     // Nothing changed since, so undo goes straight through.
     await me.click(panel.getByRole("button", { name: "Undo this file" }));
     await waitFor(() => expect(fake.client.undo).toHaveBeenLastCalledWith(7, "safe", "/code/tandem/src/restore.test.ts"));
     await me.click(panel.getByRole("button", { name: "Undo all" }));
     await waitFor(() => expect(fake.client.undo).toHaveBeenLastCalledWith(7, "safe", undefined));
-    await me.click(panel.getByRole("button", { name: "Back to threads" }));
-    await me.click(card.getByRole("button", { name: "Review diff" }));
     await me.click(screen.getByRole("button", { name: "Close changes" }));
     expect(screen.queryByRole("complementary", { name: "Changes" })).toBeNull();
 
@@ -840,7 +839,7 @@ describe("the app", () => {
     const calls = vi.mocked(fake.client.undo).mock.calls.length;
     await me.click(card.getByRole("button", { name: "Review diff" }));
     fake.emit(changed("restore.ts"));
-    expect(await within(screen.getByRole("complementary", { name: "Changes" })).findByText("changed since")).toBeTruthy();
+    expect(await within(screen.getByRole("complementary", { name: "Changes" })).findByText("· changed since")).toBeTruthy();
     await me.click(screen.getByRole("button", { name: "Close changes" }));
     await choose(/Cancel/);
     expect(fake.client.undo).toHaveBeenCalledTimes(calls);
@@ -881,6 +880,154 @@ describe("the app", () => {
     await me.click(await card.findByRole("button", { name: "Redo" }));
     expect((await screen.findByRole("alert")).textContent).toContain("changed since the undo");
     await fake.finish();
+  });
+
+  describe("reviewing a diff", () => {
+    beforeEach(() => localStorage.clear());
+    afterEach(() => localStorage.clear());
+    const base = { undone: false, changedSince: null };
+    const files: CheckpointFile[] = [
+      { ...base, path: "/code/tandem/src/restore.ts", added: 2, removed: 1, created: false, hunks: [{ oldStart: 38, newStart: 38, lines: [" const a", "-old", "+new"] }, { oldStart: 60, newStart: 60, lines: ["+last"] }] },
+      { ...base, path: "/code/tandem/README.md", added: 1, removed: 0, created: true, hunks: [{ oldStart: 0, newStart: 1, lines: ["+hello"] }] },
+      { ...base, path: "/elsewhere/x", added: 0, removed: 0, created: false, hunks: [] },
+    ];
+    const start = async (inProject = true, over: Partial<Client> = {}) => {
+      const fake = fakeClient({ checkpoint: vi.fn(async () => ({ files })), ...over });
+      const me = userEvent.setup();
+      const shown = render(<App client={fake.client} pickFolder={noFolder} />);
+      await screen.findByRole("option", { name: "tandem" });
+      if (inProject) await me.selectOptions(screen.getByRole("combobox"), "p1");
+      await me.type(message(), "fix it{Enter}");
+      await waitFor(() => expect(fake.client.send).toHaveBeenCalled());
+      fake.emit(user("fix it"), ...files.map((each) => stored({ type: "changed", checkpoint: 7, path: each.path })), say("Fixed."));
+      await fake.finish();
+      const open = async () => {
+        await me.click(await screen.findByRole("button", { name: "Review diff" }));
+        const panel = within(screen.getByRole("complementary", { name: "Changes" }));
+        await panel.findByRole("heading", { level: 3, name: "src/restore.ts" }).catch(() => undefined);
+        return panel;
+      };
+      return { me, fake, open, unmount: shown.unmount };
+    };
+    const chip = () => screen.queryByRole("button", { name: /^Not about/ })?.getAttribute("aria-label");
+    const line = () => document.querySelector('[aria-label="Changes"] [aria-current="true"]')?.textContent;
+
+    it("folds the sidebar for it, unless the user wants it back", async () => {
+      const { me, open } = await start();
+      screen.getByRole("button", { name: "Minimize sidebar" });
+      await open();
+      await me.click(screen.getByRole("button", { name: "Expand sidebar" }));
+      await me.click(screen.getByRole("button", { name: "Minimize sidebar" }));
+      screen.getByRole("button", { name: "Expand sidebar" });
+      await me.click(screen.getByRole("button", { name: "Close changes" }));
+      // What was chosen for the rest of the time is as it was.
+      screen.getByRole("button", { name: "Minimize sidebar" });
+      expect(localStorage.getItem("tandem.miniSidebar")).toBeNull();
+    });
+
+    it("is walked with the keys, and remembers which files were viewed", async () => {
+      const { me, open } = await start();
+      let panel = await open();
+      act(() => (document.activeElement as HTMLElement).blur());
+      expect(line()).toBe("3838 const a");
+      await me.keyboard("k");
+      expect(line()).toBe("3838 const a");
+      await me.keyboard("jjjjjj");
+      expect(line()).toBe("60+last");
+      await me.keyboard("n");
+      expect(line()).toBe("1+hello");
+      await me.keyboard("nn");
+      expect(line()).toBe("3838 const a");
+      // Other keys, and ones that belong to the system, do nothing.
+      await me.keyboard("x{Meta>}j{/Meta}");
+      expect(line()).toBe("3838 const a");
+      expect(panel.getByText("0 of 3 files viewed")).toBeTruthy();
+      await me.keyboard("v");
+      expect(panel.getByText("1 of 3 files viewed")).toBeTruthy();
+      expect(panel.getByRole("heading", { level: 3, name: "README.md" })).toBeTruthy();
+      await me.click(panel.getByRole("button", { name: "Mark viewed" }));
+      await me.keyboard("v");
+      // With none left it stays where it is.
+      expect(panel.getByRole("button", { name: "Viewed" }).getAttribute("aria-pressed")).toBe("true");
+      expect(panel.getByText("3 of 3 files viewed")).toBeTruthy();
+      await me.click(panel.getByRole("button", { name: "V mark viewed" }));
+      expect(panel.getByText("2 of 3 files viewed")).toBeTruthy();
+      await me.click(screen.getByRole("button", { name: "Close changes" }));
+      panel = await open();
+      expect(await panel.findByText("2 of 3 files viewed")).toBeTruthy();
+      expect(panel.getByRole("button", { name: /restore.ts.*viewed/ })).toBeTruthy();
+    });
+
+    it("asks about a line, which goes in front of the message", async () => {
+      const { me, fake, open } = await start();
+      const panel = await open();
+      act(() => (document.activeElement as HTMLElement).blur());
+      await me.keyboard("c");
+      expect(chip()).toBe("Not about restore.ts:38");
+      expect(document.activeElement).toBe(message());
+      // Letters are text again while writing.
+      await me.keyboard("jv");
+      expect((message() as HTMLTextAreaElement).value).toBe("jv");
+      await me.click(screen.getByRole("button", { name: /^Not about/ }));
+      expect(chip()).toBeUndefined();
+      await me.click(panel.getByText("old"));
+      await me.click(panel.getByRole("button", { name: "C ask about this line" }));
+      await me.keyboard("{Enter}");
+      expect(fake.client.send).toHaveBeenLastCalledWith("s1", "About src/restore.ts:39 (a line that was removed):\njv", expect.any(Function), undefined, undefined);
+      expect(chip()).toBeUndefined();
+      await fake.finish();
+      // A file outside the project goes by its whole path, one with nothing to show has no line, and a goal is no message.
+      await me.click(panel.getByRole("button", { name: /README.md/ }));
+      await me.click(panel.getByRole("button", { name: "C ask about this line" }));
+      await me.type(message(), "/goal all green{Enter}");
+      expect(fake.client.setGoal).toHaveBeenCalledWith("s1", "all green");
+      await me.click(panel.getByRole("button", { name: /^x/ }));
+      await me.click(panel.getByRole("button", { name: "C ask about this line" }));
+      expect(chip()).toBeUndefined();
+    });
+
+    it("keeps the line for a message that waits, and names a file outside the project in full", async () => {
+      const outside = { ...files[1]!, path: "/elsewhere/notes.md" };
+      const { me, fake, open } = await start(true, { checkpoint: vi.fn(async () => ({ files: [outside] })) });
+      const panel = await open();
+      await panel.findByRole("heading", { name: "/elsewhere/notes.md" });
+      await me.type(message(), "go on{Enter}");
+      await me.click(panel.getByRole("button", { name: "C ask about this line" }));
+      await me.type(message(), "why?{Enter}");
+      expect(fake.client.queueMessage.mock.lastCall![1]).toBe("About /elsewhere/notes.md:1:\nwhy?");
+      expect(await waitFor(() => chip() ?? "gone")).toBe("gone");
+      // The only file is also the next one.
+      await me.click(panel.getByRole("button", { name: "N next file" }));
+      expect(panel.getByRole("heading", { name: "/elsewhere/notes.md" })).toBeTruthy();
+      await fake.finish();
+    });
+
+    it("opens the file in an editor, where there is a project to find it in", async () => {
+      const { me, fake, open, unmount } = await start();
+      let panel = await open();
+      await me.selectOptions(panel.getByRole("combobox", { name: "Open in editor" }), "vscode");
+      expect(fake.client.openFile).toHaveBeenCalledWith("p1", "/code/tandem/src/restore.ts", "vscode");
+      fake.client.openFile.mockRejectedValueOnce(new Error("could not open it"));
+      await me.selectOptions(panel.getByRole("combobox", { name: "Open in editor" }), "cursor");
+      expect((await screen.findByRole("alert")).textContent).toContain("could not open it");
+      unmount();
+      localStorage.setItem("tandem.viewed", "{");
+      const plain = await start(false);
+      panel = await plain.open();
+      expect(panel.queryByRole("combobox", { name: "Open in editor" })).toBeNull();
+      expect(await panel.findByText("0 of 3 files viewed")).toBeTruthy();
+    });
+
+    it("goes back to the chat to ask, in a small window", async () => {
+      const wide = window.innerWidth;
+      window.innerWidth = 480;
+      const { me, open } = await start(false);
+      const panel = await open();
+      await me.click(panel.getByRole("button", { name: "C ask about this line" }));
+      expect(screen.queryByRole("complementary", { name: "Changes" })).toBeNull();
+      expect(chip()).toBe("Not about restore.ts:38");
+      window.innerWidth = wide;
+    });
   });
 
   it("adds a project from a picked folder", async () => {

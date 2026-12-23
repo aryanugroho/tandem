@@ -92,6 +92,7 @@ describe("the desktop client against a real daemon", () => {
     expect((await client.search("", null)).threads).toEqual([]);
     await expect(client.search("x", null, AbortSignal.abort())).rejects.toThrow();
     await expect(client.revealFile("nope", "/x")).rejects.toThrow("unknown project");
+    await expect(client.openFile("nope", "/x", "cursor")).rejects.toThrow("unknown project");
     await expect(client.preview("/etc/hosts", null)).rejects.toThrow("no such file in this project");
     // Never run for real here: an agent with no npm line is refused before anything starts.
     await expect(client.installRuntime("agy", false)).rejects.toThrow("no install command");

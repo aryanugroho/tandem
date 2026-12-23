@@ -1097,6 +1097,14 @@ describe("search", () => {
     expect((await reveal(path.join(folder, "notes.md"), "none")).status).toBe(404);
     expect(shown).toHaveLength(1);
 
+    // In an editor only: another app could run the file.
+    const edit = (file: string, app = "cursor") => call(`/projects/${made}/open`, { body: { path: file, app } });
+    expect((await edit(path.join(folder, "notes.md"))).status).toBe(200);
+    expect(opened.at(-1)).toEqual(["cursor", path.join(folder, "notes.md")]);
+    expect((await edit(path.join(folder, "notes.md"), "terminal")).status).toBe(400);
+    for (const file of [path.join(folder, ".env"), path.join(folder, "gone"), daemon.info]) expect((await edit(file)).status, file).toBe(404);
+    expect((await edit(path.join(folder, "notes.md"), "vscode")).body.error).toBe("could not open it: not installed");
+
     // A folder that is gone is passed over.
     rmSync(folder, { recursive: true });
     expect((await call("/search", { body: { query: "zebra", projectId: made } })).body.files).toEqual([]);
