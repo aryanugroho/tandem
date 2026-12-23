@@ -1,4 +1,5 @@
-import { createHash } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
 import type { OAuthKeep, OAuthSaved } from "@tandem/agent";
 import { keychainService, type Run } from "@tandem/providers";
 
@@ -21,22 +22,54 @@ export function saveMcpSecret(run: Run, name: string, value: string): void {
   if (mcpSecret(run, name) !== value) throw new Error("the Keychain did not save the key");
 }
 
-/** The sign-in tokens of agents that are handed one, each under its own account. */
-export function keychainTokens(run: Run) {
+/**
+ * The sign-in tokens of agents that are handed one, each under its own account. They are encrypted there: an agent
+ * that needs the Keychain for its own sign-in can read any item in it, but never `keyFile`, which lies in Tandem's
+ * own data, closed to every agent.
+ */
+export function keychainTokens(run: Run, keyFile: string) {
   const item = (id: string) => ["-s", keychainService, "-a", `agent:${id}`];
-  const get = (id: string): string | undefined => {
+  const held = (id: string): string | undefined => {
     try {
       return run("/usr/bin/security", ["find-generic-password", ...item(id), "-w"]).trim();
     } catch {
       return undefined;
     }
   };
+  const key = (): Buffer => {
+    try {
+      return readFileSync(keyFile);
+    } catch {
+      const made = randomBytes(32);
+      writeFileSync(keyFile, made, { mode: 0o600, flag: "wx" });
+      return made;
+    }
+  };
+  // The account is part of what is checked, so one agent's item cannot stand in for another's.
+  const seal = (id: string, token: string) => {
+    const iv = randomBytes(12);
+    const cipher = createCipheriv("aes-256-gcm", key(), iv).setAAD(Buffer.from(id));
+    return Buffer.concat([iv, cipher.update(token), cipher.final(), cipher.getAuthTag()]).toString("base64url");
+  };
   return {
-    get,
+    /** Nothing, so it asks for a new sign-in, when the item was not sealed with this Tandem's key. */
+    get(id: string): string | undefined {
+      const sealed = held(id);
+      if (sealed === undefined) return undefined;
+      try {
+        const bytes = Buffer.from(sealed, "base64url");
+        const decipher = createDecipheriv("aes-256-gcm", key(), bytes.subarray(0, 12), { authTagLength: 16 }).setAAD(Buffer.from(id));
+        decipher.setAuthTag(bytes.subarray(-16));
+        return Buffer.concat([decipher.update(bytes.subarray(12, -16)), decipher.final()]).toString();
+      } catch {
+        return undefined;
+      }
+    },
     save(id: string, token: string): void {
-      // The token's shape has nothing `security -i` reads as syntax; on stdin, it is never in the process list.
-      run("/usr/bin/security", ["-i"], `add-generic-password -U -s ${keychainService} -a agent:${id} -w "${token}"\n`);
-      if (get(id) !== token) throw new Error("the Keychain did not save the sign-in");
+      const sealed = seal(id, token);
+      // Only letters, digits, "-" and "_", which `security -i` reads as nothing else; on stdin, it is never in the process list.
+      run("/usr/bin/security", ["-i"], `add-generic-password -U -s ${keychainService} -a agent:${id} -w "${sealed}"\n`);
+      if (held(id) !== sealed) throw new Error("the Keychain did not save the sign-in");
     },
     drop(id: string): void {
       try {
@@ -44,7 +77,7 @@ export function keychainTokens(run: Run) {
       } catch {
         // Not there to delete.
       }
-      if (get(id) !== undefined) throw new Error("the Keychain did not remove the sign-in");
+      if (held(id) !== undefined) throw new Error("the Keychain did not remove the sign-in");
     },
   };
 }
