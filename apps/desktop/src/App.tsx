@@ -35,6 +35,7 @@ import { goalSettled, showCheck } from "@tandem/core";
 import { BarButton, WindowControls } from "./TitleBar.tsx";
 import { type Place, useTrail } from "./trail.ts";
 import { compactCount, deriveView, type FindingItem, tilde, spent, type Source } from "./view.ts";
+import { useWidth, WidthHandle } from "./width.tsx";
 import { filled, open, openWindows, resetText, usedText } from "./windows.ts";
 
 /** How often a conversation that works without this window's stream is read again. */
@@ -892,6 +893,12 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
   /** A diff is open beside the chat, which then takes only what it needs. */
   const narrow = !compact && !settings && Boolean(sessionId && review);
   const chatTitle = sessions.find((each) => each.id === sessionId)?.title;
+  // One width for whatever is beside the chat, once the user drags it. A diff takes the rest: there the chat is dragged.
+  const watching = atBot && !onThreads;
+  const besideSize = useWidth({ key: "tandem.panelWidth", usual: previewing ? 560 : sources ? 400 : watching ? 320 : tab === "browser" ? 520 : 400, min: 300, max: 1200 });
+  const chatSize = useWidth({ key: "tandem.reviewChatWidth", usual: 380, min: 300, max: 800 });
+  const besidePanel =
+    !compact && !settings && sessionId && !review && !(atBot && onJobs) && (sourcesPanel ?? (panel && (watching ? <WatchingPanel client={client} places={projects} onError={fail} /> : tab === "artifacts" ? artifactsPanel : tab === "browser" ? browserPanel : threadsPanel)));
 
   return (
     <div className={`flex h-full ${compact ? "" : "bg-frame"}`}>
@@ -990,7 +997,8 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
           </header>
         )}
         <div className={`flex min-h-0 flex-1 ${compact ? "" : "mr-space-2 mb-space-2 rounded-radius-ml border border-line bg-ground"}`}>
-        <div className={narrow ? "flex w-[380px] max-w-[45%] shrink-0 flex-col" : "flex min-w-0 flex-1 flex-col"}>
+        <div className={narrow ? "relative flex max-w-[45%] shrink-0 flex-col" : "flex min-w-0 flex-1 flex-col"} style={narrow ? { width: chatSize.width } : undefined}>
+        {narrow && <WidthHandle label="Chat width" edge="right" size={chatSize} />}
         {compact && sessionId && !settings && !atHome && (
           <nav aria-label="Views" className="flex shrink-0 items-center gap-space-1 border-b border-line px-space-3 pb-space-2">
             {([
@@ -1212,7 +1220,13 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
         )}
         </div>
         {!compact && !settings && sessionId && review && changes}
-        {!compact && !settings && sessionId && !review && !(atBot && onJobs) && (sourcesPanel ?? (atBot && !onThreads ? panel && <WatchingPanel client={client} places={projects} onError={fail} /> : panel && (tab === "artifacts" ? artifactsPanel : tab === "browser" ? browserPanel : threadsPanel)))}
+        {besidePanel && (
+          // The chat keeps room to read in, whatever was kept.
+          <div className="relative flex max-w-[calc(100%-320px)] min-w-[300px] shrink-0" style={{ width: besideSize.width }}>
+            {besidePanel}
+            <WidthHandle label="Side panel width" edge="left" size={besideSize} />
+          </div>
+        )}
         </div>
       </main>
       {shell && <DaemonStatus client={client} shell={shell} onBack={reload} />}

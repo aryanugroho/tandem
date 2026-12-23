@@ -202,7 +202,7 @@ export function PreviewPanel({ client, target, full, onShow, onLink, onClose }: 
   const name = target.path.split("/").at(-1)!;
   const file = state && "file" in state ? state.file : undefined;
   return (
-    <aside aria-label="Preview" className={full ? "flex min-h-0 flex-1 flex-col" : "flex w-[560px] shrink-0 flex-col border-l border-line"}>
+    <aside aria-label="Preview" className={full ? "flex min-h-0 flex-1 flex-col" : "flex min-w-0 flex-1 flex-col border-l border-line"}>
       <header className="flex shrink-0 items-start gap-space-2 border-b border-line px-space-3 py-space-3">
         {full && (
           <button type="button" aria-label="Back" onClick={onClose} className="flex size-[28px] items-center justify-center">

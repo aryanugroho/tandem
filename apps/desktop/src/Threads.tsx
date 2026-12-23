@@ -347,7 +347,7 @@ export function ThreadsPanel({ threads, selected, model, now, full, tabs, backgr
   // Grouped by the message that started them, newest group first.
   const groups = [...Map.groupBy(threads, (entry) => entry.originAt)].reverse();
   return (
-    <aside aria-label="Threads" className={full ? "flex min-h-0 flex-1 flex-col" : "flex w-[400px] shrink-0 flex-col border-l border-line"}>
+    <aside aria-label="Threads" className={full ? "flex min-h-0 flex-1 flex-col" : "flex min-w-0 flex-1 flex-col border-l border-line"}>
       {thread ? (
         <Detail thread={thread} model={model} stoppable={thread.status === "running" && Boolean(background?.running.some((each) => each.threads.includes(thread.id)))} onSelect={onSelect} onOpen={onOpen} onRemove={onRemove} onStop={onStop} onAdd={onAdd} onPause={onPause} onCoordinator={onCoordinator} />
       ) : (

@@ -54,7 +54,7 @@ export function ArtifactsPanel({ items, projectId, full, tabs, onShow, onClose }
   const sources = [...new Set(scoped.map((each) => each.tool))];
   const shown = from && sources.includes(from) ? [from] : sources;
   return (
-    <aside aria-label="Artifacts" className={full ? "flex min-h-0 flex-1 flex-col" : "flex w-[400px] shrink-0 flex-col border-l border-line"}>
+    <aside aria-label="Artifacts" className={full ? "flex min-h-0 flex-1 flex-col" : "flex min-w-0 flex-1 flex-col border-l border-line"}>
       <header className={`flex h-[48px] shrink-0 items-center justify-between px-space-3 ${full ? "sr-only" : ""}`}>
         {tabs}
       </header>
