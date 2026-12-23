@@ -42,10 +42,10 @@ function Editor({ start, onSave, onCancel }: { start: string; onSave(text: strin
         className="w-full rounded-radius-md border border-accent bg-surface p-space-2"
       />
       <div className="flex gap-space-2">
-        <button type="button" onClick={save} className="h-[26px] rounded-radius-md bg-primary px-space-3 text-ui-strong text-on-primary">
+        <button type="button" onClick={save} className="h-[28px] rounded-radius-md bg-primary px-space-3 text-ui-strong text-on-primary">
           Save ⌘↵
         </button>
-        <button type="button" onClick={onCancel} className="h-[26px] px-space-3">
+        <button type="button" onClick={onCancel} className="h-[28px] px-space-3">
           Cancel
         </button>
       </div>
@@ -78,19 +78,19 @@ export function MemoryTab({ client, project, onError }: Props) {
       type="button"
       aria-pressed={kind === value}
       onClick={() => setKind(value)}
-      className={`h-[26px] rounded-radius-md px-space-3 ${kind === value ? "bg-surface font-semibold" : "text-ink-2"}`}
+      className={`h-[26px] rounded-radius-md px-space-3 ${kind === value ? "bg-field font-semibold" : "text-ink-2"}`}
     >
       {label} {count}
     </button>
   );
   const add = (
-    <button type="button" onClick={() => setEditing("")} className="flex h-[26px] items-center gap-space-1 rounded-radius-md px-space-2">
+    <button type="button" onClick={() => setEditing("")} className="flex h-[28px] items-center gap-space-1 rounded-radius-md px-space-2">
       <Plus size={14} aria-hidden="true" />
       Add a fact
     </button>
   );
   const adding = editing === "" && (
-    <div className="rounded-radius-ml border border-line p-space-3">
+    <div className="rounded-radius-ml border border-line bg-surface p-space-3">
       <Editor start="" onSave={(text) => done(client.addMemory(project.id, text))} onCancel={() => setEditing(null)} />
     </div>
   );
@@ -99,7 +99,7 @@ export function MemoryTab({ client, project, onError }: Props) {
   if (all.length === 0) {
     return (
       adding || (
-        <div className="flex flex-col items-center gap-space-2 rounded-radius-ml border border-line p-space-6 text-center">
+        <div className="flex flex-col items-center gap-space-2 rounded-radius-ml border border-line bg-surface p-space-6 text-center">
           <h3 className="text-ui-strong">Nothing remembered yet</h3>
           <p className="text-ink-2">Decisions and facts from chats land here once you keep them.</p>
           {add}
@@ -128,9 +128,9 @@ export function MemoryTab({ client, project, onError }: Props) {
       <div className="flex justify-end">{add}</div>
       {adding}
       {found.length === 0 ? (
-        <p className="rounded-radius-ml border border-line p-space-3 text-ink-2">Nothing matches.</p>
+        <p className="rounded-radius-ml border border-line bg-surface p-space-3 text-ink-2">Nothing matches.</p>
       ) : (
-        <ul className="divide-y divide-line overflow-hidden rounded-radius-ml border border-line">
+        <ul className="divide-y divide-line overflow-hidden rounded-radius-ml border border-line bg-surface">
           {found.map((entry) => {
             const { icon: Icon, label, chip } = kinds[entry.kind];
             const meta = (
@@ -153,10 +153,10 @@ export function MemoryTab({ client, project, onError }: Props) {
                       <p className="break-words">{shown(entry)}</p>
                       {meta}
                     </div>
-                    <button type="button" aria-label={`Edit: ${entry.text}`} onClick={() => setEditing(entry.id)} className="flex size-[26px] items-center justify-center text-ink-2">
+                    <button type="button" aria-label={`Edit: ${entry.text}`} onClick={() => setEditing(entry.id)} className="flex size-[28px] items-center justify-center text-ink-2">
                       <Pencil size={14} />
                     </button>
-                    <button type="button" aria-label={`Remove: ${entry.text}`} onClick={() => done(client.removeMemory(project.id, entry.id))} className="flex size-[26px] items-center justify-center text-ink-2">
+                    <button type="button" aria-label={`Remove: ${entry.text}`} onClick={() => done(client.removeMemory(project.id, entry.id))} className="flex size-[28px] items-center justify-center text-ink-2">
                       <Trash size={14} />
                     </button>
                   </>

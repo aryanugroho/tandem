@@ -29,7 +29,7 @@ export function DaemonFailed({ error, shell, onRestarted }: { error: string; she
     }
   };
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-surface/80 p-space-6">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ground/80 p-space-6">
       <div role="alertdialog" aria-modal="true" aria-labelledby="daemon-failed" className="flex w-[430px] max-w-full flex-col gap-space-4 rounded-radius-lg border border-line bg-surface p-space-6 shadow-xl">
         <div className="flex items-start gap-space-3">
           <Companion mood="ask" size={48} mark />

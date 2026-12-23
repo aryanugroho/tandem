@@ -39,7 +39,7 @@ type Props = { client: Client; shell?: Shell; pickFolder(): Promise<string | nul
 const primary = "h-[32px] rounded-radius-md bg-primary px-space-4 text-ui-strong text-on-primary";
 const plain = "h-[32px] rounded-radius-md px-space-3";
 const secondary = "h-[28px] shrink-0 rounded-radius-md border border-line px-space-3";
-const card = "rounded-radius-ml border border-line p-space-4";
+const card = "rounded-radius-ml border border-line bg-surface p-space-4";
 const steps = ["Companion", "Storage", "Agents"];
 
 /** The welcome and its three steps, then the app itself. */
@@ -52,7 +52,7 @@ export function FirstRun({ children, ...props }: Props & { children: ReactNode }
     setStep(4);
   };
   return (
-    <div className="flex h-screen flex-col bg-surface">
+    <div className="flex h-screen flex-col bg-ground">
       <header data-tauri-drag-region className="relative flex h-[48px] shrink-0 items-center justify-center gap-space-4">
         {/* It cannot be skipped, but it can be closed; Settings has a way back to it. */}
         <button type="button" aria-label="Close setup" onClick={finish} className="absolute top-space-3 right-space-4 flex size-[28px] items-center justify-center rounded-radius-full text-ink-2">
@@ -62,7 +62,7 @@ export function FirstRun({ children, ...props }: Props & { children: ReactNode }
           <ol aria-label="Setup" className="flex items-center gap-space-4">
             {steps.map((name, index) => (
               <li key={name} aria-current={step === index + 1 ? "step" : undefined} className={`flex items-center gap-space-2 ${step === index + 1 ? "font-semibold" : "text-ink-2"}`}>
-                <span className={`flex size-[20px] items-center justify-center rounded-radius-full text-ui-label ${step > index ? "bg-accent text-surface" : "bg-bg"}`}>
+                <span className={`flex size-[20px] items-center justify-center rounded-radius-full text-ui-label ${step > index ? "bg-primary text-on-primary" : "bg-bg"}`}>
                   {step > index + 1 ? <Check size={12} aria-label="Done" /> : index + 1}
                 </span>
                 {name}

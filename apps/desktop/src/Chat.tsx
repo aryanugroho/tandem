@@ -119,7 +119,7 @@ function Plan({ item, view, running, onAnswer, onEdit, onOpenThread }: PlanProps
         {item.tasks.map((task, index) => {
           const thread: ThreadView | undefined = threads[index];
           return (
-            <li key={index} className="flex min-h-[26px] items-center gap-space-2">
+            <li key={index} className="flex min-h-[28px] items-center gap-space-2">
               <StateIcon state={thread?.needsYou ? "needsYou" : (thread?.status ?? "waiting")} />
               <span className={thread?.status === "completed" ? "text-ink-2 line-through" : ""}>{task.title}</span>
               {task.tasks && (
@@ -132,7 +132,7 @@ function Plan({ item, view, running, onAnswer, onEdit, onOpenThread }: PlanProps
                 <span className="shrink-0 rounded-radius-full border border-line px-space-2 text-ui-meta text-ink-2">Uses {task.servers.join(", ")}</span>
               ) : null}
               {task.edits && (
-                <span className="flex shrink-0 items-center gap-space-1 rounded-radius-full bg-warn-bg px-space-2 text-ui-meta text-warn">
+                <span className="flex shrink-0 items-center gap-space-1 rounded-radius-full bg-warn-bg px-space-2 text-ui-meta text-warn-ink">
                   <SquarePen size={12} aria-hidden="true" />
                   Edits files
                 </span>
@@ -163,23 +163,23 @@ function Plan({ item, view, running, onAnswer, onEdit, onOpenThread }: PlanProps
           }}
         >
           <input aria-label="What to change in the plan" value={change} onChange={(event) => setChange(event.target.value)} autoFocus className="h-[28px] min-w-0 flex-1 rounded-radius-md border border-line bg-surface px-space-2" />
-          <button type="submit" disabled={!change.trim()} className="h-[26px] rounded-radius-md bg-primary px-space-3 text-ui-strong text-on-primary disabled:opacity-50">
+          <button type="submit" disabled={!change.trim()} className="h-[28px] rounded-radius-md bg-primary px-space-3 text-ui-strong text-on-primary disabled:opacity-50">
             Send change
           </button>
-          <button type="button" onClick={() => setEditing(false)} className="h-[26px] rounded-radius-md px-space-2">
+          <button type="button" onClick={() => setEditing(false)} className="h-[28px] rounded-radius-md px-space-2">
             Cancel
           </button>
         </form>
       )}
       {waiting && !editing && (
         <div className="flex items-center gap-space-2">
-          <button type="button" onClick={() => onAnswer(item.planId, true)} className="h-[26px] rounded-radius-md bg-primary px-space-3 text-ui-strong text-on-primary">
+          <button type="button" onClick={() => onAnswer(item.planId, true)} className="h-[28px] rounded-radius-md bg-primary px-space-3 text-ui-strong text-on-primary">
             Approve plan
           </button>
-          <button type="button" onClick={() => setEditing(true)} className="h-[26px] rounded-radius-md border border-line bg-surface px-space-3">
+          <button type="button" onClick={() => setEditing(true)} className="h-[28px] rounded-radius-md border border-line bg-surface px-space-3">
             Edit plan
           </button>
-          <button type="button" onClick={() => onAnswer(item.planId, false)} className="h-[26px] rounded-radius-md px-space-2 text-danger">
+          <button type="button" onClick={() => onAnswer(item.planId, false)} className="h-[28px] rounded-radius-md px-space-2 text-danger">
             Reject
           </button>
           {!item.tasks.some((task) => task.edits) && <p className="ml-auto text-ui-meta text-ink-2">Threads can only read.</p>}
@@ -200,7 +200,7 @@ function Compaction({ item }: { item: Extract<Item, { kind: "compaction" }> }) {
         </button>
       </p>
       {open && (
-        <div className="flex flex-col gap-space-2 rounded-radius-ml border border-line p-space-3">
+        <div className="flex flex-col gap-space-2 rounded-radius-ml border border-line bg-surface p-space-3">
           <h2 className="flex items-center gap-space-2 text-ui-strong">
             <ScrollText size={14} className="text-ink-2" aria-hidden="true" />
             What I keep from those messages

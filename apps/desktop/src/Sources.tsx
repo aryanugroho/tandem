@@ -18,13 +18,13 @@ function Mark({ source }: { source: Source }) {
 /** A card for each address in a message. Nothing is fetched: only the address itself is shown. */
 export function LinkCards({ links, onOpen }: { links: string[]; onOpen(url: string): void }) {
   return links.map((url) => (
-    <div key={url} className="flex max-w-[480px] items-center gap-space-3 rounded-radius-ml border border-line p-space-3">
+    <div key={url} className="flex max-w-[480px] items-center gap-space-3 rounded-radius-ml border border-line bg-surface p-space-3">
       <Mark source={{ kind: "link", target: url }} />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-ui-strong">{host(url)}</span>
         <span className="block truncate text-ui-meta text-ink-2">{url}</span>
       </span>
-      <button type="button" aria-label={`Open ${url}`} onClick={() => onOpen(url)} className="flex size-[26px] shrink-0 items-center justify-center">
+      <button type="button" aria-label={`Open ${url}`} onClick={() => onOpen(url)} className="flex size-[28px] shrink-0 items-center justify-center">
         <ExternalLink size={14} />
       </button>
     </div>
@@ -67,7 +67,7 @@ export function AnswerChips({ text, sources, listed, onSources, opener }: ChipsP
 /** A document an agent wrote and kept. */
 export function DocumentCard({ title, version, onOpen }: { title: string; version: number; onOpen(): void }) {
   return (
-    <section aria-label={title} className="flex max-w-[560px] items-center gap-space-3 rounded-radius-ml border border-line p-space-3">
+    <section aria-label={title} className="flex max-w-[560px] items-center gap-space-3 rounded-radius-ml border border-line bg-surface p-space-3">
       <FileText size={20} className="shrink-0 text-ink-2" aria-hidden="true" />
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-space-2">
@@ -106,12 +106,12 @@ export function SourcesPanel({ sources, full, opener, onLink, onClose }: PanelPr
   return (
     <aside aria-label="Sources" className={full ? "flex min-h-0 flex-1 flex-col" : "flex w-[400px] shrink-0 flex-col border-l border-line"}>
       <header className="flex h-[48px] shrink-0 items-center gap-space-2 px-space-3">
-        <button type="button" aria-label="Back" onClick={onClose} className="flex size-[26px] items-center justify-center">
+        <button type="button" aria-label="Back" onClick={onClose} className="flex size-[28px] items-center justify-center">
           <ChevronLeft size={16} />
         </button>
         <h2 className="flex-1 text-ui-strong">{title}</h2>
         {!full && (
-          <button type="button" aria-label="Close sources" onClick={onClose} className="flex size-[26px] items-center justify-center">
+          <button type="button" aria-label="Close sources" onClick={onClose} className="flex size-[28px] items-center justify-center">
             <X size={16} />
           </button>
         )}

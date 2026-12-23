@@ -766,7 +766,7 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
           // Room for the window buttons of the desktop shell, which the sidebar otherwise gives.
           <header data-tauri-drag-region className="flex h-[48px] shrink-0 items-center gap-space-2 pr-space-3 pl-[80px]">
             {!(atHome && !settings) && (
-              <button type="button" aria-label="Back to Home" onClick={openHome} className="flex size-[26px] shrink-0 items-center justify-center">
+              <button type="button" aria-label="Back to Home" onClick={openHome} className="flex size-[28px] shrink-0 items-center justify-center">
                 <ArrowLeft size={16} aria-hidden="true" />
               </button>
             )}
@@ -781,7 +781,7 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
                     ? [project?.name, sessions.find((each) => each.id === sessionId)?.title].filter(Boolean).join(" / ") || "Chat"
                     : "New chat"}
             </h1>
-            <button type="button" aria-label="Search" onClick={() => setSearching(true)} className="ml-auto flex size-[26px] shrink-0 items-center justify-center">
+            <button type="button" aria-label="Search" onClick={() => setSearching(true)} className="ml-auto flex size-[28px] shrink-0 items-center justify-center">
               <Search size={16} aria-hidden="true" />
             </button>
             <button
@@ -789,7 +789,7 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
               type="button"
               aria-label={home?.needs.length ? `Show sidebar, ${home.needs.length} waiting` : "Show sidebar"}
               onClick={() => setDrawerOpen(true)}
-              className="relative flex size-[26px] shrink-0 items-center justify-center"
+              className="relative flex size-[28px] shrink-0 items-center justify-center"
             >
               <PanelLeft size={16} aria-hidden="true" />
               {Boolean(home?.needs.length) && <span className="absolute top-0 right-0 size-[8px] rounded-radius-full bg-warn" aria-hidden="true" />}
@@ -803,7 +803,7 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
               ) : atHome && !settings ? (
                 "Home"
               ) : !settings && sessionId && project ? (
-                <button type="button" aria-haspopup="dialog" onClick={() => setSearching(true)} className="flex h-[26px] items-center gap-space-1">
+                <button type="button" aria-haspopup="dialog" onClick={() => setSearching(true)} className="flex h-[28px] items-center gap-space-1">
                   {project.name}
                   <ChevronDown size={14} className="text-ink-2" aria-hidden="true" />
                 </button>
@@ -819,7 +819,7 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
               <>
                 <div className="ml-space-2 flex shrink-0 gap-[2px] rounded-radius-md bg-bg p-[2px]">
                   {([["Chat", false], ["Jobs", true]] as const).map(([name, jobs]) => (
-                    <button key={name} type="button" aria-current={onJobs === jobs ? "page" : undefined} onClick={() => setOnJobs(jobs)} className={`h-[24px] rounded-radius-md px-space-3 ${onJobs === jobs ? "bg-surface text-ui-strong" : "text-ink-2"}`}>
+                    <button key={name} type="button" aria-current={onJobs === jobs ? "page" : undefined} onClick={() => setOnJobs(jobs)} className={`h-[24px] rounded-radius-md px-space-3 ${onJobs === jobs ? "bg-field text-ui-strong" : "text-ink-2"}`}>
                       {name}
                     </button>
                   ))}
@@ -831,13 +831,13 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
             )}
             <p className={`pl-space-2 text-ui-meta text-ink-2 ${atBot && !settings ? "truncate @max-[560px]:invisible" : "ml-auto shrink-0 whitespace-nowrap"}`}>{!settings && view.tokens > 0 && `${spent(view.cost)} · ${compactCount(view.tokens)} tokens`}</p>
             {atBot && !settings && (
-              <button type="button" onClick={() => setSettings({ projectId: null, app: "bot" })} className="flex h-[26px] shrink-0 items-center gap-space-1 rounded-radius-md border border-line px-space-2">
+              <button type="button" onClick={() => setSettings({ projectId: null, app: "bot" })} className="flex h-[28px] shrink-0 items-center gap-space-1 rounded-radius-md border border-line px-space-2">
                 <Shield size={14} aria-hidden="true" />
                 Rules
               </button>
             )}
             {!settings && !panel && !(atBot && onJobs) && (
-              <button type="button" aria-label={atBot && !onThreads ? "Show watching" : "Show threads"} onClick={() => setPanel(true)} className="flex size-[26px] items-center justify-center">
+              <button type="button" aria-label={atBot && !onThreads ? "Show watching" : "Show threads"} onClick={() => setPanel(true)} className="flex size-[28px] items-center justify-center">
                 <PanelRight size={16} />
               </button>
             )}
@@ -1039,7 +1039,7 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
                 </div>
               </div>
               {covered && (
-                <div className="absolute inset-0 flex flex-col bg-surface">
+                <div className="absolute inset-0 flex flex-col bg-ground">
                   {alert && <div className="px-space-4 py-space-2">{alert}</div>}
                   {review ? changes : (sourcesPanel ?? (tab === "artifacts" ? artifactsPanel : tab === "browser" ? browserPanel : threadsPanel))}
                 </div>

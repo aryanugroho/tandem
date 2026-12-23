@@ -4,9 +4,9 @@ import { type FormEvent, type ReactNode, useCallback, useEffect, useState } from
 import type { Client, McpItem, McpList, McpTest } from "./api.ts";
 import { BrandMark, Modal, Toggle } from "./parts.tsx";
 
-const select = "h-[26px] rounded-radius-md border border-line bg-surface px-space-2";
-const plain = "flex h-[26px] items-center gap-space-1 rounded-radius-md px-space-2";
-const card = "divide-y divide-line rounded-radius-ml border border-line";
+const select = "h-[28px] rounded-radius-md border border-line bg-surface px-space-2";
+const plain = "flex h-[28px] items-center gap-space-1 rounded-radius-md px-space-2";
+const card = "divide-y divide-line rounded-radius-ml border border-line bg-surface";
 const field = "h-[30px] w-full rounded-radius-md border border-line bg-surface px-space-2";
 
 const brands: Record<string, string> = { "Claude Code": "anthropic:", Codex: "openai:", Antigravity: "google:" };
@@ -14,7 +14,7 @@ const brands: Record<string, string> = { "Claude Code": "anthropic:", Codex: "op
 const statuses = {
   connected: ["Connected", "bg-ok-bg text-ok"],
   failed: ["Failed", "bg-danger-bg text-danger"],
-  "sign-in": ["Needs sign-in", "bg-warn-bg text-warn"],
+  "sign-in": ["Needs sign-in", "bg-warn-bg text-warn-ink"],
   off: ["Off", "border border-line text-ink-2"],
   unknown: ["Checking…", "text-ink-2"],
 } as const;
@@ -22,7 +22,7 @@ const statuses = {
 function Group({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
   return (
     <section aria-label={title} className="flex flex-col gap-space-2">
-      <div className="flex min-h-[26px] items-center justify-between">
+      <div className="flex min-h-[28px] items-center justify-between">
         <h3 className="text-ui-label text-ink-2">{title}</h3>
         {action}
       </div>
@@ -288,7 +288,7 @@ export function McpServers({ client, projects, projectId, onGlobal, onError }: P
         <Scope item={item} projects={projects} onChange={(id, on) => void client.changeMcp("toggle", { id: item.id, on, projectId: id }).then(scan, onError)} />
       )}
       {item.removable && (projectId === null || item.scope === "project") && (
-        <button type="button" aria-label={`Remove ${item.name}`} onClick={() => void change("remove", { id: item.id })} className="flex size-[26px] shrink-0 items-center justify-center text-ink-2">
+        <button type="button" aria-label={`Remove ${item.name}`} onClick={() => void change("remove", { id: item.id })} className="flex size-[28px] shrink-0 items-center justify-center text-ink-2">
           <Trash size={14} />
         </button>
       )}

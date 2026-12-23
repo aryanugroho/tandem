@@ -58,7 +58,7 @@ export function Clip({ set, client, projectId, running, onMore, onError }: Props
           type="button"
           disabled={running}
           onClick={() => onMore("Trim that clip again with a different range or size. Ask me what to change.")}
-          className="h-[26px] rounded-radius-md border border-line bg-surface px-space-3 disabled:opacity-50"
+          className="h-[28px] rounded-radius-md border border-line bg-surface px-space-3 disabled:opacity-50"
         >
           Change the range
         </button>
@@ -67,7 +67,7 @@ export function Clip({ set, client, projectId, running, onMore, onError }: Props
           disabled={!projectId || busy || saved !== null}
           title={projectId ? undefined : "Open a project to keep a clip in it"}
           onClick={() => void keep()}
-          className="h-[26px] rounded-radius-md bg-primary px-space-3 text-ui-strong text-on-primary disabled:opacity-50"
+          className="h-[28px] rounded-radius-md bg-primary px-space-3 text-ui-strong text-on-primary disabled:opacity-50"
         >
           Save
         </button>

@@ -33,7 +33,7 @@ export function Rules({ client, projects, onError, onBack }: Props) {
       type="button"
       aria-pressed={projectId === id}
       onClick={() => setProjectId(id)}
-      className={`h-[26px] rounded-radius-md px-space-3 ${projectId === id ? "bg-surface font-semibold" : "text-ink-2"}`}
+      className={`h-[26px] rounded-radius-md px-space-3 ${projectId === id ? "bg-field font-semibold" : "text-ink-2"}`}
     >
       {label}
     </button>
@@ -55,12 +55,12 @@ export function Rules({ client, projects, onError, onBack }: Props) {
 
         <h3 className="text-ui-label text-ink-2">Commands · allow this exact command</h3>
         {rules && shown.length === 0 && (
-          <p className="rounded-radius-ml border border-line p-space-3 text-ink-2">
+          <p className="rounded-radius-ml border border-line bg-surface p-space-3 text-ink-2">
             No saved commands. After you allow one once, choose "Always allow" on its line in the chat.
           </p>
         )}
         {shown.length > 0 && (
-          <table className="w-full rounded-radius-ml border border-line text-left">
+          <table className="w-full rounded-radius-ml border border-line bg-surface text-left">
             <thead className="text-ui-label text-ink-2">
               <tr>
                 <th className="p-space-2">Rule</th>
@@ -84,7 +84,7 @@ export function Rules({ client, projects, onError, onBack }: Props) {
                     {rule.usedAt ? `${rule.uses} ${rule.uses === 1 ? "time" : "times"} · ${day(rule.usedAt)} ${clock(rule.usedAt)}` : "Not yet"}
                   </td>
                   <td className="p-space-2 text-right">
-                    <button type="button" onClick={() => void client.revokeRule(rule.id).then(load, onError)} className="h-[26px] px-space-2">
+                    <button type="button" onClick={() => void client.revokeRule(rule.id).then(load, onError)} className="h-[28px] px-space-2">
                       Revoke
                     </button>
                   </td>
@@ -96,7 +96,7 @@ export function Rules({ client, projects, onError, onBack }: Props) {
         <p className="text-ui-meta text-ink-2">Only the exact words match. After files change, a saved command asks once more.</p>
 
         <h3 className="text-ui-label text-ink-2">MCP servers · allow every tool of the server</h3>
-        <ul className="rounded-radius-ml border border-line">
+        <ul className="rounded-radius-ml border border-line bg-surface">
           {allowed.map((rule) => (
               <li key={`${rule.projectId} ${rule.key}`} className="flex items-center gap-space-2 p-space-2 [&+&]:border-t [&+&]:border-line">
                 <span className="flex min-w-0 flex-col">
@@ -106,7 +106,7 @@ export function Rules({ client, projects, onError, onBack }: Props) {
                     {rule.project} · saved from {rule.origin} · {day(rule.at)}
                   </span>
                 </span>
-                <button type="button" onClick={() => void client.forgetMcpRule(rule.projectId, rule.key).then(load, onError)} className="ml-auto h-[26px] px-space-2">
+                <button type="button" onClick={() => void client.forgetMcpRule(rule.projectId, rule.key).then(load, onError)} className="ml-auto h-[28px] px-space-2">
                   Revoke
                 </button>
               </li>
@@ -115,7 +115,7 @@ export function Rules({ client, projects, onError, onBack }: Props) {
         </ul>
 
         <h3 className="text-ui-label text-ink-2">Network hosts</h3>
-        <p className="flex items-center gap-space-2 rounded-radius-ml border border-line p-space-3 text-ink-2">
+        <p className="flex items-center gap-space-2 rounded-radius-ml border border-line bg-surface p-space-3 text-ink-2">
           <Globe size={16} aria-hidden="true" />
           No saved hosts. A command that needs the network asks every time.
         </p>

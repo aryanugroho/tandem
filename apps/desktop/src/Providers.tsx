@@ -26,8 +26,8 @@ function Status({ provider }: { provider: ProviderRow }) {
   const { status } = provider.check;
   if (status === "ok") return <span className={`${chip} bg-ok-bg text-ok`}>{provider.local ? "Running" : "Connected"}</span>;
   if (status === "rejected") return <span className={`${chip} bg-danger-bg text-danger`}>Key rejected</span>;
-  if (status === "no-credit") return <span className={`${chip} bg-warn-bg text-warn`}>Out of credit</span>;
-  return <span className={`${chip} bg-warn-bg text-warn`}>{provider.local ? "Not running" : "Not reachable"}</span>;
+  if (status === "no-credit") return <span className={`${chip} bg-warn-bg text-warn-ink`}>Out of credit</span>;
+  return <span className={`${chip} bg-warn-bg text-warn-ink`}>{provider.local ? "Not running" : "Not reachable"}</span>;
 }
 
 type SheetProps = { client: Client; provider: ProviderRow; onDone(): void; onClose(): void };
@@ -223,7 +223,7 @@ export function Providers({ client, onError }: { client: Client; onError(cause: 
     <div className="flex flex-col gap-space-5">
       <section className="flex flex-col gap-space-2">
         <h3 className="text-ui-label text-ink-2">Providers</h3>
-        <ul className="flex flex-col rounded-radius-ml border border-line">
+        <ul className="flex flex-col rounded-radius-ml border border-line bg-surface">
           {providers.map((provider) => (
             <li key={provider.id} className={row}>
               <span className="flex size-[32px] shrink-0 items-center justify-center rounded-radius-md bg-bg">
@@ -251,7 +251,7 @@ export function Providers({ client, onError }: { client: Client; onError(cause: 
             Add ACP agent
           </button>
         </div>
-        <ul className="flex flex-col rounded-radius-ml border border-line">
+        <ul className="flex flex-col rounded-radius-ml border border-line bg-surface">
           <li className={row}>
             <Cpu size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
             <div className="mr-auto flex flex-col">

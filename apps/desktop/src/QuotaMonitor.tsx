@@ -40,7 +40,7 @@ export function QuotaMonitor({ client, quota, runtimes, onRefresh, onProviders, 
   // The popover is fixed, so the sidebar's own scrolling does not clip it.
   return (
     <div ref={box}>
-      <button type="button" aria-label="Quota" aria-expanded={shown} onClick={toggle} className="flex size-[28px] items-center justify-center rounded-radius-md text-ink-2 hover:bg-surface">
+      <button type="button" aria-label="Quota" aria-expanded={shown} onClick={toggle} className="flex size-[28px] items-center justify-center rounded-radius-md text-ink-2 hover:bg-bg">
         <Gauge size={14} aria-hidden="true" />
       </button>
       {shown && quota && (

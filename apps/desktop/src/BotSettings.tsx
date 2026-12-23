@@ -4,7 +4,7 @@ import type { Client } from "./api.ts";
 import { Toggle } from "./parts.tsx";
 
 const row = "flex min-h-[50px] items-center gap-space-3 px-space-3 py-space-2 [&+&]:border-t [&+&]:border-line";
-const card = "flex flex-col rounded-radius-ml border border-line";
+const card = "flex flex-col rounded-radius-ml border border-line bg-surface";
 
 const own = [["own", "On its own"], ["ask", "Ask me first"]] as const;
 const rows = [

@@ -80,7 +80,7 @@ export function NeedsDock({ needs, onSend }: Props) {
     else return;
     event.preventDefault();
   };
-  const small = "h-[26px] rounded-radius-md border border-line bg-surface px-space-3";
+  const small = "h-[28px] rounded-radius-md border border-line bg-surface px-space-3";
   return (
     <section ref={root} tabIndex={-1} aria-label="Needs you" onKeyDown={keys} className="flex w-full flex-col gap-space-2 rounded-radius-ml border border-line bg-surface p-space-3 outline-none focus-visible:ring-2 focus-visible:ring-accent">
       <div className="flex items-center gap-space-2">
@@ -115,7 +115,7 @@ export function NeedsDock({ needs, onSend }: Props) {
             </div>
             {need.freeText && <input value={text} onChange={(event) => setText(event.target.value)} aria-label="Your answer" maxLength={2000} className="rounded-radius-md border border-line bg-surface px-space-2 py-space-1" />}
             <div className="flex items-center gap-space-2">
-              <button type="button" disabled={!choice} onClick={save} className="h-[26px] rounded-radius-md bg-primary px-space-3 text-ui-strong text-on-primary disabled:opacity-50">
+              <button type="button" disabled={!choice} onClick={save} className="h-[28px] rounded-radius-md bg-primary px-space-3 text-ui-strong text-on-primary disabled:opacity-50">
                 {others.length === 0 ? (savedNow.length > 0 ? `Send ${savedNow.filter((each) => each.id !== need.id).length + 1}` : "Send") : "Save & next"} <span aria-hidden="true">⌘↵</span>
               </button>
               {shown.length > 1 && (

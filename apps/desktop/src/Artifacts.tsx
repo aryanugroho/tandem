@@ -11,14 +11,14 @@ const day = (at: number) => new Date(at).toLocaleDateString("en", { day: "numeri
 /** The right panel's tabs. */
 export function PanelTabs({ tab, counts, onTab }: { tab: PanelTab; counts: Record<Exclude<PanelTab, "browser">, number>; onTab(tab: PanelTab): void }) {
   return (
-    <div className="flex gap-space-1">
+    <div className="flex gap-space-2">
       {(["threads", "artifacts", "browser"] as const).map((each) => (
         <button
           key={each}
           type="button"
           aria-pressed={tab === each}
           onClick={() => onTab(each)}
-          className={`flex h-[26px] items-center gap-space-1 rounded-radius-md px-space-2 text-ui-strong ${tab === each ? "bg-bg" : "text-ink-2"}`}
+          className={`flex h-[28px] items-center gap-space-1 border-b-2 px-space-1 text-ui-strong ${tab === each ? "border-ink" : "border-transparent text-ink-2"}`}
         >
           {each === "threads" ? "Threads" : each === "artifacts" ? "Artifacts" : "Browser"}
           {each !== "browser" && <span className="text-ui-meta font-normal text-ink-2"> {counts[each]}</span>}
@@ -58,7 +58,7 @@ export function ArtifactsPanel({ items, projectId, full, tabs, onShow, onClose }
       <header className={`flex h-[48px] shrink-0 items-center justify-between px-space-3 ${full ? "sr-only" : ""}`}>
         {tabs}
         {!full && (
-          <button type="button" aria-label="Close artifacts" onClick={onClose} className="flex size-[26px] items-center justify-center">
+          <button type="button" aria-label="Close artifacts" onClick={onClose} className="flex size-[28px] items-center justify-center">
             <X size={16} />
           </button>
         )}

@@ -65,14 +65,14 @@ export function Import({ client, onError }: { client: Client; onError(cause: unk
       <section aria-label="Found on this Mac" className="flex flex-col gap-space-2">
         <div className="flex items-center justify-between">
           <h3 className="text-ui-label text-ink-2">Found on this Mac</h3>
-          <button type="button" onClick={() => void scan()} className="flex h-[26px] items-center gap-space-1">
+          <button type="button" onClick={() => void scan()} className="flex h-[28px] items-center gap-space-1">
             <RefreshCw size={14} aria-hidden="true" />
             Scan again
           </button>
         </div>
         {found.length === 0 && <p className="text-ui-meta text-ink-2">Nothing from Claude Code, Antigravity or Codex is on this Mac.</p>}
         {found.map((each) => (
-          <div key={each.tool} className="flex flex-col gap-space-2 rounded-radius-ml border border-line p-space-3">
+          <div key={each.tool} className="flex flex-col gap-space-2 rounded-radius-ml border border-line bg-surface p-space-3">
             <div className="flex flex-wrap items-center gap-space-3">
               <BrandMark model={vendors[each.tool]!} />
               <div className="min-w-[200px] flex-1">
@@ -86,7 +86,7 @@ export function Import({ client, onError }: { client: Client; onError(cause: unk
                 aria-label={`What to do with ${each.name}`}
                 value={choices[each.tool]}
                 onChange={(event) => setChoices({ ...choices, [each.tool]: event.target.value as ImportMode })}
-                className="h-[26px] rounded-radius-md border border-line bg-surface px-space-2"
+                className="h-[28px] rounded-radius-md border border-line bg-surface px-space-2"
               >
                 <option value="copy">Copy into storage</option>
                 <option value="link">Link only</option>
@@ -111,7 +111,7 @@ export function Import({ client, onError }: { client: Client; onError(cause: unk
       </section>
       <section aria-label="How importing works" className="flex flex-col gap-space-2">
         <h3 className="text-ui-label text-ink-2">How importing works</h3>
-        <dl className="flex flex-col gap-space-3 rounded-radius-ml border border-line p-space-3">
+        <dl className="flex flex-col gap-space-3 rounded-radius-ml border border-line bg-surface p-space-3">
           <div>
             <dt>Copy into storage</dt>
             <dd className="text-ui-meta text-ink-2">

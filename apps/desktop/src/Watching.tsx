@@ -45,7 +45,7 @@ export function InboxCards({ cards, places, busy, onFix, onShow, onDismiss }: { 
 export function BriefCard({ cards, places, busy, onFix, onShow, onDismiss }: { cards: InboxCard[]; places: Place[]; busy: boolean; onFix(card: InboxCard): void; onShow(url: string): void; onDismiss(card: InboxCard): void }) {
   const projects = new Set(cards.map((card) => card.projectId)).size;
   return (
-    <section aria-label="Brief" className="mt-space-2 rounded-radius-ml border border-line bg-island px-space-4 py-space-2">
+    <section aria-label="Brief" className="mt-space-2 rounded-radius-ml border border-line bg-surface px-space-4 py-space-2">
       <h3 className="pt-space-2 text-ui-strong">
         Brief <span className="text-ui-meta font-normal text-ink-2">{cards.length} {cards.length === 1 ? "thing" : "things"} · {projects} {projects === 1 ? "project" : "projects"}</span>
       </h3>

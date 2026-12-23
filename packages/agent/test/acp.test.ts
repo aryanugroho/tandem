@@ -239,6 +239,14 @@ describe("runAcp", () => {
     expect(said).toBe("refused EPERM refused EPERM refused EPERM refused EPERM written ");
   });
 
+  it("keeps Claude's sign-in out of the Keychain, which its sandbox cannot write", () => {
+    expect(runtimes.claude.securityTool).toBe(false);
+    const line = signInCommand(runtimes.claude, "/p");
+    expect(line).toContain("CLAUDE_CONFIG_DIR='/p' /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny mach-lookup");
+    expect(line).toContain("com.apple.SecurityServer");
+    expect(line).toMatch(/ claude auth login$/);
+  });
+
   it("tells an agent where its profile is, by variable or flag", async () => {
     expect((await run([{ env: "FAKE_HOME" }])).said).toContain(`FAKE_HOME=${at("agents", "fake")} `);
     const flagged = runtime(undefined, { moveWith: { flag: "--dir" } });

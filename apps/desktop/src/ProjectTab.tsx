@@ -14,17 +14,17 @@ type Props = {
   onError(cause: unknown): void;
 };
 
-const select = "h-[26px] rounded-radius-md border border-line bg-surface px-space-2";
-const plain = "flex h-[26px] items-center gap-space-1 rounded-radius-md px-space-2";
+const select = "h-[28px] rounded-radius-md border border-line bg-surface px-space-2";
+const plain = "flex h-[28px] items-center gap-space-1 rounded-radius-md px-space-2";
 
 function Group({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
   return (
     <section aria-label={title} className="flex flex-col gap-space-2">
-      <div className="flex min-h-[26px] items-center justify-between">
+      <div className="flex min-h-[28px] items-center justify-between">
         <h3 className="text-ui-label text-ink-2">{title}</h3>
         {action}
       </div>
-      <div className="divide-y divide-line rounded-radius-ml border border-line">{children}</div>
+      <div className="divide-y divide-line rounded-radius-ml border border-line bg-surface">{children}</div>
     </section>
   );
 }
@@ -97,7 +97,7 @@ export function ProjectTab({ tab, client, projectId, pickFolder, onChanged, onEr
                 aria-label={`Remove ${tilde(folder.path)}`}
                 disabled={folders.length === 1}
                 onClick={() => void save({ folders: folders.filter((_, other) => other !== index) })}
-                className="flex size-[26px] items-center justify-center text-ink-2 disabled:opacity-40"
+                className="flex size-[28px] items-center justify-center text-ink-2 disabled:opacity-40"
               >
                 <Trash size={14} />
               </button>
@@ -174,7 +174,7 @@ export function ProjectTab({ tab, client, projectId, pickFolder, onChanged, onEr
               type="button"
               aria-label={`Remove ${short(item.path)}`}
               onClick={() => void save({ context: settings.context.filter((_, other) => other !== index) })}
-              className="flex size-[26px] items-center justify-center text-ink-2"
+              className="flex size-[28px] items-center justify-center text-ink-2"
             >
               <Trash size={14} />
             </button>
@@ -191,12 +191,12 @@ export function ProjectTab({ tab, client, projectId, pickFolder, onChanged, onEr
               autoFocus
               value={pinning}
               onChange={(event) => setPinning(event.target.value)}
-              className="h-[26px] flex-1 rounded-radius-md border border-line bg-surface px-space-2"
+              className="h-[28px] flex-1 rounded-radius-md border border-line bg-surface px-space-2"
             />
-            <button type="submit" className="h-[26px] rounded-radius-md bg-primary px-space-3 text-ui-strong text-on-primary">
+            <button type="submit" className="h-[28px] rounded-radius-md bg-primary px-space-3 text-ui-strong text-on-primary">
               Add
             </button>
-            <button type="button" onClick={() => setPinning(null)} className="h-[26px] px-space-3">
+            <button type="button" onClick={() => setPinning(null)} className="h-[28px] px-space-3">
               Cancel
             </button>
           </form>
