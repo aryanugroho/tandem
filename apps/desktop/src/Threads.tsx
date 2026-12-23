@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Check, ChevronLeft, CircleAlert, GitBranch, MessageCircle } from "@wonderblok/icons/react";
 import { useState } from "react";
 import type { Background } from "./api.ts";
+import { Said } from "./markdown.tsx";
 import { ContextMeter } from "./Meter.tsx";
 import { BrandMark, modelName, StateIcon, StepRow, stateLabel } from "./parts.tsx";
 import { clock, duration, type FindingItem, type TaskView, type ThreadView, tilde } from "./view.ts";
@@ -30,6 +31,8 @@ type Props = {
   onPause(threadId: string, paused: boolean): void;
   /** A message to the coordinator about a thread: to steer it, or to ask what it is doing. */
   onCoordinator(text: string): void;
+  /** Opens an address a report names, once the user said so. */
+  onLink(url: string): void;
 };
 
 const activity = (thread: ThreadView, now: number) => {
@@ -283,7 +286,7 @@ function ThreadMenu({ thread, onStop, onPause, onCoordinator }: { thread: Thread
   );
 }
 
-function Detail({ thread, model, stoppable, onSelect, onOpen, onRemove, onStop, onAdd, onPause, onCoordinator }: { thread: ThreadView; stoppable: boolean } & Pick<Props, "model" | "onSelect" | "onOpen" | "onRemove" | "onStop" | "onAdd" | "onPause" | "onCoordinator">) {
+function Detail({ thread, model, stoppable, onSelect, onOpen, onRemove, onStop, onAdd, onPause, onCoordinator, onLink }: { thread: ThreadView; stoppable: boolean } & Pick<Props, "model" | "onSelect" | "onOpen" | "onRemove" | "onStop" | "onAdd" | "onPause" | "onCoordinator" | "onLink">) {
   return (
     <>
       <header className="flex h-[48px] shrink-0 items-center gap-space-2 px-space-3">
@@ -335,21 +338,21 @@ function Detail({ thread, model, stoppable, onSelect, onOpen, onRemove, onStop, 
             </li>
           ))}
         </ul>
-        {thread.report && <p className="whitespace-pre-wrap">{thread.report}</p>}
+        {thread.report && <Said text={thread.report} onLink={onLink} />}
       </div>
       {stoppable && <AddTask onAdd={(text) => onAdd(thread.id, text)} />}
     </>
   );
 }
 
-export function ThreadsPanel({ threads, selected, model, now, full, tabs, background, findings, onSelect, onClose, onOpen, onRemove, onStop, onAdd, onStartWaiting, onPause, onCoordinator }: Props) {
+export function ThreadsPanel({ threads, selected, model, now, full, tabs, background, findings, onSelect, onClose, onOpen, onRemove, onStop, onAdd, onStartWaiting, onPause, onCoordinator, onLink }: Props) {
   const thread = threads.find((candidate) => candidate.id === selected);
   // Grouped by the message that started them, newest group first.
   const groups = [...Map.groupBy(threads, (entry) => entry.originAt)].reverse();
   return (
     <aside aria-label="Threads" className={full ? "flex min-h-0 flex-1 flex-col" : "flex min-w-0 flex-1 flex-col border-l border-line"}>
       {thread ? (
-        <Detail thread={thread} model={model} stoppable={thread.status === "running" && Boolean(background?.running.some((each) => each.threads.includes(thread.id)))} onSelect={onSelect} onOpen={onOpen} onRemove={onRemove} onStop={onStop} onAdd={onAdd} onPause={onPause} onCoordinator={onCoordinator} />
+        <Detail thread={thread} model={model} stoppable={thread.status === "running" && Boolean(background?.running.some((each) => each.threads.includes(thread.id)))} onSelect={onSelect} onOpen={onOpen} onRemove={onRemove} onStop={onStop} onAdd={onAdd} onPause={onPause} onCoordinator={onCoordinator} onLink={onLink} />
       ) : (
         <>
           {/* In a small window the tab above already names the list. */}

@@ -16,6 +16,7 @@ import { Recording } from "./Recording.tsx";
 import { QuotaCard } from "./QuotaCard.tsx";
 import { BrandMark, mcpCall, StateIcon, StepRow } from "./parts.tsx";
 import { Companion } from "./Companion.tsx";
+import { Said } from "./markdown.tsx";
 import { useCompanion } from "./prefs.ts";
 import { AnswerChips, DocumentCard, type FileOpener, LinkCards } from "./Sources.tsx";
 import { clock, closesTurn, compactCount, type Item, linksIn, type Source, sourcesFor, tilde, type ThreadView, type View, writtenAt } from "./view.ts";
@@ -403,7 +404,7 @@ export function Transcript(props: Props) {
                 <p className="text-ui-meta text-ink-2">· {clock(item.at)}</p>
               </div>
             )}
-            <p className="whitespace-pre-wrap">{item.text}</p>
+            <Said text={item.text} onLink={props.onLink} />
             <AnswerChips text={item.text} sources={sourcesFor(view, index)} listed={closesTurn(view.items, index)} onSources={props.onSources} opener={props.opener} />
             <MessageActions text={item.text} at={item.at} />
           </div>
