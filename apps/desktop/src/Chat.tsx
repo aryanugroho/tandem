@@ -1,5 +1,5 @@
-import { type Answer, type Artifact, goalSettled, heldBack, type PlanCard } from "@tandem/core";
-import { Copy, FileText, ListTodo, Lock, Plug, ScrollText, SquarePen } from "@wonderblok/icons/react";
+import { type Answer, type Artifact, goalSettled, heldBack, type HatName, type PlanCard } from "@tandem/core";
+import { Copy, FileText, ListTodo, Lock, ScrollText, SquarePen } from "@wonderblok/icons/react";
 import { Fragment, useState } from "react";
 import type { Client, RuntimeChoice } from "./api.ts";
 import { Approval } from "./Approval.tsx";
@@ -14,12 +14,13 @@ import { Pictures } from "./Pictures.tsx";
 import { Clip } from "./Clip.tsx";
 import { Recording } from "./Recording.tsx";
 import { QuotaCard } from "./QuotaCard.tsx";
-import { BrandMark, mcpCall, StateIcon, StepRow } from "./parts.tsx";
+import { BrandMark, StateIcon } from "./parts.tsx";
 import { Companion } from "./Companion.tsx";
 import { Said } from "./markdown.tsx";
 import { useCompanion } from "./prefs.ts";
 import { AnswerChips, DocumentCard, type FileOpener, LinkCards } from "./Sources.tsx";
-import { clock, closesTurn, compactCount, type Item, linksIn, type Source, sourcesFor, tilde, type ThreadView, type View, writtenAt } from "./view.ts";
+import { rowsOf, Work } from "./Work.tsx";
+import { type ApprovalItem, blocksOf, clock, closesTurn, compactCount, type Item, linksIn, type Source, sourcesFor, tilde, type ThreadView, type View, writtenAt } from "./view.ts";
 
 type Props = {
   view: View;
@@ -231,6 +232,15 @@ function MessageActions({ text, at }: { text: string; at: number }) {
   );
 }
 
+/** The job of what is said next in this turn. */
+const hatAfter = (items: Item[], index: number) => {
+  for (const item of items.slice(index)) {
+    if (item.kind === "coordinator") return item.hat;
+    if (item.kind === "user") break;
+  }
+  return undefined;
+};
+
 export function Transcript(props: Props) {
   const { view, model, running } = props;
   // A question can be answered while the turn runs, and after it while its threads go on.
@@ -242,13 +252,51 @@ export function Transcript(props: Props) {
     writtenAt(view, index, props.documents).map(({ document, version }) => (
       <DocumentCard key={document.path} title={document.title} version={version} onOpen={() => props.onDocument(document)} />
     ));
+  const approval = (item: ApprovalItem, place?: "step" | "line") => {
+    const who = item.threadId ? view.threads.get(item.threadId)!.title : speaker;
+    return <Approval key={item.seq} item={item} who={who} running={live} onAnswer={props.onDecide} project={props.project} onSaveRule={props.onSaveRule} place={place} />;
+  };
+  /** Who speaks, above the first thing they do or say after a message. */
+  const heading = (at: number, hat: HatName | undefined) => {
+    if (spoken) return null;
+    spoken = true;
+    return (
+      <div className="flex items-center gap-space-2">
+        <Companion size={24} mark hat={hat} />
+        {/* The companion talks; the hat says which job it is on. */}
+        <p className="text-ui-strong">{hat && !quiet ? `${crew} · ${hat}` : speaker}</p>
+        <BrandMark model={model} />
+        <p className="text-ui-meta text-ink-2">· {clock(at)}</p>
+      </div>
+    );
+  };
   return (
-    <div role="log" aria-label="Conversation" className="selectable flex flex-col gap-space-5">
-      {view.items.map((item, index) => {
+    <div role="log" aria-label="Conversation" className="selectable flex flex-col gap-space-3 text-chat-body">
+      {blocksOf(view.items, running).map((block) => {
+        if (block.kind === "work") {
+          const work = block.indexes.map((at) => view.items[at] as Extract<Item, { kind: "step" | "coordinator" | "approval" }>);
+          const steps = work.some((item) => item.kind === "step");
+          const rows = rowsOf(
+            work.map((item) =>
+              item.kind === "step" ? item.step : item.kind === "coordinator" ? { kind: "note", key: item.seq, text: item.text } : { kind: "line", key: item.seq, body: approval(item, "line") },
+            ),
+          );
+          const first = work[0]!;
+          return (
+            <div key={first.seq} className="flex flex-col gap-space-2">
+              {steps && heading(first.at, hatAfter(view.items, block.indexes[0]!))}
+              <Work rows={rows} took={block.took} live={block.live} ask={(asked) => approval(asked, "step")} />
+              {block.indexes.flatMap(documents)}
+            </div>
+          );
+        }
+        const { index } = block;
+        // A step is always part of the work.
+        const item = view.items[index] as Exclude<Item, { kind: "step" }>;
         if (item.kind === "user") {
           spoken = false;
           return (
-            <div key={item.seq} className="group flex flex-col items-end gap-space-1">
+            <div key={item.seq} className="group mt-space-3 flex flex-col items-end gap-space-1 first:mt-0">
               {item.attachments && (
                 <div role="group" aria-label="Attached files" className="flex max-w-[480px] flex-wrap justify-end gap-space-2">
                   {item.attachments.map((attachment) => (
@@ -256,9 +304,11 @@ export function Transcript(props: Props) {
                   ))}
                 </div>
               )}
-              <p className="max-w-[480px] rounded-radius-ml bg-bg px-space-3 py-space-2 whitespace-pre-wrap">{item.text}</p>
+              <div className="flex items-center gap-space-2">
+                <MessageActions text={item.text} at={item.at} />
+                <p className="max-w-[560px] rounded-radius-ml bg-bg px-[14px] py-space-2 break-words whitespace-pre-wrap">{item.text}</p>
+              </div>
               <LinkCards links={linksIn(item.text)} onOpen={props.onLink} />
-              <MessageActions text={item.text} at={item.at} />
             </div>
           );
         }
@@ -275,39 +325,7 @@ export function Transcript(props: Props) {
             </div>
           );
         }
-        if (item.kind === "step") {
-          // Calls in a row are one group, headed by how many they were.
-          const server = (other: Item | undefined) => (other?.kind === "step" ? mcpCall(other.step.call.name)?.server : undefined);
-          if (!server(item)) {
-            return (
-              <Fragment key={item.seq}>
-                <StepRow step={item.step} />
-                {documents(index)}
-              </Fragment>
-            );
-          }
-          if (server(view.items[index - 1])) return null;
-          let end = index;
-          while (server(view.items[end])) end++;
-          const run = view.items.slice(index, end) as Extract<Item, { kind: "step" }>[];
-          const servers = new Set(run.map(server)).size;
-          const taken = run.reduce((sum, { step }) => sum + step.durationMs, 0);
-          return (
-            <div key={item.seq} className="flex flex-col gap-space-1">
-              <p className="flex items-center gap-space-1 text-ui-meta text-ink-2">
-                <Plug size={12} aria-hidden="true" />
-                {run.length} tool {run.length === 1 ? "call" : "calls"} · {servers} {servers === 1 ? "server" : "servers"} · {(taken / 1000).toFixed(1)}s
-              </p>
-              {run.map(({ step }) => (
-                <StepRow key={step.call.id} step={step} />
-              ))}
-            </div>
-          );
-        }
-        if (item.kind === "approval") {
-          const who = item.threadId ? view.threads.get(item.threadId)!.title : speaker;
-          return <Approval key={item.seq} item={item} who={who} running={live} onAnswer={props.onDecide} project={props.project} onSaveRule={props.onSaveRule} />;
-        }
+        if (item.kind === "approval") return approval(item);
         if (item.kind === "ask") return <Ask key={item.seq} item={item} who={view.threads.get(item.threadId)!.title} running={live && view.threads.get(item.threadId)!.status === "running"} onAnswer={props.onAsk} />;
         if (item.kind === "finding") {
           return (
@@ -390,23 +408,16 @@ export function Transcript(props: Props) {
             </p>
           );
         }
-        // One header per answer, even when a plan splits its text.
-        const header = !spoken;
-        spoken = true;
+        const closes = closesTurn(view.items, index);
         return (
-          <div key={item.seq} className="group flex flex-col gap-space-2">
-            {header && (
-              <div className="flex items-center gap-space-2">
-                <Companion size={24} mark hat={item.hat} />
-                {/* The companion talks; the hat says which job it is on. */}
-                <p className="text-ui-strong">{item.hat && !quiet ? `${crew} · ${item.hat}` : speaker}</p>
-                <BrandMark model={model} />
-                <p className="text-ui-meta text-ink-2">· {clock(item.at)}</p>
-              </div>
-            )}
-            <Said text={item.text} onLink={props.onLink} />
-            <AnswerChips text={item.text} sources={sourcesFor(view, index)} listed={closesTurn(view.items, index)} onSources={props.onSources} opener={props.opener} />
-            <MessageActions text={item.text} at={item.at} />
+          <div key={item.seq} className="group relative flex flex-col gap-space-2">
+            {heading(item.at, item.hat)}
+            <Said large text={item.text} onLink={props.onLink} />
+            <AnswerChips text={item.text} sources={sourcesFor(view, index)} listed={closes} onSources={props.onSources} opener={props.opener} />
+            {/* Below the last words of a turn there is room for it, so it takes none. */}
+            <div className={closes ? "absolute top-full left-0" : ""}>
+              <MessageActions text={item.text} at={item.at} />
+            </div>
           </div>
         );
       })}

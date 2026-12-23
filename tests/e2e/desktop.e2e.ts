@@ -349,12 +349,14 @@ describe("the desktop UI, end to end", () => {
     await page.keyboard.press("Enter");
     await card.getByRole("button", { name: "Allow once" }).click({ timeout: 5000 });
     const command = page.getByRole("region", { name: "Command /bin/cat restore.ts missing.ts" });
+    // Once the answer is there, the work above it is one line that opens.
+    await page.getByText("It prints the file.").waitFor();
+    await page.getByRole("region", { name: "Work", exact: true }).last().getByRole("button", { name: /^Worked for/ }).click();
     await command.getByText("Exit 1").waitFor();
     await command.getByText(/No such file/).waitFor();
     await shot("command");
 
     // Allowed for good, the same command runs without asking; once files have changed it asks again.
-    await page.getByText("It prints the file.").waitFor();
     await page.getByRole("button", { name: "Always allow in restore-app" }).click();
     await page.getByRole("button", { name: "Saved for restore-app" }).waitFor();
     await page.getByRole("textbox", { name: "Message" }).fill("Check it");
@@ -365,7 +367,7 @@ describe("the desktop UI, end to end", () => {
     await page.getByRole("textbox", { name: "Message" }).fill("Change it, then check");
     await page.keyboard.press("Enter");
     await card.getByText(/files changed since you allowed it/).waitFor();
-    expect(await page.getByRole("region", { name: "Command /bin/cat restore.ts missing.ts" }).last().getByText("running").count()).toBe(1);
+    expect(await page.getByRole("region", { name: "Command /bin/cat restore.ts missing.ts" }).last().getByRole("img", { name: "Needs you" }).count()).toBe(1);
     await card.getByRole("button", { name: "Deny" }).click();
     await page.getByText("Stopped there.").waitFor();
 
@@ -590,6 +592,7 @@ describe("the desktop UI, end to end", () => {
     await page.keyboard.press("Enter");
     await page.getByText("Tagged it.").nth(1).waitFor();
     expect(await page.getByRole("button", { name: "Allow once" }).count()).toBe(0);
+    await page.getByRole("region", { name: "Work", exact: true }).last().getByRole("button", { name: /^Worked for/ }).click();
     await page.getByRole("region", { name: "linear echo" }).last().getByRole("button").click();
     await page.getByText("echo: LIN-241").waitFor();
     await shot("mcp-calls");

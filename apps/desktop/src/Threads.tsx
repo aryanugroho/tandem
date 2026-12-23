@@ -4,7 +4,8 @@ import { useState } from "react";
 import type { Background } from "./api.ts";
 import { Said } from "./markdown.tsx";
 import { ContextMeter } from "./Meter.tsx";
-import { BrandMark, modelName, StateIcon, StepRow, stateLabel } from "./parts.tsx";
+import { BrandMark, modelName, StateIcon, stateLabel } from "./parts.tsx";
+import { rowsOf, WorkRows } from "./Work.tsx";
 import { clock, duration, type FindingItem, type TaskView, type ThreadView, tilde } from "./view.ts";
 
 type Props = {
@@ -331,13 +332,7 @@ function Detail({ thread, model, stoppable, onSelect, onOpen, onRemove, onStop, 
         {thread.tasks && <Tasks tasks={thread.tasks} />}
         {thread.talk.length > 0 && <Talk talk={thread.talk} outside={thread.runtime} over={thread.status !== "running"} />}
         <Checkout thread={thread} onOpen={onOpen} onRemove={onRemove} />
-        <ul className="flex flex-col gap-space-1">
-          {thread.steps.map((step) => (
-            <li key={step.call.id}>
-              <StepRow step={step} />
-            </li>
-          ))}
-        </ul>
+        {thread.steps.length > 0 && <WorkRows rows={rowsOf(thread.steps)} live={thread.status === "running"} />}
         {thread.report && <Said text={thread.report} onLink={onLink} />}
       </div>
       {stoppable && <AddTask onAdd={(text) => onAdd(thread.id, text)} />}
