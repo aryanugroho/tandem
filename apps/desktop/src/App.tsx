@@ -7,7 +7,7 @@ import type { Background, Client, InboxCard, JobView, Queue, RuntimeChoice } fro
 import { typeOf } from "./Attachments.tsx";
 import { BrowserPanel } from "./Browser.tsx";
 import { type BrowserState, emptyBrowser } from "./browser.ts";
-import { ChangesPanel } from "./Changes.tsx";
+import { ChangesPanel, type Line } from "./Changes.tsx";
 import { Transcript } from "./Chat.tsx";
 import { needsOf, type Value } from "./dock.ts";
 import { NeedsDock } from "./NeedsDock.tsx";
@@ -91,6 +91,11 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
   const [threadId, setThreadId] = useState<string | null>(null);
   /** The checkpoint whose diff is open in the side panel. */
   const [reviewing, setReviewing] = useState<number | null>(null);
+  // A diff folds the sidebar to make room; the user can have it back while they read.
+  const [unfolded, setUnfolded] = useState(false);
+  useEffect(() => setUnfolded(false), [reviewing]);
+  /** The line of a diff the next message is about. */
+  const [line, setLine] = useState<Line | null>(null);
   const [settings, setSettings] = useState<SettingsPage | null>(null);
   const [searching, setSearching] = useState(false);
   const [mini, setMini] = useState(() => localStorage.getItem(miniKey) === "1");
@@ -163,6 +168,7 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
     setQueue(noQueue);
     setThreadId(null);
     setReviewing(null);
+    setLine(null);
     setOnThreads(false);
     setError("");
   }, []);
@@ -477,6 +483,7 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
   });
   const fold = () => {
     if (compact) return setDrawerOpen((open) => !open);
+    if (reviewing !== null && !settings) return setUnfolded(!unfolded);
     localStorage.setItem(miniKey, mini ? "" : "1");
     setMini(!mini);
   };
@@ -589,6 +596,16 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
         .flatMap((each) => openWindows(quota.windows, each.name))
         .find((window) => filled(window) * 100 >= quota.warnAt)
     : undefined;
+  // The line goes in front of what is said about it, except for a goal, which is no message.
+  const aboutLine = (text: string) => {
+    if (!line || goalCommand(text)) return text;
+    const root = project?.folders[0]?.path;
+    return `About ${root && line.path.startsWith(`${root}/`) ? line.path.slice(root.length + 1) : line.path}:${line.line}${line.removed ? " (a line that was removed)" : ""}:\n${text}`;
+  };
+  const said = (clear: () => void) => () => {
+    clear();
+    setLine(null);
+  };
   const waitingHere = Boolean(home?.needs.some((need) => need.sessionId === sessionId));
   const composer = (
     <>
@@ -612,7 +629,9 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
         </div>
       )}
       <Composer
-        placeholder={atBot ? `Tell ${botName} what to keep an eye on, or hand it a task` : undefined}
+        placeholder={review ? "Ask for a change" : atBot ? `Tell ${botName} what to keep an eye on, or hand it a task` : undefined}
+        line={line ? `${line.path.slice(line.path.lastIndexOf("/") + 1)}:${line.line}` : undefined}
+        onForgetLine={() => setLine(null)}
         // A chat that exists stays in its project; the bot has a chat for each scope, and this picks which.
         project={
           atBot ? (
@@ -641,9 +660,9 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
         onManageProviders={() => setSettings({ projectId: null, app: "providers" })}
         onError={fail}
         running={running}
-        onSend={(text, files, clear) => send(text, undefined, undefined, undefined, files, clear)}
+        onSend={(text, files, clear) => send(aboutLine(text), undefined, undefined, undefined, files, said(clear))}
         // The bot's chat takes turns of its own, and a new chat has nowhere to keep a queue yet.
-        onQueue={sessionId && !atBot ? enqueue : undefined}
+        onQueue={sessionId && !atBot ? (text, files, clear) => enqueue(aboutLine(text), files, said(clear)) : undefined}
         held={queue.held !== false && queue.items.length > 0}
         context={view.context}
         onStop={() => void client.cancel(sessionId!).then(reread, fail)}
@@ -661,7 +680,8 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
   const viewing = settings || atHome ? null : sessionId;
   const opened = useOpened(viewing, home);
   const active = home ? activeChats(home, sessions, projects, opened, viewing, Date.now()) : [];
-  const quotaCard = !(mini && !compact) && planWindows(quota, runtimes).length > 0;
+  const rail = (review && !settings ? !unfolded : mini) && !settings && !compact;
+  const quotaCard = !rail && planWindows(quota, runtimes).length > 0;
   const leave = <A extends unknown[]>(then: (...args: A) => void) => (...args: A) => {
     setDrawerOpen(false);
     then(...args);
@@ -693,7 +713,7 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
           active={active}
           news={news.length}
           waiting={home?.needs.map((need) => need.projectId) ?? []}
-          mini={mini && !compact}
+          mini={rail}
           onPreview={async (id) => {
             const said = (await client.session(id)).messages.flatMap((message) => (message.role === "tool" ? [] : [message]));
             return { text: said.findLast((message) => message.role === "assistant" && message.text)?.text.slice(0, 200) ?? "", count: said.length };
@@ -706,7 +726,6 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
         />
       );
 
-  const rail = mini && !settings && !compact;
   const controls = (
     <WindowControls
       client={client}
@@ -769,6 +788,12 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
       onDone={reread}
       onError={fail}
       onClose={() => setReviewing(null)}
+      onEdit={project && ((path, app) => void client.openFile(project.id, path, app).catch(fail))}
+      onAsk={(about) => {
+        setLine(about);
+        // In a small window the diff is in front of the box to write in.
+        if (compact) setReviewing(null);
+      }}
     />
   );
   const tabs = (
@@ -864,6 +889,8 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
     setSources(undefined);
     setPreviewing(undefined);
   };
+  /** A diff is open beside the chat, which then takes only what it needs. */
+  const narrow = !compact && !settings && Boolean(sessionId && review);
   const chatTitle = sessions.find((each) => each.id === sessionId)?.title;
 
   return (
@@ -963,7 +990,7 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
           </header>
         )}
         <div className={`flex min-h-0 flex-1 ${compact ? "" : "mr-space-2 mb-space-2 rounded-radius-ml border border-line bg-ground"}`}>
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className={narrow ? "flex w-[380px] max-w-[45%] shrink-0 flex-col" : "flex min-w-0 flex-1 flex-col"}>
         {compact && sessionId && !settings && !atHome && (
           <nav aria-label="Views" className="flex shrink-0 items-center gap-space-1 border-b border-line px-space-3 pb-space-2">
             {([
@@ -1049,7 +1076,7 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
                 <div
                   ref={chat}
                   onScroll={({ currentTarget }) => scrolled(currentTarget)}
-                  className="flex-1 overflow-y-auto px-space-6 pt-space-4 pb-space-4"
+                  className={`flex-1 overflow-y-auto pt-space-4 pb-space-4 ${narrow ? "px-space-4" : "px-space-6"}`}
                 >
                   {atBot && news.length > 0 && <BriefCard cards={news} places={projects} busy={running} onFix={fixCard} onShow={showCard} onDismiss={dismissCard} />}
                   {atBot && view.items.length === 0 && (
@@ -1112,7 +1139,7 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
                     }}
                   />
                 </div>
-                <div className="relative flex flex-col items-start gap-space-2 px-space-6 pb-space-4">
+                <div className={`relative flex flex-col items-start gap-space-2 pb-space-4 ${narrow ? "px-space-4" : "px-space-6"}`}>
                   {readUpTo !== null && (
                     <button
                       type="button"

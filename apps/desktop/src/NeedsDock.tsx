@@ -103,7 +103,7 @@ export function NeedsDock({ needs, onSend }: Props) {
         }
         return (
           <div key={need.id} className="flex flex-col gap-space-2">
-            <p className="text-ui-strong">{need.title}</p>
+            <p className="text-ui-strong break-words">{need.title}</p>
             <pre className="selectable max-h-[120px] overflow-auto rounded-radius-md border border-line bg-surface p-space-3 font-mono text-ui-small whitespace-pre-wrap">{need.detail}</pre>
             <div className="flex flex-wrap items-center gap-space-2">
               {need.options.map((option, index) => (

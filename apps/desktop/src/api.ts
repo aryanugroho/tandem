@@ -107,6 +107,8 @@ export function createClient(daemon: Connection, fetcher: typeof fetch = fetch) 
     search: (query: string, projectId: string | null, signal?: AbortSignal) => json<SearchResults>("/search", { query, projectId }, signal),
     preview: (path: string, projectId: string | null) => json<Preview>("/preview", { path, projectId }),
     revealFile: (projectId: string, path: string) => json(`/projects/${projectId}/reveal`, { path }),
+    /** Opens a file of the project in an editor on this Mac. */
+    openFile: (projectId: string, path: string, app: string) => json(`/projects/${projectId}/open`, { path, app }),
     projects: () => json<Project[]>("/projects"),
     sessions: () => json<SessionSummary[]>("/sessions"),
     /** A folder the user picked themselves, so agents may read and trust it. */

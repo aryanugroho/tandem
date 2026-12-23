@@ -1202,6 +1202,21 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
         await show(real);
         return sendJson(response, 200, { ok: true });
       }
+      // Only in an editor: opened by itself, a file could run.
+      case "POST projects/:id/open": {
+        projectNamed(id!);
+        const { path: file, app } = await readBody(request);
+        if (app !== "cursor" && app !== "vscode") throw new HttpError(400, '"app" must be cursor or vscode');
+        const real = canonicalPath(text(file, "path"));
+        const inside = store.project(id!)!.folders.some((folder) => isInside(folder.path, real));
+        if (!inside || isNeverRead(real) || !existsSync(real)) throw new HttpError(404, "no such file in this project");
+        try {
+          await open(app, real);
+        } catch (error) {
+          throw new HttpError(409, `could not open it: ${(error as Error).message}`);
+        }
+        return sendJson(response, 200, { ok: true });
+      }
       case "GET projects/:id/memory":
         return sendJson(response, 200, listMemory(storageRoot, projectNamed(id!)));
       // One entry is added, or the entry named in the body is changed or removed.
