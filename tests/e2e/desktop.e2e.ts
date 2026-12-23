@@ -790,7 +790,7 @@ describe("the desktop UI, end to end", () => {
     await conversations.getByRole("button", { name: "Chats of restore-app" }).click();
     await shot("sidebar-folded");
     await conversations.getByRole("button", { name: "Chats of restore-app" }).click();
-    expect(await page.evaluate(`getComputedStyle(document.querySelector("textarea")).fontSize`)).toBe("15px");
+    expect(await page.evaluate(`getComputedStyle(document.querySelector("textarea")).fontSize`)).toBe("14px");
     await page.keyboard.press("Meta+k");
     const palette = page.getByRole("dialog", { name: "Search" });
     await palette.getByRole("group", { name: /^Recent|^Chats in/ }).first().waitFor();

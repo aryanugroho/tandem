@@ -1284,6 +1284,8 @@ describe("outside agents", () => {
       expect(text).toContain("FAKE_HOME='");
       expect(text).toContain("KEEP='kept' FAKE_HOME");
       expect(text).toContain(" fake login");
+      // A sign-in that failed does not end on "Done".
+      expect(text).toContain('|| said="Sign-in did not finish.');
       expect(text).not.toContain("rm -rf");
       expect(script).toBe(path.join(root, "data-quota Agents", ".sign-in", "free.command"));
       expect((await call("/runtimes/nope/sign-in", { body: {} })).status).toBe(404);
