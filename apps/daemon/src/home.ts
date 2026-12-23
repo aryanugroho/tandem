@@ -56,6 +56,9 @@ export function createActivity() {
   // The newest plan of a conversation and the threads it has started. It outlives the turn, as its threads do.
   const plans = new Map<string, { total: number; done: number; ended: number; threads: Set<string> }>();
 
+  // What the notch says once, when a plan's last thread ends. A plan that was refused or replaced never gets here.
+  const finished = new Map<string, { done: number; total: number; at: number }>();
+
   return {
     /** A turn begins. Threads of an earlier turn that still run in the background keep their rows. */
     begin(sessionId: string) {
@@ -86,7 +89,10 @@ export function createActivity() {
         // A held thread is not over: it can be taken up again.
         if (event.status !== "held" && plan?.threads.has(threadId!)) {
           if (event.status === "completed") plan.done = Math.min(plan.done + 1, plan.total);
-          if (++plan.ended >= plan.total) plans.delete(sessionId);
+          if (++plan.ended >= plan.total) {
+            finished.set(sessionId, { done: plan.done, total: plan.total, at: Date.now() });
+            plans.delete(sessionId);
+          }
         }
         // What it still asked is moot.
         for (const [id, waiting] of asked) if (waiting.sessionId === sessionId && waiting.threadId === threadId) asked.delete(id);
@@ -147,6 +153,9 @@ export function createActivity() {
             return { sessionId, projectId: projectOf(sessionId), threadId, title: threadId ? run.title : chat(sessionId), step, startedAt: run.at, waiting, ...(run.task ? { task: { ...run.task } } : {}) };
           });
         }),
+        finished: [...finished]
+          .filter(([, plan]) => plan.at > Date.now() - 5 * 60_000)
+          .map(([sessionId, plan]) => ({ sessionId, name: redact(projects.find((each) => each.id === projectOf(sessionId))?.name ?? chat(sessionId)).slice(0, 60), ...plan })),
         plans: [...plans].flatMap(([sessionId, { total, done }]) => (sessions.has(sessionId) ? [{ sessionId, projectId: projectOf(sessionId), done, total }] : [])),
         chats: found.chats.slice(0, 4),
         threads: found.threads.filter((thread) => thread.status !== "running"),

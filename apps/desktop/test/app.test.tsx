@@ -130,7 +130,7 @@ function fakeClient(overrides: Partial<Client> = {}) {
     revealArtifact: vi.fn(async () => ({})),
     imports: vi.fn(async (): Promise<ImportFound[]> => []),
     runImport: vi.fn(async (): Promise<ImportResult> => ({ imported: 0, unchanged: 0, secrets: [], problems: [] })),
-    home: vi.fn(async (): Promise<Home> => ({ name: "", needs: [], running: [], plans: [], chats: [], threads: [] })),
+    home: vi.fn(async (): Promise<Home> => ({ name: "", needs: [], running: [], finished: [], plans: [], chats: [], threads: [] })),
     testMcp: vi.fn(async (): Promise<McpTest> => ({ status: "connected", tools: [], error: "" })),
     catalog: vi.fn(async (): Promise<CatalogPick[]> => []),
     searchCatalog: vi.fn(async (_query: string): Promise<CatalogFound[]> => []),
@@ -3294,7 +3294,7 @@ describe("when something happened", () => {
 describe("home", () => {
   const now = Date.now();
   const full: Home = {
-    plans: [],
+    finished: [], plans: [],
     name: "Arya",
     needs: [
       { id: "a1", kind: "approval" as const, question: "", sessionId: "s1", projectId: "p1", threadId: "t1", title: "Trace git restore wants to run a command", reason: "Outside the repo · tandem", command: "git status", at: now },
@@ -3405,7 +3405,7 @@ describe("home", () => {
   it("says when all is caught up, and notes when the window is left", async () => {
     localStorage.clear();
     const one = { id: "t9", sessionId: "s1", projectId: null, title: "Only one", status: "completed", at: now + 3_600_000 };
-    const { me } = await atHome({ name: "", needs: [], running: [], plans: [], chats: [], threads: [one] }, null);
+    const { me } = await atHome({ name: "", needs: [], running: [], finished: [], plans: [], chats: [], threads: [one] }, null);
     await screen.findByRole("heading", { name: /^Good (morning|afternoon|evening)$/ });
     screen.getByText("All caught up");
     screen.getByText("Nothing is running.");
@@ -3441,7 +3441,7 @@ describe("minimized sidebar", () => {
   const start = async () => {
     const me = userEvent.setup();
     const fake = fakeClient();
-    fake.client.home.mockImplementation(async () => ({ name: "", needs, running: [], plans: [], chats: [], threads: [] }));
+    fake.client.home.mockImplementation(async () => ({ name: "", needs, running: [], finished: [], plans: [], chats: [], threads: [] }));
     fake.client.sessions.mockImplementation(async () => [
       { id: "s1", projectId: "p1", title: "In a project" },
       { id: "s2", projectId: null, title: "Explain the ACP spec" },
@@ -3537,7 +3537,7 @@ describe("small window", () => {
     localStorage.setItem("tandem.miniSidebar", "1");
     const me = userEvent.setup();
     const fake = fakeClient();
-    fake.client.home.mockImplementation(async () => ({ name: "", needs, running: [], plans: [], chats: [], threads: [] }));
+    fake.client.home.mockImplementation(async () => ({ name: "", needs, running: [], finished: [], plans: [], chats: [], threads: [] }));
     fake.client.sessions.mockImplementation(async () => [{ id: "s1", projectId: "p1", title: "Restore safety" }]);
     render(<App start="home" client={fake.client} pickFolder={noFolder} />);
     expect(screen.queryByRole("navigation", { name: "Conversations" })).toBeNull();
@@ -3621,7 +3621,7 @@ describe("small window", () => {
     const changed: CheckpointFile = { path: "/code/tandem/src/restore.ts", added: 1, removed: 0, created: true, undone: false, changedSince: null, hunks: [] };
     const fake = fakeClient({ checkpoint: vi.fn(async () => ({ files: [changed] })) });
     const waits = { id: "a1", kind: "approval" as const, question: "", sessionId: "s1", projectId: null, threadId: null, title: "Coordinator wants to write a", reason: "", command: "", at: 0 };
-    fake.client.home.mockImplementation(async () => ({ name: "", needs: [waits], running: [], plans: [], chats: [], threads: [] }));
+    fake.client.home.mockImplementation(async () => ({ name: "", needs: [waits], running: [], finished: [], plans: [], chats: [], threads: [] }));
     fake.client.undo.mockRejectedValueOnce(new Error("could not undo"));
     render(<App client={fake.client} pickFolder={noFolder} />);
     await me.type(await screen.findByRole("textbox"), "fix it{Enter}");

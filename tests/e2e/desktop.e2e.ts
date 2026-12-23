@@ -215,6 +215,19 @@ const panelShows = async (region: string, name: string) => {
   await menu.close();
 };
 
+/** The notch is the same page again. A browser has no panel to put it in, so it draws in the page. */
+const notchShows = async (name: string) => {
+  const notch = await browser.newPage({ viewport: { width: 420, height: 320 }, deviceScaleFactor: 2 });
+  notch.on("pageerror", (error) => problems.push(error.message));
+  await notch.addInitScript((connection) => Object.assign(globalThis, { __TANDEM__: connection }), { port: daemon.port, token: daemon.token });
+  await notch.goto(`${address}/?notch`);
+  await notch.getByRole("article").waitFor();
+  // The buttons take a click only after a moment.
+  await notch.locator("fieldset:not([disabled])").waitFor();
+  if (shots) await notch.screenshot({ path: path.join(shots, `${name}.png`) });
+  await notch.close();
+};
+
 describe("the desktop UI, end to end", () => {
   it("runs a conversation with approved threads and keeps it after a reload", async () => {
     await page.goto(address);
@@ -257,6 +270,7 @@ describe("the desktop UI, end to end", () => {
     await card.waitFor();
     await shot("approval");
     await panelShows("Needs you", "menubar-needs-you");
+    await notchShows("notch-approval");
     await page.getByRole("button", { name: "Home, 1 waiting" }).click();
     const needs = page.getByRole("region", { name: "Needs you" });
     await needs.getByText(/wants to/).waitFor();

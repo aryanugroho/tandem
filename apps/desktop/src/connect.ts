@@ -39,21 +39,30 @@ export type MenuShell = {
   hide(): Promise<unknown>;
   /** Whether ⌥Space opens the panel: another app may hold the keys. */
   shortcut(): Promise<boolean>;
+  /** Puts the notch up at this size. Null when it cannot be seen there; otherwise the height the camera takes. */
+  notchShow(width: number, height: number): Promise<unknown>;
+  notchHide(): Promise<unknown>;
+  /** A click landed somewhere else. */
+  tucked(heard: () => void): () => void;
 };
 
 type Listen = (event: string, heard: (event: { payload: unknown }) => void) => Promise<() => void>;
 
 export function menuShellFor(invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown>, listen: Listen): MenuShell {
+  const on = (event: string, heard: (payload: unknown) => void) => {
+    const stopping = listen(event, ({ payload }) => heard(payload));
+    return () => void stopping.then((stop) => stop());
+  };
   return {
     tray: (text) => invoke("menubar_tray", { text }),
     open: (target) => invoke("menubar_open", { target }),
-    listen: (heard) => {
-      const stopping = listen("menubar-open", (event) => heard(event.payload as Inbound));
-      return () => void stopping.then((stop) => stop());
-    },
+    listen: (heard) => on("menubar-open", (payload) => heard(payload as Inbound)),
     resize: (height) => invoke("menubar_resize", { height }),
     hide: () => invoke("menubar_hide"),
     shortcut: async () => (await invoke("menubar_shortcut")) as boolean,
+    notchShow: (width, height) => invoke("notch_show", { width, height }),
+    notchHide: () => invoke("notch_hide"),
+    tucked: (heard) => on("notch-tuck", heard),
   };
 }
 

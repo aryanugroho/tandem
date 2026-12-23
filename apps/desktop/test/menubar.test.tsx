@@ -15,7 +15,7 @@ afterEach(() => {
   localStorage.clear();
 });
 
-const nothing: Home = { name: "", needs: [], running: [], plans: [], chats: [], threads: [] };
+const nothing: Home = { name: "", needs: [], running: [], finished: [], plans: [], chats: [], threads: [] };
 const quiet: Quota = { warnAt: 80, atLimit: "pause", windows: [] };
 const window5 = (used: number, over: object = {}) => ({ agent: "Claude Code", kind: "five_hour", used, resetsAt: Date.now() + 60_000, blocked: false, at: Date.now(), passed: false, ...over });
 const need = (over: Partial<Home["needs"][number]>): Home["needs"][number] => ({ id: "a", kind: "approval", sessionId: "s", projectId: "p", threadId: "t", title: "Trace wants to run a command", reason: "Outside the repo · app", command: "git status", question: "", at: 1, ...over });
@@ -38,6 +38,9 @@ function shell(shortcut = true) {
     resize: vi.fn(async (_height: number) => {}),
     hide: vi.fn(async () => {}),
     shortcut: vi.fn(async () => shortcut),
+    notchShow: vi.fn(async (_width: number, _height: number): Promise<unknown> => false),
+    notchHide: vi.fn(async () => {}),
+    tucked: vi.fn((_heard: () => void) => () => {}),
   } satisfies MenuShell;
   return { menu, say: (target: Inbound) => heard(target) };
 }
@@ -59,7 +62,7 @@ describe("what the menu bar says", () => {
     expect(trayText(busy, low)).toBe("3 !");
     expect(trayText({ ...busy, needs: [] }, low)).toBe("85%");
     expect(trayText({ ...busy, needs: [] }, quiet)).toBe("2/6");
-    expect(trayText({ ...busy, needs: [], plans: [] }, quiet)).toBe("…");
+    expect(trayText({ ...busy, needs: [], finished: [], plans: [] }, quiet)).toBe("…");
     expect(trayText(nothing, quiet)).toBe("");
   });
 

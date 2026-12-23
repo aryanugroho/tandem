@@ -2,12 +2,18 @@ import { type ReactNode, useState } from "react";
 import { setUpAgain } from "./Onboarding.tsx";
 import { Toggle } from "./parts.tsx";
 import { type UpdateMode, useUpdates } from "./Updates.tsx";
-import { type OpenTo, openTo, saveMenuBar, saveOpenTo, saveTheme, type Theme, theme, useMenuBar } from "./prefs.ts";
+import { type Alerts, alerts, type OpenTo, openTo, saveAlert, saveMenuBar, saveOpenTo, saveTheme, type Theme, theme, useMenuBar } from "./prefs.ts";
 
 const themes: [Theme, string][] = [
   ["system", "System"],
   ["light", "Light"],
   ["dark", "Dark"],
+];
+
+const told: [keyof Alerts, string][] = [
+  ["needs", "A thread needs me"],
+  ["plans", "A plan finishes"],
+  ["quota", "A provider is below 20%"],
 ];
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -24,6 +30,7 @@ export function General() {
   const [start, setStart] = useState(openTo);
   const updates = useUpdates();
   const menuBar = useMenuBar();
+  const [telling, setTelling] = useState(alerts);
   const said = {
     idle: "",
     checking: "Checking…",
@@ -83,6 +90,21 @@ export function General() {
           </span>
           <Toggle label="Show Tandem in the menu bar" on={menuBar} onChange={saveMenuBar} />
         </div>
+      </Section>
+      <Section title="Notifications">
+        {told.map(([name, label]) => (
+          <div key={name} className="flex h-[48px] items-center gap-space-3 border-line [&+div]:border-t">
+            <span className="flex-1">{label}</span>
+            <Toggle
+              label={label}
+              on={telling[name]}
+              onChange={(on) => {
+                saveAlert(name, on);
+                setTelling(alerts());
+              }}
+            />
+          </div>
+        ))}
       </Section>
       {updates && (
         <Section title="Updates">
