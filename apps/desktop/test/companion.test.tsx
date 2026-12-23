@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Companion, CompanionSettings, Face } from "../src/Companion.tsx";
 import { cast } from "../src/companion-art.ts";
 import { saveCompanion } from "../src/prefs.ts";
@@ -21,6 +21,75 @@ describe("the companion", () => {
     for (const member of Object.values(cast)) {
       expect(member.body).toContain("<");
       for (const mood of Object.values(member.moods)) expect(mood).toContain("<");
+    }
+  });
+
+  it("turns shy as the pointer comes near and laughs when clicked", () => {
+    vi.useFakeTimers();
+    render(<Companion size={56} playful />);
+    const face = screen.getByRole("button", { name: "Tickle Duo" });
+    face.getBoundingClientRect = () => ({ left: 100, top: 100, width: 56, height: 56 }) as DOMRect;
+    const blush = () => Number(face.style.getPropertyValue("--blush"));
+    fireEvent.pointerMove(window, { clientX: 160, clientY: 128 });
+    expect(blush()).toBeGreaterThan(0.5);
+    // It looks and leans away from a pointer on its right.
+    expect(face.style.getPropertyValue("--ex").startsWith("-")).toBe(true);
+    fireEvent.pointerMove(window, { clientX: 900, clientY: 128 });
+    expect(blush()).toBe(0);
+    // Right on top of it there is no direction to look away in.
+    fireEvent.pointerMove(window, { clientX: 128, clientY: 128 });
+    expect(blush()).toBe(0.85);
+    fireEvent.pointerLeave(document);
+    expect(blush()).toBe(0);
+
+    fireEvent.click(face);
+    expect(face.classList.contains("tickled")).toBe(true);
+    expect(face.textContent).toBe("hehe");
+    // A second click while laughing starts it over.
+    act(() => vi.advanceTimersByTime(600));
+    fireEvent.click(face);
+    act(() => vi.advanceTimersByTime(600));
+    expect(face.classList.contains("tickled")).toBe(true);
+    act(() => vi.advanceTimersByTime(300));
+    expect(face.classList.contains("tickled")).toBe(false);
+    expect(face.textContent).toBe("");
+
+    // Peeking, it floats over the page: a click through it tickles, unless it was on a control under it.
+    cleanup();
+    render(
+      <>
+        <button type="button">under</button>
+        <Companion size={56} motion="peek" playful />
+      </>,
+    );
+    const peek = screen.getByRole("button", { name: "Tickle Duo" });
+    peek.getBoundingClientRect = () => ({ left: 100, right: 156, top: 100, bottom: 134, width: 56, height: 34 }) as DOMRect;
+    fireEvent.click(screen.getByRole("button", { name: "under" }), { clientX: 128, clientY: 110 });
+    for (const [clientX, clientY] of [[90, 110], [200, 110], [128, 90], [128, 140]]) fireEvent.click(document.body, { clientX, clientY });
+    expect(peek.classList.contains("tickled")).toBe(false);
+    fireEvent.click(document.body, { clientX: 128, clientY: 110 });
+    expect(peek.classList.contains("tickled")).toBe(true);
+    vi.useRealTimers();
+  });
+
+  it("keeps the same drawing while the screen around it renders again", () => {
+    const view = render(<Companion size={56} playful />);
+    const drawn = () => document.querySelector(".companion-all");
+    const before = drawn();
+    view.rerender(<Companion size={56} playful />);
+    expect(drawn()).toBe(before);
+    fireEvent.click(screen.getByRole("button"));
+    view.rerender(<Companion size={56} playful />);
+    expect(drawn()).toBe(before);
+  });
+
+  it("has cheeks and a laugh for every character, hat and all", () => {
+    for (const id of Object.keys(cast) as (keyof typeof cast)[]) {
+      const { container } = render(<Face id={id} size={56} hat="CI Watch" reacts />);
+      expect(container.querySelectorAll(".companion-blush ellipse")).toHaveLength(2);
+      expect(container.querySelector(".companion-laugh path")).toBeTruthy();
+      expect(container.innerHTML).not.toContain("NaN");
+      cleanup();
     }
   });
 

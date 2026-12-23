@@ -244,6 +244,17 @@ describe("the desktop UI, end to end", () => {
     await page.getByRole("main").getByRole("button", { name: /^New chat/ }).click();
     await page.getByRole("combobox").selectOption({ label: "restore-app" });
     await shot("new-chat");
+    // The companion turns shy as the pointer comes near, and laughs when clicked.
+    const face = page.getByRole("button", { name: /^Tickle / });
+    const at = (await face.boundingBox())!;
+    await page.mouse.move(at.x + at.width + 8, at.y + at.height / 2);
+    await page.waitForTimeout(300);
+    expect(Number(await face.evaluate((each) => each.style.getPropertyValue("--blush")))).toBeGreaterThan(0);
+    await shot("mascot-shy");
+    await face.click();
+    await page.waitForTimeout(250);
+    await shot("mascot-tickled");
+    await page.mouse.move(0, 0);
     // A popup opened and closed first: attaching after it once lost the files.
     await page.locator("button[aria-expanded]", { hasText: /Anthropic/ }).click();
     await page.getByRole("dialog", { name: "Model" }).waitFor();
@@ -259,6 +270,19 @@ describe("the desktop UI, end to end", () => {
     // The card in the conversation and the dock above the composer both offer it.
     await page.getByRole("button", { name: "Approve plan", exact: true }).waitFor();
     await shot("plan");
+    // The peeking companion floats over the page, so a click on it goes to what is under it.
+    for (const width of [900, 480]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.waitForTimeout(300);
+      await shot(`peek-${width}`);
+      const takes = await page.evaluate(`(() => {
+        const peek = document.querySelector(".companion-peek").closest("button");
+        const box = peek.getBoundingClientRect();
+        return peek.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+      })()`);
+      expect(takes, `the peek takes the click at ${width}`).toBe(false);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
     await page.getByRole("button", { name: "Approve plan", exact: true }).click();
     await page.getByText("Both threads are back").waitFor();
     await page.getByText("2 of 2 done").waitFor();
