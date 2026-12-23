@@ -103,6 +103,8 @@ describe("runAcp", () => {
     const held = () => "held back: full";
     const steps = [limit(info), limit(undefined), { update: { sessionUpdate: "usage_update", used: 1, size: 2 } }, call("completed"), { say: "after" }];
     const { events, said, last } = await run(steps, { held });
+    // The same numbers three times are one reading; what the context holds comes with or without a plan window.
+    expect(events.filter((event) => event.type === "context-use")).toEqual([{ type: "context-use", used: 1, size: 2 }]);
     expect(events.filter((event) => event.type === "quota")).toEqual([
       { type: "quota", agent: "Fake", windows: [{ kind: "five_hour", used: 0.96, resetsAt: 2051222400_000, blocked: false }] },
     ]);
@@ -239,18 +241,25 @@ describe("runAcp", () => {
     expect(said).toBe("refused EPERM refused EPERM refused EPERM refused EPERM written ");
   });
 
-  it("hands Claude the token Tandem keeps, never its Keychain, and shows it nowhere", async () => {
-    expect(runtimes.claude).toMatchObject({ securityTool: false, tokenVariable: "CLAUDE_CODE_OAUTH_TOKEN", env: { CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1" } });
-    const signed = runtime(undefined, { tokenVariable: "FAKE_TOKEN", token: "tok-0123456789" });
-    const { said } = await run([{ env: "FAKE_TOKEN" }], { runtime: signed });
-    expect(said).toContain("FAKE_TOKEN=");
-    expect(said).not.toContain("0123456789");
+  it("hands Claude the token Tandem keeps through its own CLI, never its environment or Keychain, and shows it nowhere", async () => {
+    expect(runtimes.claude).toMatchObject({ securityTool: false, tokenVariable: "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR", env: { CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1" } });
+    const signed = runtime(undefined, { tokenVariable: "FAKE_TOKEN_FD", token: "tok-0123456789", cli: { variable: "FAKE_CLI", command: "/bin/cat" } });
+    const { said } = await run([{ signIn: "FAKE_CLI" }], { runtime: signed, sandbox: "/usr/bin/sandbox-exec" });
+    const [, got, environment] = /got=(\S*) env=(\S*)/.exec(said)!;
+    expect(Buffer.from(got!, "base64").toString()).toBe("tok-0123456789");
+    const seen = JSON.parse(Buffer.from(environment!, "base64").toString()) as NodeJS.ProcessEnv;
+    expect(seen["FAKE_TOKEN_FD"]).toBe("3");
+    expect(JSON.stringify(seen)).not.toContain("0123456789");
     const refused = await run([{ crash: "Authentication required tok-0123456789" }], { runtime: signed });
     const { reason } = refused.last as Extract<AgentEvent, { type: "failed" }>;
     expect(reason).toContain("Sign in again under Settings > Providers.");
     expect(reason).not.toContain("0123456789");
-    // With no token it is not started at all.
-    expect((await run([], { runtime: runtime(undefined, { tokenVariable: "FAKE_TOKEN" }) })).events).toEqual([{ type: "failed", reason: "Fake is not signed in. Sign in under Settings > Providers." }]);
+    // With no token, or no CLI of its own to hand it to, it is not started at all.
+    expect((await run([], { runtime: runtime(undefined, { tokenVariable: "FAKE_TOKEN_FD" }) })).events).toEqual([{ type: "failed", reason: "Fake is not signed in. Sign in under Settings > Providers." }]);
+    for (const [cli, needs] of [[{ variable: "FAKE_CLI", command: "no-such-program" }, "no-such-program"], [undefined, "its own CLI"]] as const) {
+      const { events } = await run([], { runtime: runtime(undefined, { tokenVariable: "FAKE_TOKEN_FD", token: "tok-0123456789", ...(cli ? { cli } : {}) }) });
+      expect(events).toEqual([{ type: "failed", reason: `Fake needs ${needs}, which is not installed.` }]);
+    }
   });
 
   it("tells an agent where its profile is, by variable or flag", async () => {

@@ -131,6 +131,8 @@ export type AgentAccess = {
   securityTool: boolean;
   /** Settings, hooks and instructions in the profile: what one thread wrote there would steer later ones. */
   locked: string[];
+  /** A folder elsewhere it may only read: what Tandem hands this one run. */
+  readable?: string;
 };
 
 // Without these no Keychain item can be looked up, whichever program asks.
@@ -177,6 +179,7 @@ export function agentProfile(policy: Policy, temporary: string, access: AgentAcc
     `(deny file-read* file-write* ${[...secrets, ...(policy.denied ?? []).map(under)].join(" ")})`,
     // Its own profile, which sits among the folders just denied.
     `(allow file-read* file-write* ${under(own)})`,
+    ...(access.readable ? [`(allow file-read* ${under(access.readable)})`] : []),
     ...locked.map((entry) => `(deny file-write* (subpath ${quoted(entry)}))`),
     ...[...around].map((folder) => `(deny file-write-unlink (literal ${quoted(folder)}))`),
     // Finding its own folder reads each one above it (realpath, stat), among them the one that holds the other profiles. Only that they exist, never what is in them.
