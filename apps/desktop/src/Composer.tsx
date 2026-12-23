@@ -235,6 +235,7 @@ export function Composer({ client, model, coordinator, onModel, onManageProvider
               <ModelChooser
                 client={client}
                 chosen={model}
+                chosenName={label}
                 coordinator={coordinator}
                 onChoose={(chosen) => {
                   onModel(chosen);
@@ -246,7 +247,6 @@ export function Composer({ client, model, coordinator, onModel, onManageProvider
                   where.onRuntime(id);
                   setChoosing(false);
                 }}
-                runsOn={where.runtimes.find((runtime) => runtime.id === where.runtime)?.name ?? "Native"}
                 onRunsOn={() => setMenu("where")}
                 onManage={onManageProviders}
                 onError={onError}
