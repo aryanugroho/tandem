@@ -7,7 +7,7 @@ import { type Attachment, type ImportMode, maxAttachmentBytes, maxAttachmentsPer
 import type { Roots } from "@tandem/importers";
 import { createImports } from "./imports.ts";
 import { storageUse } from "./storage.ts";
-import { type AgentModel, type Contender, findInstructions, findMemory, readAccount, readCodexAccount, readCodexQuota, readUsage, signOut, type OwnOptions, findProgram, installPackage, type PreparedRuntime, type Runtime, runtimes as installable, type SteerKind, runAcp, setupToken as runSetupToken, signInCommand, runTurn, type TurnOptions } from "@tandem/agent";
+import { type AgentModel, asksToSignIn, type Contender, findInstructions, findMemory, readAccount, readCodexAccount, readCodexQuota, readUsage, signOut, type OwnOptions, findProgram, installPackage, type PreparedRuntime, type Runtime, runtimes as installable, type SteerKind, runAcp, setupToken as runSetupToken, signInCommand, runTurn, type TurnOptions } from "@tandem/agent";
 import type { AgentTokens } from "./mcp-keychain.ts";
 import { type AgentEvent, type Answer, cardOf, describeSchedule, type FixKind, fixRecords, goalMet, goalSettled, goalsOf, type GoalState, parseGoal, showCheck, type HatName, hatOf, isHat, lastRun, type ModelProvider, nextRun, parseSchedule, type ProjectSettings, replyLanguages, type UndoMode, type WatchEvent, type WatchKind, watchKinds } from "@tandem/core";
 import { isModelSpec, type KeyName, providerNames, voiceProviders } from "@tandem/providers";
@@ -662,18 +662,20 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
       rmSync(empty, { recursive: true, force: true });
     }
   };
+  /** `signedOut`: it could not say, as nobody is signed in to it. */
+  type Offer = { models: AgentModel[]; error?: string; signedOut?: true };
   // What each agent offers, asked of the agent itself in its own signed-in profile; cached, as starting one takes a moment.
-  const offers = new Map<string, { at: number; found: { models: AgentModel[]; error?: string } }>();
-  const asking = new Map<string, Promise<{ models: AgentModel[]; error?: string }>>();
+  const offers = new Map<string, { at: number; found: Offer }>();
+  const asking = new Map<string, Promise<Offer>>();
   /** One question at a time for each agent; visits to the settings share it. */
-  function modelsOf(id: string): Promise<{ models: AgentModel[]; error?: string }> {
+  function modelsOf(id: string): Promise<Offer> {
     const known = offers.get(id);
     if (known && Date.now() - known.at < (known.found.error ? 60_000 : 600_000)) return Promise.resolve(known.found);
     const now = asking.get(id) ?? askModels(id).finally(() => asking.delete(id));
     asking.set(id, now);
     return now;
   }
-  async function askModels(id: string): Promise<{ models: AgentModel[]; error?: string }> {
+  async function askModels(id: string): Promise<Offer> {
     const empty = mkdtempSync(path.join(tmpdir(), "tandem-models-"));
     let models: AgentModel[] = [];
     let error: string | undefined;
@@ -697,7 +699,7 @@ export function createApp({ store, storageRoot, workspaceRoot: chosen, chooseSto
     } finally {
       rmSync(empty, { recursive: true, force: true });
     }
-    const found = { models, ...(error === undefined ? {} : { error }) };
+    const found: Offer = { models, ...(error === undefined ? {} : { error, ...(asksToSignIn(error) ? { signedOut: true } : {}) }) };
     offers.set(id, { at: Date.now(), found });
     return found;
   }

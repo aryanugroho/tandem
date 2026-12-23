@@ -178,7 +178,8 @@ export type AcpOptions = {
 const maxPreview = 20_000;
 const changing = new Set(["edit", "delete", "move"]);
 const ownTools = new Set<string | null | undefined>(["execute", "fetch"]);
-const signedOut = /auth|log ?in|api key|credential/i;
+/** Whether what an agent failed with is that nobody is signed in to it. */
+export const asksToSignIn = (reason: string) => /auth|log ?in|api key|credential/i.test(reason);
 
 type ToolCallDetail = RequestPermissionRequest["toolCall"];
 
@@ -408,7 +409,7 @@ export async function* runAcp(options: AcpOptions): AsyncGenerator<AgentEvent> {
     const said = hidden(errors.trim().split("\n").slice(-3).join("\n"));
     const reason = `${runtime.name}: ${hidden((error as Error).message)}${said ? `\n${said}` : ""}`;
     const how = runtime.tokenVariable ? "Sign in again under Settings > Providers." : runtime.signIn && `Sign in once for Tandem, in Terminal: ${signInCommand(runtime, own)}`;
-    const hint = how && signedOut.test(reason) ? `\n${how}` : "";
+    const hint = how && asksToSignIn(reason) ? `\n${how}` : "";
     // A turn refused for the plan's limit says when it can run again.
     const windows = quotaWindows((error as { data?: { rateLimit?: unknown } }).data?.rateLimit);
     if (windows.length) yield { type: "quota", agent: runtime.name, windows };

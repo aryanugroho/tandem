@@ -3071,6 +3071,35 @@ describe("providers and models", () => {
     // It can still plan, on whatever model it runs by itself.
     expect(chooser.getByRole("button", { name: /^Default model/ }).getAttribute("aria-pressed")).toBe("true");
   });
+  it("lists an agent that turns out to be signed out under what needs setup", async () => {
+    const { me } = await setup({
+      model: vi.fn(async () => ({ model: "anthropic:claude-test", coordinator: "anthropic:claude-test" })),
+      runtimeModels: vi.fn(async () => ({ models: [], error: "Codex CLI: Authentication required", signedOut: true as const })),
+    });
+    await screen.findByRole("option", { name: "tandem" });
+    await me.click(await screen.findByRole("button", { name: /claude-test/ }));
+    const chooser = within(screen.getByRole("dialog", { name: "Model" }));
+    const missing = within(await chooser.findByRole("region", { name: "Needs setup" }));
+    expect(await missing.findByRole("button", { name: "Sign in for Codex CLI" })).toBeTruthy();
+    expect(chooser.queryByText(/Authentication required/)).toBeNull();
+  });
+
+  it("is only as tall as the room above the box", async () => {
+    const top = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ top: 500 } as DOMRect);
+    try {
+      const { me } = await setup({});
+      await screen.findByRole("option", { name: "tandem" });
+      await me.click(document.querySelector<HTMLButtonElement>("button[aria-expanded][class*='max-w-full']")!);
+      const chooser = screen.getByRole("dialog", { name: "Model" });
+      expect(chooser.style.maxHeight).toBe("440px");
+      top.mockReturnValue({ top: 300 } as DOMRect);
+      fireEvent(window, new Event("resize"));
+      expect(chooser.style.maxHeight).toBe("240px");
+    } finally {
+      top.mockRestore();
+    }
+  });
+
   it("names a planning agent that is gone by its id, and says when an agent lists no model at all", async () => {
     const { me } = await setup({ model: vi.fn(async () => ({ model: "anthropic:claude-test", coordinator: "agent:aider" })) });
     await screen.findByRole("option", { name: "tandem" });

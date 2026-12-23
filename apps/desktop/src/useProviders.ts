@@ -1,6 +1,6 @@
 import type { ProviderCheck, ProviderInfo } from "@tandem/core";
 import { useCallback, useEffect, useState } from "react";
-import type { Client } from "./api.ts";
+import type { AgentOffer, Client } from "./api.ts";
 
 /** `check` is null while the provider is being asked, and for one with nothing to ask with. */
 export type ProviderRow = ProviderInfo & { check: ProviderCheck | null };
@@ -29,7 +29,7 @@ export function useProviders(client: Client, onError: (cause: unknown) => void, 
   return [rows, load] as const;
 }
 
-export type AgentModels = Record<string, { models: { id: string; name: string }[]; error?: string }>;
+export type AgentModels = Record<string, AgentOffer>;
 
 /** What each of these agents (ids joined by commas) says it can run, asked of the agent itself. */
 export function useAgentModels(client: Client, ids: string, onError: (cause: unknown) => void) {
