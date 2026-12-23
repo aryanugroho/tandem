@@ -13,6 +13,7 @@ import { defaultPaths, start } from "../src/start.ts";
 import { openStore } from "@tandem/store";
 import { listen, listenOAuth } from "../../../packages/agent/test/fake-mcp.ts";
 import { keychainTokens } from "../src/mcp-keychain.ts";
+import { sealedRun } from "../src/sealed.ts";
 import { fakeKeychain } from "../../../packages/providers/test/fake-keychain.ts";
 
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "tandem-daemon-")));
@@ -1421,7 +1422,9 @@ describe("outside agents", () => {
       await until(async () => (await account("good")).signedIn);
       expect(await account("good")).toEqual({ signedIn: true });
       expect(((await call("/runtimes")).body as object[])[0]).not.toHaveProperty("signedOut");
-      expect(chain.items).toEqual({ "agent:good": token });
+      expect(Object.keys(chain.items)).toEqual(["agent:good"]);
+      expect(chain.items["agent:good"]).not.toContain("sk-ant");
+      expect(keychainTokens(sealedRun(chain.run, path.join(root, "data-token", "keychain.key"), false)).get("good")).toBe(token);
       // It is what the agent is started with from then on.
       expect((await call("/runtimes/good/quota", { body: {} })).body).not.toHaveProperty("error");
       // A plan window used up stops the prompt, not the sign-in.
