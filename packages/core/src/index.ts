@@ -298,6 +298,8 @@ export type Home = {
   running: { sessionId: string; projectId: string | null; threadId: string | null; title: string; step: string; startedAt: number; waiting: boolean; /** Which of the thread's tasks it is on. */ task?: { n: number; total: number } }[];
   /** Plans whose threads have all ended, in the last few minutes. `name` is the project's, or the chat's. */
   finished: { sessionId: string; name: string; done: number; total: number; at: number }[];
+  /** Chats in which everything has ended by itself since Tandem started, and when. Not the ones the user stopped. */
+  ended: { sessionId: string; at: number; failed: boolean }[];
   /** How far each running plan is. */
   plans: { sessionId: string; projectId: string | null; done: number; total: number }[];
   chats: SearchResults["chats"];

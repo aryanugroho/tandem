@@ -1,6 +1,7 @@
 import type { Project, SessionSummary } from "@tandem/store";
-import { BotMessageSquare, ChevronDown, ChevronRight, Folder, MessageCircle, Plus, Search, Settings, SquarePen } from "@wonderblok/icons/react";
+import { BotMessageSquare, ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleX, Folder, LoaderCircle, MessageCircle, Plus, Search, Settings, SquarePen } from "@wonderblok/icons/react";
 import { type ReactNode, useRef, useState } from "react";
+import type { ActiveChat } from "./active.ts";
 import { TandemMark } from "./parts.tsx";
 
 type Props = {
@@ -12,6 +13,10 @@ type Props = {
   atHome: boolean;
   /** The project of each thing that waits for the user. */
   waiting: (string | null)[];
+  /** The chats in which something is going on, whatever their project. They are listed there instead of in it. */
+  active: ActiveChat[];
+  /** Cards from Tandem Bot that have not been dismissed. */
+  news: number;
   /** Only icons, to leave the room to the conversation. */
   mini: boolean;
   /** What a chat last said, for the card that shows when its icon is pointed at. */
@@ -23,8 +28,9 @@ type Props = {
   onNewChat(projectId: string | null): void;
   onOpen(session: SessionSummary): void;
   onSettings(): void;
-  /** The quota gauge, beside Settings. */
+  /** What is left of the plans: a card above Settings, or only a gauge beside it. */
   monitor: ReactNode;
+  monitorIsCard: boolean;
 };
 
 export type Preview = { text: string; count: number };
@@ -38,8 +44,15 @@ const badge = (count: number, place: string) =>
 
 const tile = "relative flex size-[32px] shrink-0 items-center justify-center rounded-radius-md";
 
+const states = {
+  running: { icon: <LoaderCircle size={16} className="shrink-0 animate-[spin_3.2s_linear_infinite] text-accent" aria-hidden="true" />, dot: "bg-accent", said: "working" },
+  waiting: { icon: <CircleAlert size={16} className="shrink-0 text-warn" aria-hidden="true" />, dot: "bg-warn", said: "waiting on you" },
+  done: { icon: <CircleCheck size={16} className="shrink-0 text-ok" aria-hidden="true" />, dot: "bg-ok", said: "done, not opened yet" },
+  failed: { icon: <CircleX size={16} className="shrink-0 text-danger" aria-hidden="true" />, dot: "bg-danger", said: "stopped by an error" },
+};
+
 /** A chat as an icon: pointing at it, or tabbing to it, says what it is about. */
-function ChatIcon({ session, current, onOpen, onPreview }: { session: SessionSummary; current: boolean; onOpen(): void; onPreview: Props["onPreview"] }) {
+function ChatIcon({ session, state, current, onOpen, onPreview }: { session: SessionSummary; state?: ActiveChat["state"]; current: boolean; onOpen(): void; onPreview: Props["onPreview"] }) {
   const [card, setCard] = useState<{ top: number; preview?: Preview } | null>(null);
   const shown = useRef(false);
   const show = (element: Element) => {
@@ -60,7 +73,7 @@ function ChatIcon({ session, current, onOpen, onPreview }: { session: SessionSum
     <>
       <button
         type="button"
-        aria-label={session.title}
+        aria-label={state ? `${session.title}, ${states[state].said}` : session.title}
         aria-current={current ? "page" : undefined}
         onClick={() => {
           hide();
@@ -74,6 +87,7 @@ function ChatIcon({ session, current, onOpen, onPreview }: { session: SessionSum
         className={`${tile} ${current ? "bg-accent-bg" : "text-ink-2 hover:bg-bg"}`}
       >
         <MessageCircle size={16} aria-hidden="true" />
+        {state && <span aria-hidden="true" className={`absolute top-0 right-0 size-[8px] rounded-radius-full ${states[state].dot}`} />}
       </button>
       {card && (
         <div role="tooltip" style={{ top: card.top }} className="fixed left-[76px] z-20 flex w-[280px] flex-col gap-space-1 rounded-radius-ml border border-line bg-surface p-space-3 text-left shadow-lg">
@@ -162,13 +176,14 @@ function Row({ current, label, onClick, children }: { current: boolean; label?: 
   );
 }
 
-export function Sidebar({ projects, sessions, projectId, sessionId, onAddProject, atHome, waiting, mini, onPreview, onHome, atBot, onBot, onSearch, onNewChat, onOpen, onSettings, monitor }: Props) {
+export function Sidebar({ projects, sessions, projectId, sessionId, onAddProject, atHome, waiting, active, news, mini, onPreview, onHome, atBot, onBot, onSearch, onNewChat, onOpen, onSettings, monitor, monitorIsCard }: Props) {
   const needs = waiting.length;
   const waitingIn = (id: string) => waiting.filter((each) => each === id).length;
   const named = (name: string, count: number) => (count ? `${name}, ${count} waiting` : name);
   const homeName = named("Home", needs);
   const here = (id: string) => !atHome && sessionId === null && id === projectId;
-  const chats = (id: string | null) => sessions.filter((session) => session.projectId === id);
+  const chats = (id: string | null) => sessions.filter((session) => session.projectId === id && !active.some((each) => each.session.id === session.id));
+  const botName = news ? `Tandem Bot, ${news} new` : "Tandem Bot";
   const [closed, setClosed] = useState(storedClosed);
   const open = (id: string) => !closed.includes(id);
   const fold = (id: string) => {
@@ -204,10 +219,15 @@ export function Sidebar({ projects, sessions, projectId, sessionId, onAddProject
         <button type="button" aria-label="New chat" title="New chat ⌘N" onClick={() => onNewChat(null)} className={icon}>
           <SquarePen size={16} aria-hidden="true" />
         </button>
-        <button type="button" aria-label="Tandem Bot" title="Tandem Bot" aria-current={atBot ? "page" : undefined} onClick={onBot} className={`${tile} ${atBot ? "bg-accent-bg" : "text-ink-2 hover:bg-bg"}`}>
+        <button type="button" aria-label={botName} title="Tandem Bot" aria-current={atBot ? "page" : undefined} onClick={onBot} className={`${tile} ${atBot ? "bg-accent-bg" : "text-ink-2 hover:bg-bg"}`}>
           <BotMessageSquare size={16} aria-hidden="true" />
+          {badge(news, "absolute -top-space-1 -right-space-1")}
         </button>
         {line}
+        {active.map(({ session, state }) => (
+          <ChatIcon key={session.id} session={session} state={state} current={session.id === sessionId} onOpen={() => onOpen(session)} onPreview={onPreview} />
+        ))}
+        {active.length > 0 && line}
         {projects.map((project) => (
           <button
             key={project.id}
@@ -255,10 +275,35 @@ export function Sidebar({ projects, sessions, projectId, sessionId, onAddProject
         New chat
         <kbd className={shortcut} aria-hidden="true">⌘N</kbd>
       </Row>
-      <Row current={atBot} label="Tandem Bot" onClick={onBot}>
+      <Row current={atBot} label={botName} onClick={onBot}>
         <BotMessageSquare size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
         Tandem Bot
+        {badge(news, "ml-auto")}
       </Row>
+      {active.length > 0 && (
+        <section aria-label="Active" className="mt-space-4 flex flex-col">
+          <h2 className="flex items-center py-space-1 pr-space-2 pl-[24px] text-ui-label text-ink-2">
+            Active
+            <span className="ml-auto text-ui-meta font-normal">{active.length}</span>
+          </h2>
+          {active.map(({ session, state, about, when }) => (
+            <button
+              key={session.id}
+              type="button"
+              aria-current={session.id === sessionId ? "page" : undefined}
+              onClick={() => onOpen(session)}
+              className={`flex min-h-[48px] w-full shrink-0 items-center gap-space-2 rounded-radius-md py-space-1 pr-space-2 pl-[24px] text-left ${session.id === sessionId ? "bg-accent-bg" : "hover:bg-bg"}`}
+            >
+              {states[state].icon}
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className={`truncate ${session.id === sessionId ? "font-semibold" : ""}`}>{session.title}</span>
+                <span className={`truncate text-ui-meta ${state === "waiting" ? "text-warn-ink" : session.id === sessionId ? "" : "text-ink-2"}`}>{about}</span>
+              </span>
+              <span className={`shrink-0 text-ui-meta ${session.id === sessionId ? "" : "text-ink-2"}`}>{when}</span>
+            </button>
+          ))}
+        </section>
+      )}
       <div className="mt-space-4 flex items-center gap-space-1 pr-space-2">
         {section("projects", "Projects")}
         <button type="button" aria-label="Add project folder" onClick={onAddProject} className="flex size-[20px] items-center justify-center text-ink-2">
@@ -286,7 +331,7 @@ export function Sidebar({ projects, sessions, projectId, sessionId, onAddProject
         ))}
       <div className="mt-space-4 flex">{section("chats", "Chats")}</div>
       {open("chats") && chats(null).map(chatRow)}
-      <div className="mt-auto flex items-center gap-space-1 pt-space-4">
+      <div className={`mt-auto flex gap-space-1 pt-space-4 ${monitorIsCard ? "flex-col-reverse gap-space-2" : "items-center"}`}>
         <div className="min-w-0 flex-1">
           <Row current={false} label="Settings" onClick={onSettings}>
             <Settings size={14} className="shrink-0 text-ink-2" aria-hidden="true" />

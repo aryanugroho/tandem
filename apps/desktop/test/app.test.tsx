@@ -150,7 +150,7 @@ function fakeClient(overrides: Partial<Client> = {}) {
     revealArtifact: vi.fn(async () => ({})),
     imports: vi.fn(async (): Promise<ImportFound[]> => []),
     runImport: vi.fn(async (): Promise<ImportResult> => ({ imported: 0, unchanged: 0, secrets: [], problems: [] })),
-    home: vi.fn(async (): Promise<Home> => ({ name: "", needs: [], running: [], finished: [], plans: [], chats: [], threads: [] })),
+    home: vi.fn(async (): Promise<Home> => ({ name: "", needs: [], running: [], finished: [], ended: [], plans: [], chats: [], threads: [] })),
     testMcp: vi.fn(async (): Promise<McpTest> => ({ status: "connected", tools: [], error: "" })),
     catalog: vi.fn(async (): Promise<CatalogPick[]> => []),
     searchCatalog: vi.fn(async (_query: string): Promise<CatalogFound[]> => []),
@@ -3458,7 +3458,7 @@ describe("when something happened", () => {
 describe("home", () => {
   const now = Date.now();
   const full: Home = {
-    finished: [], plans: [],
+    finished: [], ended: [], plans: [],
     name: "Arya",
     needs: [
       { id: "a1", kind: "approval" as const, question: "", sessionId: "s1", projectId: "p1", threadId: "t1", title: "Trace git restore wants to run a command", reason: "Outside the repo · tandem", command: "git status", at: now },
@@ -3569,7 +3569,7 @@ describe("home", () => {
   it("says when all is caught up, and notes when the window is left", async () => {
     localStorage.clear();
     const one = { id: "t9", sessionId: "s1", projectId: null, title: "Only one", status: "completed", at: now + 3_600_000 };
-    const { me } = await atHome({ name: "", needs: [], running: [], finished: [], plans: [], chats: [], threads: [one] }, null);
+    const { me } = await atHome({ name: "", needs: [], running: [], finished: [], ended: [], plans: [], chats: [], threads: [one] }, null);
     await screen.findByRole("heading", { name: /^Good (morning|afternoon|evening)$/ });
     screen.getByText("All caught up");
     screen.getByText("Nothing is running.");
@@ -3605,7 +3605,7 @@ describe("minimized sidebar", () => {
   const start = async () => {
     const me = userEvent.setup();
     const fake = fakeClient();
-    fake.client.home.mockImplementation(async () => ({ name: "", needs, running: [], finished: [], plans: [], chats: [], threads: [] }));
+    fake.client.home.mockImplementation(async () => ({ name: "", needs, running: [], finished: [], ended: [], plans: [], chats: [], threads: [] }));
     fake.client.sessions.mockImplementation(async () => [
       { id: "s1", projectId: "p1", title: "In a project" },
       { id: "s2", projectId: null, title: "Explain the ACP spec" },
@@ -3680,6 +3680,104 @@ describe("minimized sidebar", () => {
     await waitFor(() => expect(fake.client.events).toHaveBeenCalledWith("s2"));
     expect(screen.queryByRole("tooltip")).toBeNull();
     localStorage.clear();
+  });
+});
+
+describe("active chats in the sidebar", () => {
+  beforeEach(() => localStorage.clear());
+  afterEach(() => localStorage.clear());
+  const minute = 60_000;
+  const run = (sessionId: string, threadId: string | null, over = {}) => ({ sessionId, projectId: null, threadId, title: "", step: "reading restore.ts", startedAt: Date.now() - 2 * minute, waiting: false, ...over });
+  const start = async (over: Partial<Home> = {}) => {
+    const me = userEvent.setup();
+    const fake = fakeClient();
+    const state: Home = {
+      name: "", finished: [], chats: [], threads: [],
+      needs: [
+        { id: "a1", kind: "approval", question: "", sessionId: "s2", projectId: "p1", threadId: null, title: "", reason: "", command: "", at: Date.now() - 6 * minute },
+        { id: "a2", kind: "approval", question: "", sessionId: "s7", projectId: null, threadId: null, title: "", reason: "", command: "", at: Date.now() },
+      ],
+      running: [run("s1", "t1", { startedAt: Date.now() - 4 * minute }), run("s1", "t2"), run("s2", "t3"), run("s3", null), run("s4", "t4")],
+      plans: [{ sessionId: "s1", projectId: null, done: 2, total: 6 }],
+      ended: [{ sessionId: "s5", at: Date.now(), failed: false }, { sessionId: "s6", at: Date.now(), failed: true }],
+      ...over,
+    };
+    fake.client.home.mockImplementation(async () => structuredClone(state));
+    fake.client.sessions.mockImplementation(async () => [["s1", null, "Safe restore"], ["s2", "p1", "Launch clip"], ["s3", null, "Alone"], ["s4", null, "One thread"], ["s5", null, "Icon audit"], ["s6", null, "Broken"], ["s7", null, "Asks"], ["s8", null, "Idle"]].map(([id, projectId, title]) => ({ id: id!, projectId: projectId!, title: title! })));
+    const shown = render(<App start="home" client={fake.client} pickFolder={noFolder} />);
+    const active = async () => (await within(await screen.findByRole("region", { name: "Active" })).findAllByRole("button")).map((each) => each.textContent);
+    return { me, fake, state, active, unmount: shown.unmount };
+  };
+
+  it("lists what runs, waits and is done across projects, and takes them out of their own lists", async () => {
+    const { me, active } = await start();
+    await waitFor(async () => expect(await active()).toHaveLength(7));
+    expect((await active()).map((each) => each!.replace(/\d\d:\d\d$/, "TIME"))).toEqual([
+      "Safe restore2 threads · plan 2 of 64m",
+      "Alonereading restore.ts2m",
+      "One thread1 thread2m",
+      "Launch clipWaiting on you · tandem6m",
+      "AsksWaiting on younow",
+      "Icon auditDone, not opened yetTIME",
+      "BrokenStopped by an errorTIME",
+    ]);
+    expect(screen.getAllByRole("button", { name: /Safe restore/ })).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Chats of tandem" })).toBeNull();
+    // One that still runs stays there while it is on screen.
+    await me.click(screen.getByRole("button", { name: /^Safe restore/ }));
+    expect(within(screen.getByRole("region", { name: "Active" })).getByRole("button", { name: /^Safe restore/ }).getAttribute("aria-current")).toBe("page");
+  });
+
+  it("drops one that was done once it has been opened, also after a restart, until it ends again", async () => {
+    const { me, state, active, unmount } = await start({ needs: [], running: [], plans: [] });
+    await me.click(await screen.findByRole("button", { name: /^Icon audit/ }));
+    await waitFor(async () => expect(await active()).toHaveLength(1));
+    await me.click(screen.getByRole("button", { name: "Home" }));
+    expect(await active()).toHaveLength(1);
+    unmount();
+    const again = await start({ needs: [], running: [], plans: [], ended: state.ended });
+    await waitFor(async () => expect(await again.active()).toHaveLength(1));
+    again.unmount();
+    const later = await start({ needs: [], running: [], plans: [], ended: [{ sessionId: "s5", at: Date.now() + 1000, failed: false }] });
+    expect((await later.active())[0]).toContain("Icon audit");
+  });
+
+  it("starts over when what was kept makes no sense", async () => {
+    localStorage.setItem("tandem.opened", "{");
+    const { active } = await start();
+    await waitFor(async () => expect(await active()).toHaveLength(7));
+  });
+
+  it("shows them first in the minimized sidebar, each with its state", async () => {
+    localStorage.setItem("tandem.miniSidebar", "1");
+    const { me } = await start();
+    for (const name of ["Safe restore, working", "Launch clip, waiting on you", "Icon audit, done, not opened yet", "Broken, stopped by an error", "Idle"]) expect(await screen.findByRole("button", { name })).toBeTruthy();
+    await me.click(screen.getByRole("button", { name: "Launch clip, waiting on you" }));
+    expect(screen.getByRole("button", { name: "Launch clip, waiting on you" }).getAttribute("aria-current")).toBe("page");
+  });
+
+  it("counts what Tandem Bot has to tell", async () => {
+    const { fake, unmount } = await start();
+    unmount();
+    fake.client.inbox.mockImplementation(async () => [{ id: 1, at: 0, label: "fyi", kind: "ci", hat: null, projectId: "p1", title: "CI is green", detail: "", url: null } as unknown as InboxCard]);
+    render(<App start="home" client={fake.client} pickFolder={noFolder} />);
+    expect((await screen.findByRole("button", { name: "Tandem Bot, 1 new" })).textContent).toBe("Tandem Bot1");
+  });
+
+  it("shows what is left of each plan above Settings, and opens the rest from there", async () => {
+    const { fake, unmount } = await start();
+    unmount();
+    const reading = (agent: string, over: Partial<QuotaReading>): QuotaReading => ({ agent, kind: "five_hour", used: 0.6, resetsAt: new Date().setHours(23, 59, 0, 0), blocked: false, at: Date.now(), passed: false, ...over });
+    fake.client.runtimes.mockImplementation(async () => ["Claude Code", "Codex CLI", "Antigravity", "Gone"].map((name) => ({ id: name === "Claude Code" ? "claude" : name, name, installed: name !== "Gone", install: "", installable: true, signIn: "" })));
+    fake.client.quota.mockImplementation(async () => ({ ...defaultGuard, windows: [reading("Claude Code", {}), reading("Claude Code", { kind: "seven_day", used: 0.2 }), reading("Codex CLI", { blocked: true, resetsAt: null }), reading("Gone", {})] }));
+    const me = userEvent.setup();
+    render(<App start="home" client={fake.client} pickFolder={noFolder} />);
+    const card = await screen.findByRole("button", { name: "Quota" });
+    await waitFor(() => expect(card.textContent).toBe("Claude Code60% · resets 23:59Codex CLIused up"));
+    await me.click(card);
+    expect(within(await screen.findByRole("region", { name: "Quota" })).getByText("weekly window", { exact: false })).toBeTruthy();
+    await me.click(card);
+    expect(screen.queryByRole("region", { name: "Quota" })).toBeNull();
   });
 });
 
@@ -3781,7 +3879,7 @@ describe("small window", () => {
     localStorage.setItem("tandem.miniSidebar", "1");
     const me = userEvent.setup();
     const fake = fakeClient();
-    fake.client.home.mockImplementation(async () => ({ name: "", needs, running: [], finished: [], plans: [], chats: [], threads: [] }));
+    fake.client.home.mockImplementation(async () => ({ name: "", needs, running: [], finished: [], ended: [], plans: [], chats: [], threads: [] }));
     fake.client.sessions.mockImplementation(async () => [{ id: "s1", projectId: "p1", title: "Restore safety" }]);
     render(<App start="home" client={fake.client} pickFolder={noFolder} />);
     expect(screen.queryByRole("navigation", { name: "Conversations" })).toBeNull();
@@ -3793,7 +3891,7 @@ describe("small window", () => {
     await open();
     expect(document.querySelector("main")!.inert).toBe(true);
     expect(document.activeElement).toBe(drawer().getByRole("button", { name: "Minimize sidebar" }));
-    await me.click(drawer().getByRole("button", { name: "Restore safety" }));
+    await me.click(drawer().getByRole("button", { name: /^Restore safety/ }));
     closed();
     screen.getByRole("heading", { name: "tandem / Restore safety", level: 1 });
     await me.click(screen.getByRole("button", { name: "Back to Home" }));
@@ -3865,7 +3963,7 @@ describe("small window", () => {
     const changed: CheckpointFile = { path: "/code/tandem/src/restore.ts", added: 1, removed: 0, created: true, undone: false, changedSince: null, hunks: [] };
     const fake = fakeClient({ checkpoint: vi.fn(async () => ({ files: [changed] })) });
     const waits = { id: "a1", kind: "approval" as const, question: "", sessionId: "s1", projectId: null, threadId: null, title: "Coordinator wants to write a", reason: "", command: "", at: 0 };
-    fake.client.home.mockImplementation(async () => ({ name: "", needs: [waits], running: [], finished: [], plans: [], chats: [], threads: [] }));
+    fake.client.home.mockImplementation(async () => ({ name: "", needs: [waits], running: [], finished: [], ended: [], plans: [], chats: [], threads: [] }));
     fake.client.undo.mockRejectedValueOnce(new Error("could not undo"));
     render(<App client={fake.client} pickFolder={noFolder} />);
     await me.type(await screen.findByRole("textbox"), "fix it{Enter}");

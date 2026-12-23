@@ -1,4 +1,5 @@
 import type { QuotaReading } from "@tandem/core";
+import { clock } from "./view.ts";
 
 export const windowKinds: Record<string, string> = {
   five_hour: "5-hour window",
@@ -21,7 +22,7 @@ export const usedText = (window: QuotaReading) =>
 export function resetText(resetsAt: number | null): string {
   if (resetsAt === null) return "";
   const at = new Date(resetsAt);
-  const time = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const time = clock(resetsAt);
   return at.toDateString() === new Date().toDateString() ? `resets ${time}` : `resets ${at.toLocaleDateString([], { weekday: "short" })} ${time}`;
 }
 
