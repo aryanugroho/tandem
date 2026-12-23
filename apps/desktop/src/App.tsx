@@ -31,6 +31,8 @@ import type { Inbound, Shell } from "./connect.ts";
 import { DaemonStatus } from "./Daemon.tsx";
 import { lastChatKey, openTo, useCompanion } from "./prefs.ts";
 import { goalSettled, showCheck } from "@tandem/core";
+import { BarButton, WindowControls } from "./TitleBar.tsx";
+import { type Place, useTrail } from "./trail.ts";
 import { compactCount, deriveView, type FindingItem, tilde, spent, type Source } from "./view.ts";
 import { filled, open, openWindows, resetText, usedText } from "./windows.ts";
 
@@ -455,6 +457,31 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
     show(null);
   };
 
+  const place: Place = settings
+    ? { at: "settings", page: settings }
+    : atHome
+      ? { at: "home" }
+      : sessionId
+        ? { at: "chat", id: sessionId, projectId, bot: atBot, jobs: atBot && onJobs }
+        : { at: "new", projectId };
+  const { back, forward } = useTrail(place, (next) => {
+    if (next.at === "settings") return setSettings(next.page);
+    if (next.at === "home") return openHome();
+    if (next.at === "new") return newChat(next.projectId);
+    // The chat behind Settings is still open: it keeps its place.
+    if (next.id === sessionId) setSettings(null);
+    else openChat(next.id, next.projectId);
+    setAtBot(next.bot);
+    setOnJobs(next.jobs);
+  });
+  const fold = () => {
+    if (compact) return setDrawerOpen((open) => !open);
+    localStorage.setItem(miniKey, mini ? "" : "1");
+    setMini(!mini);
+  };
+  // Settings always shows its whole list, so there is nothing to fold beside it.
+  const foldable = compact || !settings;
+
   // Sent once its new chat is the one on screen, so that it goes the way anything typed there would.
   const asking = useRef<{ id: string; text: string } | undefined>(undefined);
   useEffect(() => {
@@ -527,10 +554,17 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
       if (!event.metaKey || event.altKey || event.ctrlKey) return;
       // Leaving the screen would throw away what was typed into an open dialog.
       if (!searching && document.querySelector('[aria-modal="true"]')) return;
+      if (event.key === "b") {
+        event.preventDefault();
+        if (foldable) fold();
+        return;
+      }
       const nth = projects[Number(event.key) - 1];
       if (event.key === "k") setSearching((open) => !open);
       else if (event.key === "n") newChat(null);
       else if (event.key === ",") setSettings({ projectId });
+      else if (event.key === "[") back?.();
+      else if (event.key === "]") forward?.();
       else if (nth) newChat(nth.id);
       else return;
       setDrawerOpen(false);
@@ -650,11 +684,6 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
           atHome={atHome && !settings}
           waiting={home?.needs.map((need) => need.projectId) ?? []}
           mini={mini && !compact}
-          onMini={(next) => {
-            if (compact) return setDrawerOpen(false);
-            localStorage.setItem(miniKey, next ? "1" : "");
-            setMini(next);
-          }}
           onPreview={async (id) => {
             const said = (await client.session(id)).messages.flatMap((message) => (message.role === "tool" ? [] : [message]));
             return { text: said.findLast((message) => message.role === "assistant" && message.text)?.text.slice(0, 200) ?? "", count: said.length };
@@ -666,6 +695,30 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
           onOpen={leave((session) => openChat(session.id, session.projectId))}
         />
       );
+
+  const rail = mini && !settings && !compact;
+  const controls = (
+    <WindowControls
+      client={client}
+      projects={projects}
+      sessionId={sessionId}
+      mini={rail}
+      onMini={foldable ? fold : undefined}
+      back={back && leave(back)}
+      forward={forward && leave(forward)}
+      onOpen={leave((chat) => openChat(chat.sessionId, chat.projectId))}
+      onError={fail}
+    />
+  );
+  // The top is room for the window buttons of the desktop shell. The rail is narrower than those, so its controls are beside it.
+  const side = (width: string) => (
+    <div className={`on-frame flex min-w-0 flex-col ${width}`}>
+      <div data-tauri-drag-region className="flex h-[44px] shrink-0 items-center pl-[80px]">
+        {!rail && controls}
+      </div>
+      {nav}
+    </div>
+  );
 
   // What waits in this chat would otherwise hide behind the threads or a diff.
   const covered = compact && (onThreads || Boolean(review) || Boolean(sources) || Boolean(previewing));
@@ -718,10 +771,6 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
       }}
     />
   );
-  const closePanel = () => {
-    setOnThreads(false);
-    if (!compact) setPanel(false);
-  };
   const foundCard = project && found && found.projectId === project.id && found.count > 0 && (
     <FoundCard
       count={found.count}
@@ -749,7 +798,7 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
       full={compact}
       tabs={tabs}
       onShow={(artifact) => void client.revealArtifact(artifact.path).catch(fail)}
-      onClose={closePanel}
+      onClose={() => setOnThreads(false)}
     />
   );
   const browserPanel = (
@@ -759,7 +808,6 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
       tabs={tabs}
       full={compact}
       running={running}
-      onClose={closePanel}
       onOpen={(url) => void client.openLink(url).catch(fail)}
       onSend={(text) => {
         // Marks go to the coordinator as a message; in the small window that means going back to the chat.
@@ -777,7 +825,7 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
       model={model}
       now={Date.now()}
       onSelect={setThreadId}
-      onClose={closePanel}
+      onClose={() => setOnThreads(false)}
       onOpen={(id, app) => void client.openWorktree(id, app).catch(fail)}
       onRemove={(id) => void client.removeWorktree(id).then(reread, fail)}
       background={background}
@@ -798,13 +846,23 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
     />
   );
 
+  // Whatever is beside the chat now: its panel, or what was opened over it.
+  const beside = panel || Boolean(review) || Boolean(sourcesPanel);
+  const toggleBeside = () => {
+    setPanel(!beside);
+    setReviewing(null);
+    setSources(undefined);
+    setPreviewing(undefined);
+  };
+  const chatTitle = sessions.find((each) => each.id === sessionId)?.title;
+
   return (
-    <div className="flex h-full">
-      {!compact && (mini && !settings ? nav : <Resizable>{nav}</Resizable>)}
+    <div className={`flex h-full ${compact ? "" : "bg-frame"}`}>
+      {!compact && (rail ? side("w-[72px] shrink-0") : <Resizable>{side("flex-1")}</Resizable>)}
       {drawer && (
         <div className="fixed inset-0 z-20 flex">
-          <div ref={drawerBox} role="dialog" aria-label="Navigation" onKeyDown={(event) => event.key === "Escape" && setDrawerOpen(false)} className="flex bg-ground shadow-lg">
-            {nav}
+          <div ref={drawerBox} role="dialog" aria-label="Navigation" onKeyDown={(event) => event.key === "Escape" && setDrawerOpen(false)} className="flex bg-frame shadow-lg">
+            {side("w-[248px]")}
           </div>
           <button type="button" aria-label="Hide sidebar" onClick={() => setDrawerOpen(false)} className="flex-1 bg-shadow" />
         </div>
@@ -812,7 +870,7 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
       <main inert={drawer} className="flex min-w-0 flex-1 flex-col">
         {compact ? (
           // Room for the window buttons of the desktop shell, which the sidebar otherwise gives.
-          <header data-tauri-drag-region className="flex h-[48px] shrink-0 items-center gap-space-2 pr-space-3 pl-[80px]">
+          <header data-tauri-drag-region className="flex h-[44px] shrink-0 items-center gap-space-2 pr-space-3 pl-[80px]">
             {!(atHome && !settings) && (
               <button type="button" aria-label="Back to Home" onClick={openHome} className="flex size-[28px] shrink-0 items-center justify-center">
                 <ArrowLeft size={16} aria-hidden="true" />
@@ -826,7 +884,7 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
                 : settings
                   ? "Settings"
                   : sessionId
-                    ? [project?.name, sessions.find((each) => each.id === sessionId)?.title].filter(Boolean).join(" / ") || "Chat"
+                    ? [project?.name, chatTitle].filter(Boolean).join(" / ") || "Chat"
                     : "New chat"}
             </h1>
             <button type="button" aria-label="Search" onClick={() => setSearching(true)} className="ml-auto flex size-[28px] shrink-0 items-center justify-center">
@@ -844,28 +902,33 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
             </button>
           </header>
         ) : (
-          <header data-tauri-drag-region className="@container flex h-[48px] shrink-0 items-center gap-space-1 pr-space-3 pl-space-4">
-            <h1 className="whitespace-nowrap text-ui-strong">
-          {atBot && !settings ? (
-                "Tandem Bot"
+          <header data-tauri-drag-region className="on-frame @container flex h-[44px] shrink-0 items-center gap-space-1 pr-space-2 pl-space-2">
+            {rail && <div className="pr-space-4">{controls}</div>}
+            <h1 className="min-w-0 text-ui-strong whitespace-nowrap">
+              {atBot && !settings ? (
+                <span className="px-space-2">Tandem Bot</span>
               ) : atHome && !settings ? (
-                "Home"
-              ) : !settings && sessionId && project ? (
-                <button type="button" aria-haspopup="dialog" onClick={() => setSearching(true)} className="flex h-[28px] items-center gap-space-1">
-                  {project.name}
-                  <ChevronDown size={14} className="text-ink-2" aria-hidden="true" />
-                </button>
+                <span className="px-space-2">Home</span>
               ) : settings ? (
-                "Settings"
+                <span className="px-space-2">Settings</span>
               ) : sessionId ? (
-                "Chat"
+                <button type="button" aria-haspopup="dialog" title={project?.folders[0] && tilde(project.folders[0].path)} onClick={() => setSearching(true)} className="flex h-[28px] max-w-full items-center gap-space-2 rounded-radius-md px-space-2 hover:bg-bg">
+                  {project && chatTitle && (
+                    <span className="shrink-0 font-normal text-ink-2">
+                      {project.name}
+                      <span className="pl-space-2">/</span>
+                    </span>
+                  )}
+                  <span className="truncate">{chatTitle ?? project?.name ?? "Chat"}</span>
+                  <ChevronDown size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
+                </button>
               ) : (
-                "New chat"
+                <span className="px-space-2">New chat</span>
               )}
             </h1>
-            {atBot && !settings ? (
+            {atBot && !settings && (
               <>
-                <div className="ml-space-2 flex shrink-0 gap-[2px] rounded-radius-md bg-bg p-[2px]">
+                <div className="flex shrink-0 gap-[2px] rounded-radius-md bg-bg p-[2px]">
                   {([["Chat", false], ["Jobs", true]] as const).map(([name, jobs]) => (
                     <button key={name} type="button" aria-current={onJobs === jobs ? "page" : undefined} onClick={() => setOnJobs(jobs)} className={`h-[24px] rounded-radius-md px-space-3 ${onJobs === jobs ? "bg-field text-ui-strong" : "text-ink-2"}`}>
                       {name}
@@ -874,8 +937,6 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
                 </div>
                 <p className="ml-auto truncate pl-space-2 text-ui-meta text-ink-2 @max-[560px]:invisible">Runs on this Mac while Tandem is open</p>
               </>
-            ) : (
-              <p className="truncate text-ui-meta text-ink-2">{!settings && sessionId && project?.folders[0] && tilde(project.folders[0].path)}</p>
             )}
             <p className={`pl-space-2 text-ui-meta text-ink-2 ${atBot && !settings ? "truncate @max-[560px]:invisible" : "ml-auto shrink-0 whitespace-nowrap"}`}>{!settings && view.tokens > 0 && `${spent(view.cost)} · ${compactCount(view.tokens)} tokens`}</p>
             {atBot && !settings && (
@@ -884,13 +945,15 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
                 Rules
               </button>
             )}
-            {!settings && !panel && !(atBot && onJobs) && (
-              <button type="button" aria-label={atBot && !onThreads ? "Show watching" : "Show threads"} onClick={() => setPanel(true)} className="flex size-[28px] items-center justify-center">
-                <PanelRight size={16} />
-              </button>
+            {!settings && sessionId && !(atBot && onJobs) && (
+              <BarButton label="Side panel" pressed={beside} onClick={toggleBeside}>
+                <PanelRight size={16} aria-hidden="true" />
+              </BarButton>
             )}
           </header>
         )}
+        <div className={`flex min-h-0 flex-1 ${compact ? "" : "mr-space-2 mb-space-2 rounded-radius-ml border border-line bg-ground"}`}>
+        <div className="flex min-w-0 flex-1 flex-col">
         {compact && sessionId && !settings && !atHome && (
           <nav aria-label="Views" className="flex shrink-0 items-center gap-space-1 border-b border-line px-space-3 pb-space-2">
             {([
@@ -976,7 +1039,7 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
                 <div
                   ref={chat}
                   onScroll={({ currentTarget }) => scrolled(currentTarget)}
-                  className="flex-1 overflow-y-auto px-space-6 pt-space-2 pb-space-4"
+                  className="flex-1 overflow-y-auto px-space-6 pt-space-4 pb-space-4"
                 >
                   {atBot && news.length > 0 && <BriefCard cards={news} places={projects} busy={running} onFix={fixCard} onShow={showCard} onDismiss={dismissCard} />}
                   {atBot && view.items.length === 0 && (
@@ -1110,8 +1173,11 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
             </div>
           </div>
         )}
+        </div>
+        {!compact && !settings && sessionId && review && changes}
+        {!compact && !settings && sessionId && !review && !(atBot && onJobs) && (sourcesPanel ?? (atBot && !onThreads ? panel && <WatchingPanel client={client} places={projects} onError={fail} /> : panel && (tab === "artifacts" ? artifactsPanel : tab === "browser" ? browserPanel : threadsPanel)))}
+        </div>
       </main>
-      {!compact && !settings && sessionId && review && changes}
       {shell && <DaemonStatus client={client} shell={shell} onBack={reload} />}
       {searching && (
         <Palette
@@ -1132,7 +1198,6 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
           onError={fail}
         />
       )}
-      {!compact && !settings && sessionId && !review && !(atBot && onJobs) && (sourcesPanel ?? (atBot && !onThreads ? panel && <WatchingPanel client={client} places={projects} onClose={() => setPanel(false)} onError={fail} /> : panel && (tab === "artifacts" ? artifactsPanel : tab === "browser" ? browserPanel : threadsPanel)))}
     </div>
   );
 }

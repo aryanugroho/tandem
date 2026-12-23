@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, ArrowUpRight, ExternalLink, Globe, MessageSquarePlus, MousePointer2, Pencil, RotateCw, Send, Square, Type, Undo2, X } from "@wonderblok/icons/react";
+import { ArrowLeft, ArrowRight, ArrowUpRight, ExternalLink, Globe, MessageSquarePlus, MousePointer2, Pencil, RotateCw, Send, Square, Type, Undo2 } from "@wonderblok/icons/react";
 import { type ComponentType, type ReactNode, useEffect, useRef, useState } from "react";
 import { type BrowserState, describeMarks, type Mark, parseAddress, type Point, type Tool } from "./browser.ts";
 
@@ -20,7 +20,6 @@ type Props = {
   tabs: ReactNode;
   full: boolean;
   running: boolean;
-  onClose(): void;
   /** The page in the user's own browser. */
   onOpen(url: string): void;
   /** Whether it went; the marks stay if it did not. */
@@ -37,7 +36,7 @@ function Drawn({ mark }: { mark: Mark }) {
 }
 
 /** The right panel's Browser tab: a page on this Mac, with marks and comments to send to the coordinator. */
-export function BrowserPanel({ state, onChange, tabs, full, running, onClose, onOpen, onSend }: Props) {
+export function BrowserPanel({ state, onChange, tabs, full, running, onOpen, onSend }: Props) {
   const { history, index, marks } = state;
   const url = history[index];
   const [typed, setTyped] = useState(url ?? "");
@@ -80,11 +79,6 @@ export function BrowserPanel({ state, onChange, tabs, full, running, onClose, on
     <aside aria-label="Browser" className={full ? "flex min-h-0 flex-1 flex-col" : "flex w-[520px] shrink-0 flex-col border-l border-line"}>
       <header className={`flex h-[48px] shrink-0 items-center justify-between px-space-3 ${full ? "sr-only" : ""}`}>
         {tabs}
-        {!full && (
-          <button type="button" aria-label="Close browser" onClick={onClose} className={iconButton}>
-            <X size={16} />
-          </button>
-        )}
       </header>
       <div className="flex min-h-0 flex-1 flex-col gap-space-2 overflow-y-auto px-space-3 pb-space-3">
         <div className="flex items-center gap-space-1">

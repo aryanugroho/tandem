@@ -1,5 +1,5 @@
 import type { Project, SessionSummary } from "@tandem/store";
-import { BotMessageSquare, ChevronDown, ChevronRight, Folder, MessageCircle, PanelLeft, Plus, Search, Settings, SquarePen } from "@wonderblok/icons/react";
+import { BotMessageSquare, ChevronDown, ChevronRight, Folder, MessageCircle, Plus, Search, Settings, SquarePen } from "@wonderblok/icons/react";
 import { type ReactNode, useRef, useState } from "react";
 import { TandemMark } from "./parts.tsx";
 
@@ -14,7 +14,6 @@ type Props = {
   waiting: (string | null)[];
   /** Only icons, to leave the room to the conversation. */
   mini: boolean;
-  onMini(mini: boolean): void;
   /** What a chat last said, for the card that shows when its icon is pointed at. */
   onPreview(sessionId: string): Promise<Preview>;
   onHome(): void;
@@ -105,7 +104,7 @@ export function Resizable({ children }: { children: ReactNode }) {
   };
   return (
     // Never so wide that a small window has no room left for the chat.
-    <div className="relative flex max-w-[30vw] min-w-[200px] shrink-0 [&>nav]:w-full" style={{ width }}>
+    <div className="relative flex max-w-[30vw] min-w-[200px] shrink-0" style={{ width }}>
       {children}
       <div
         role="separator"
@@ -163,7 +162,7 @@ function Row({ current, label, onClick, children }: { current: boolean; label?: 
   );
 }
 
-export function Sidebar({ projects, sessions, projectId, sessionId, onAddProject, atHome, waiting, mini, onMini, onPreview, onHome, atBot, onBot, onSearch, onNewChat, onOpen, onSettings, monitor }: Props) {
+export function Sidebar({ projects, sessions, projectId, sessionId, onAddProject, atHome, waiting, mini, onPreview, onHome, atBot, onBot, onSearch, onNewChat, onOpen, onSettings, monitor }: Props) {
   const needs = waiting.length;
   const waitingIn = (id: string) => waiting.filter((each) => each === id).length;
   const named = (name: string, count: number) => (count ? `${name}, ${count} waiting` : name);
@@ -194,8 +193,7 @@ export function Sidebar({ projects, sessions, projectId, sessionId, onAddProject
     const icon = `${tile} text-ink-2 hover:bg-bg`;
     const line = <span aria-hidden="true" className="my-space-1 h-px w-[32px] shrink-0 bg-line" />;
     return (
-      <nav aria-label="Conversations" className="flex w-[72px] shrink-0 flex-col items-center gap-space-2 overflow-y-auto border-r border-line bg-ground pb-space-2">
-        <div data-tauri-drag-region className="h-[48px] w-full shrink-0" />
+      <nav aria-label="Conversations" className="flex min-h-0 flex-1 flex-col items-center gap-space-2 overflow-y-auto pt-space-1 pb-space-2">
         <button type="button" aria-label={homeName} aria-current={atHome ? "page" : undefined} onClick={onHome} className={`${tile} ${atHome ? "bg-accent-bg" : "hover:bg-bg"}`}>
           <TandemMark />
           {badge(needs, "absolute -top-space-1 -right-space-1")}
@@ -232,9 +230,6 @@ export function Sidebar({ projects, sessions, projectId, sessionId, onAddProject
           <ChatIcon key={session.id} session={session} current={session.id === sessionId} onOpen={() => onOpen(session)} onPreview={onPreview} />
         ))}
         <div className="mt-auto flex flex-col items-center gap-space-2 pt-space-4 [&_section]:left-[80px]">
-          <button type="button" aria-label="Expand sidebar" title="Expand sidebar" onClick={() => onMini(false)} className={icon}>
-            <PanelLeft size={16} aria-hidden="true" />
-          </button>
           {monitor}
           <button type="button" aria-label="Settings" title="Settings ⌘," onClick={onSettings} className={icon}>
             <Settings size={16} aria-hidden="true" />
@@ -244,13 +239,7 @@ export function Sidebar({ projects, sessions, projectId, sessionId, onAddProject
     );
   }
   return (
-    <nav aria-label="Conversations" className="flex w-[248px] shrink-0 flex-col gap-space-1 overflow-y-auto border-r border-line bg-ground px-space-2 pb-space-2">
-      {/* Room for the window buttons of the desktop shell. */}
-      <div data-tauri-drag-region className="flex h-[48px] shrink-0 items-center justify-end">
-        <button type="button" aria-label="Minimize sidebar" title="Minimize sidebar" onClick={() => onMini(true)} className="flex size-[28px] items-center justify-center text-ink-2">
-          <PanelLeft size={16} aria-hidden="true" />
-        </button>
-      </div>
+    <nav aria-label="Conversations" className="flex min-h-0 flex-1 flex-col gap-space-1 overflow-y-auto px-space-2 pb-space-2">
       <Row current={atHome} label={homeName} onClick={onHome}>
         <TandemMark />
         Home

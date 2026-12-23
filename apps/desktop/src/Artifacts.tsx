@@ -1,5 +1,5 @@
 import type { Artifact } from "@tandem/core";
-import { MessageCircle, ScanSearch, X } from "@wonderblok/icons/react";
+import { MessageCircle, ScanSearch } from "@wonderblok/icons/react";
 import { type ReactNode, useState } from "react";
 import { BrandMark } from "./parts.tsx";
 import { tilde } from "./view.ts";
@@ -57,11 +57,6 @@ export function ArtifactsPanel({ items, projectId, full, tabs, onShow, onClose }
     <aside aria-label="Artifacts" className={full ? "flex min-h-0 flex-1 flex-col" : "flex w-[400px] shrink-0 flex-col border-l border-line"}>
       <header className={`flex h-[48px] shrink-0 items-center justify-between px-space-3 ${full ? "sr-only" : ""}`}>
         {tabs}
-        {!full && (
-          <button type="button" aria-label="Close artifacts" onClick={onClose} className="flex size-[28px] items-center justify-center">
-            <X size={16} />
-          </button>
-        )}
       </header>
       <div className="flex flex-col gap-space-4 overflow-y-auto px-space-4 pt-space-1 pb-space-4">
         {projectId && (

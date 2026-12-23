@@ -36,8 +36,7 @@ type NavProps = { projects: Project[]; page: SettingsPage; backTo: string | unde
 
 export function SettingsNav({ projects, page, backTo, onPage, onBack }: NavProps) {
   return (
-    <nav aria-label="Settings" className="flex w-[248px] shrink-0 flex-col overflow-y-auto border-r border-line bg-ground px-space-2 pb-space-2">
-      <div data-tauri-drag-region className="h-[48px] shrink-0" />
+    <nav aria-label="Settings" className="flex min-h-0 flex-1 flex-col overflow-y-auto px-space-2 pb-space-2">
       <Item current={false} onClick={onBack}>
         <ChevronLeft size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
         {backTo ? `Back to ${backTo}` : "Back"}
@@ -125,7 +124,7 @@ export function SettingsScreen({ client, projects, page, pickFolder, restart, on
     />
   );
   const appPage = (title: string, about: string, body: ReactNode, width = "max-w-[680px]") => (
-    <div className="flex-1 overflow-y-auto px-space-6 pb-space-7">
+    <div className="flex-1 overflow-y-auto px-space-6 pt-space-5 pb-space-7">
       <div className={`mx-auto flex ${width} flex-col gap-space-4`}>
         <div className="flex flex-col gap-space-1">
           <h2 className="text-ui-heading">{title}</h2>
@@ -170,7 +169,7 @@ export function SettingsScreen({ client, projects, page, pickFolder, restart, on
   }
   if (!project) return <Rules client={client} projects={projects} onError={onError} onBack={() => onPage({ projectId: null })} />;
   return (
-    <div className="flex-1 overflow-y-auto px-space-6 pb-space-7">
+    <div className="flex-1 overflow-y-auto px-space-6 pt-space-5 pb-space-7">
       <div className="mx-auto flex max-w-[680px] flex-col gap-space-4">
         <div className="flex flex-col gap-space-1">
           <h2 className="text-ui-heading">{project.name}</h2>

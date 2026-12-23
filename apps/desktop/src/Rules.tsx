@@ -39,7 +39,7 @@ export function Rules({ client, projects, onError, onBack }: Props) {
     </button>
   );
   return (
-    <div className="flex-1 overflow-y-auto px-space-6 pb-space-7">
+    <div className="flex-1 overflow-y-auto px-space-6 pt-space-5 pb-space-7">
       <div className="mx-auto flex max-w-[680px] flex-col gap-space-4">
         <div className="flex flex-col gap-space-1">
           <button type="button" onClick={onBack} className="self-start text-ui-meta text-accent">

@@ -191,7 +191,7 @@ function AddWatch({ client, places, onClose, onAdded, onError }: { client: Clien
 }
 
 /** What Tandem Bot looks at: its watches by project, and the jobs it runs on a schedule. */
-export function WatchingPanel({ client, places, onClose, onError }: { client: Client; places: Place[]; onClose(): void; onError(cause: unknown): void }) {
+export function WatchingPanel({ client, places, onError }: { client: Client; places: Place[]; onError(cause: unknown): void }) {
   const [watches, setWatches] = useState<WatchView[]>([]);
   const [jobs, setJobs] = useState<JobView[]>([]);
   const [adding, setAdding] = useState(false);
@@ -207,12 +207,7 @@ export function WatchingPanel({ client, places, onClose, onError }: { client: Cl
   const mine = places.filter((place) => watches.some((watch) => watch.projectId === place.id));
   return (
     <aside aria-label="Watching" className="flex w-[320px] shrink-0 flex-col gap-space-3 overflow-y-auto border-l border-line p-space-4">
-      <div className="flex items-center gap-space-2">
-        <h3 className="flex-1 text-ui-strong">Watching</h3>
-        <button type="button" aria-label="Close watching" onClick={onClose} className="flex size-[24px] items-center justify-center text-ink-2">
-          <X size={14} aria-hidden="true" />
-        </button>
-      </div>
+      <h3 className="text-ui-strong">Watching</h3>
       <p className="rounded-radius-md bg-bg p-space-3 text-ui-meta text-ink-2">Tandem Bot looks at these while Tandem is open, and tells you what is new.</p>
       {watches.length === 0 && <p className="text-ui-meta text-ink-2">Nothing watched yet.</p>}
       {mine.map((place) => (

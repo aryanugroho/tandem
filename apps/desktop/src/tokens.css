@@ -149,6 +149,10 @@
   --color-primary: #0F1011;
   --color-on-primary: #FFFFFF;
   --color-field: #FFFFFF;
+  /* The window behind the content, the chat that is open in the sidebar, and a button that is on. */
+  --color-frame: #ECEDEF;
+  --color-selected: #5E6AD21F;
+  --color-pressed: #D5D7DB;
   --color-control-off: #D5D7DB;
   --color-knob: #FFFFFF;
   --color-warn-ink: #6E2F12;
@@ -172,6 +176,9 @@
   --color-primary: #F7F8F8;
   --color-on-primary: #0F1011;
   --color-field: #212225;
+  --color-frame: #1C1C1E;
+  --color-selected: #2A2B2E;
+  --color-pressed: #2A2B2E;
   --color-control-off: #2A2B2E;
   --color-knob: #8A8F98;
   --color-warn-ink: #F2A57C;
@@ -202,6 +209,15 @@
   --color-pp-sand-bg: #302A21;
   --color-pp-sky-bg: #202D38;
   --color-pp-teal-bg: #1F2E33;
+}
+/* The frame has the colour that hovers and choices have on the content, so there they get their own. */
+.on-frame {
+  --color-bg: var(--color-line);
+  --color-accent-bg: var(--color-selected);
+}
+.on-frame .bg-surface {
+  --color-bg: var(--color-frame);
+  --color-accent-bg: var(--color-frame);
 }
 :root[data-theme="dark"] .bg-surface {
   --color-bg: #141516;
