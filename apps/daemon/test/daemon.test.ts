@@ -1899,7 +1899,7 @@ describe("held threads", () => {
       securityTool: false,
       locked: [],
     });
-    const runtimes = { a: runtime("A"), used: runtime("Used"), fresh: runtime("Fresh"), missing: runtime("Missing", "no-such-agent") };
+    const runtimes = { a: runtime("A"), used: runtime("Used"), fresh: runtime("Fresh"), spare: runtime("Spare"), missing: runtime("Missing", "no-such-agent") };
     // Added by the user and installed: never switched to on its own.
     mkdirSync(path.join(root, "data4"));
     writeFileSync(path.join(root, "data4", "custom-agents.json"), JSON.stringify([{ name: "Added", command: [process.execPath, fake, "default default"], env: [] }]));
@@ -1925,9 +1925,13 @@ describe("held threads", () => {
       const full = [report("allowed_warning", 0.99), { update: { sessionUpdate: "tool_call", toolCallId: "1", title: "Read", status: "completed" } }];
       // The one that reported nothing comes before the half-used one.
       expect(await startsOf(await run(full, "a"))).toEqual(["A", "Fresh"]);
+      // Unless the user put another one first.
+      await call("/permissions", { body: { order: ["used", "nobody"] } });
+      expect(await startsOf(await run(full, "a"))).toEqual(["A", "Used"]);
+      await call("/permissions", { body: { order: [] } });
 
       // Everyone else is full now, so it waits.
-      expect(await startsOf(await run(full, "used"))).toEqual(["Used"]);
+      expect(await startsOf(await run(full, "spare"))).toEqual(["Spare"]);
 
       await call("/permissions", { body: { atLimit: "pause" } });
       const id = await run([], "a");

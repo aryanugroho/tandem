@@ -254,7 +254,12 @@ export type Permissions = {
 };
 export const defaultPermissions: Permissions = { trustedWrites: "allow", outsideWrites: "ask", commands: "ask", network: "ask", manyThreads: "ask" };
 /** At `warnAt` percent of a plan window the user is told; near the end a thread waits, unless told to go on. */
-export type QuotaGuard = { warnAt: 70 | 80 | 90; atLimit: "pause" | "continue" | "switch" };
+export type QuotaGuard = {
+  warnAt: 70 | 80 | 90;
+  atLimit: "pause" | "continue" | "switch";
+  /** Which agents, by id, to switch to, the first with room left. Absent, and for agents not in it: the one with the most left. */
+  order?: string[];
+};
 export const defaultGuard: QuotaGuard = { warnAt: 80, atLimit: "pause" };
 export type PermissionSettings = Permissions & QuotaGuard & { limitSpend: boolean; dailyLimitUsd: number };
 /** Today's spend on priced API calls. `limitUsd` includes what was allowed on top for today. */

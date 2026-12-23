@@ -1,6 +1,6 @@
 import type { Project } from "@tandem/store";
-import { Bot, BotMessageSquare, ChevronLeft, Folder, HardDrive, KeyRound, LayoutGrid, Lock, Plug, Settings, Smile } from "@wonderblok/icons/react";
-import { type ReactNode, useEffect, useState } from "react";
+import { Bot, BotMessageSquare, ChevronLeft, Folder, HardDrive, KeyRound, LayoutGrid, Lock, Plug, Search, Settings, Smile } from "@wonderblok/icons/react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Agents } from "./Agents.tsx";
 import { BotSettings } from "./BotSettings.tsx";
 import { CompanionSettings } from "./Companion.tsx";
@@ -34,57 +34,85 @@ function Item({ current, onClick, children }: { current: boolean; onClick(): voi
 
 type NavProps = { projects: Project[]; page: SettingsPage; backTo: string | undefined; onPage(page: SettingsPage): void; onBack(): void };
 
+/** The app's pages, by group. `words` are what else people look for on each. */
+const groups: { name: string; pages: { label: string; Icon: typeof Bot; app?: NonNullable<SettingsPage["app"]>; also?: SettingsPage["app"]; words: string }[] }[] = [
+  {
+    name: "App",
+    pages: [
+      { label: "General", Icon: Settings, app: "general", words: "theme dark light appearance start login menu bar updates notifications" },
+      { label: "Companion", Icon: Smile, app: "companion", words: "character quiet mode peek rename mood" },
+      { label: "Storage", Icon: HardDrive, app: "storage", also: "import", words: "folder disk media import never read other tools" },
+    ],
+  },
+  {
+    name: "Agents",
+    pages: [
+      { label: "Agents and routing", Icon: Bot, app: "agents", words: "coordinator model threads at once verifier plan fallback images voice video" },
+      { label: "Providers", Icon: KeyRound, app: "providers", words: "api key sign in install claude codex openai google ollama runtime" },
+      { label: "Permissions and quota", Icon: Lock, also: "rules", words: "allow ask commands network write spend limit saved rules warn switch order" },
+      { label: "Tandem Bot", Icon: BotMessageSquare, app: "bot", words: "jobs quiet hours watch brief" },
+    ],
+  },
+  {
+    name: "Tools",
+    pages: [
+      { label: "MCP servers", Icon: Plug, app: "mcp", words: "tools connect" },
+      { label: "Catalog", Icon: LayoutGrid, app: "catalog", words: "mcp add registry" },
+    ],
+  },
+];
+
 export function SettingsNav({ projects, page, backTo, onPage, onBack }: NavProps) {
+  const [typed, setTyped] = useState("");
+  const list = useRef<HTMLDivElement>(null);
+  const query = typed.trim().toLowerCase();
+  const shown = [
+    ...groups.map((group) => ({
+      name: group.name,
+      items: group.pages
+        .filter((each) => `${each.label} ${each.words}`.toLowerCase().includes(query))
+        .map(({ label, Icon, app, also }) => ({ key: label, label, Icon, current: page.projectId === null && (page.app === app || (also !== undefined && page.app === also)), to: { projectId: null, ...(app ? { app } : {}) } })),
+    })),
+    {
+      name: "Projects",
+      items: projects.filter((each) => each.name.toLowerCase().includes(query)).map((each) => ({ key: each.id, label: each.name, Icon: Folder, current: page.projectId === each.id, to: { projectId: each.id } })),
+    },
+  ].filter((group) => group.items.length > 0);
   return (
     <nav aria-label="Settings" className="flex min-h-0 flex-1 flex-col overflow-y-auto px-space-2 pb-space-2">
       <Item current={false} onClick={onBack}>
         <ChevronLeft size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
         {backTo ? `Back to ${backTo}` : "Back"}
       </Item>
-      <p className="mt-space-4 px-space-2 text-ui-label text-ink-2">App</p>
-      <Item current={page.app === "general"} onClick={() => onPage({ projectId: null, app: "general" })}>
-        <Settings size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
-        General
-      </Item>
-      <Item current={page.app === "companion"} onClick={() => onPage({ projectId: null, app: "companion" })}>
-        <Smile size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
-        Companion
-      </Item>
-      <Item current={page.app === "storage" || page.app === "import"} onClick={() => onPage({ projectId: null, app: "storage" })}>
-        <HardDrive size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
-        Storage
-      </Item>
-      <Item current={page.app === "agents"} onClick={() => onPage({ projectId: null, app: "agents" })}>
-        <Bot size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
-        Agents
-      </Item>
-      <Item current={page.app === "providers"} onClick={() => onPage({ projectId: null, app: "providers" })}>
-        <KeyRound size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
-        Providers
-      </Item>
-      <Item current={page.projectId === null && (!page.app || page.app === "rules")} onClick={() => onPage({ projectId: null })}>
-        <Lock size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
-        Permissions and quota
-      </Item>
-      <Item current={page.app === "bot"} onClick={() => onPage({ projectId: null, app: "bot" })}>
-        <BotMessageSquare size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
-        Tandem Bot
-      </Item>
-      <Item current={page.app === "mcp"} onClick={() => onPage({ projectId: null, app: "mcp" })}>
-        <Plug size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
-        MCP servers
-      </Item>
-      <Item current={page.app === "catalog"} onClick={() => onPage({ projectId: null, app: "catalog" })}>
-        <LayoutGrid size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
-        Catalog
-      </Item>
-      <p className="mt-space-4 px-space-2 text-ui-label text-ink-2">Projects</p>
-      {projects.map((project) => (
-        <Item key={project.id} current={page.projectId === project.id} onClick={() => onPage({ projectId: project.id })}>
-          <Folder size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
-          <span className="truncate">{project.name}</span>
-        </Item>
-      ))}
+      <label className="mt-space-1 flex h-[32px] shrink-0 items-center gap-space-2 rounded-[6px] border border-line bg-field px-space-2">
+        <Search size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
+        <input
+          type="text"
+          aria-label="Search settings"
+          placeholder="Search settings"
+          value={typed}
+          onChange={(event) => setTyped(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") setTyped("");
+            if (event.key === "Enter" && query) list.current!.querySelector("button")?.click();
+          }}
+          className="min-w-0 flex-1 bg-transparent outline-none! placeholder:text-ink-2"
+        />
+      </label>
+      <div ref={list} className="flex flex-col">
+        {shown.map((group) => (
+          <div key={group.name} role="group" aria-label={group.name} className="mt-space-4 flex flex-col">
+            <p className="px-space-2 py-space-1 text-ui-label text-ink-2">{group.name}</p>
+            {group.items.map(({ key, label, Icon, current, to }) => (
+              <Item key={key} current={current} onClick={() => onPage(to)}>
+                <Icon size={14} className="shrink-0 text-ink-2" aria-hidden="true" />
+                <span className="truncate">{label}</span>
+              </Item>
+            ))}
+          </div>
+        ))}
+        {shown.length === 0 && <p className="px-space-2 pt-space-4 text-ink-2">Nothing matches</p>}
+      </div>
     </nav>
   );
 }
@@ -128,7 +156,7 @@ export function SettingsScreen({ client, projects, page, pickFolder, restart, on
       <div className={`mx-auto flex ${width} flex-col gap-space-4`}>
         <div className="flex flex-col gap-space-1">
           <h2 className="text-ui-heading">{title}</h2>
-          <p className="text-ink-2">{about}</p>
+          {about && <p className="text-ink-2">{about}</p>}
         </div>
         {body}
       </div>
@@ -143,7 +171,7 @@ export function SettingsScreen({ client, projects, page, pickFolder, restart, on
   }
   if (!project && !page.app) {
     const rules = () => onPage({ projectId: null, app: "rules" });
-    return appPage("Permissions and quota", "What agents can do without asking, and what happens when spend runs high.", <Permissions client={client} onRules={rules} onError={onError} />);
+    return appPage("Permissions and quota", "", <Permissions client={client} onRules={rules} onError={onError} />, "max-w-[720px]");
   }
   if (!project && page.app === "general") {
     return appPage("General", "How Tandem looks, starts and tells you things.", <General />);
@@ -165,7 +193,7 @@ export function SettingsScreen({ client, projects, page, pickFolder, restart, on
     return appPage("Providers", "Who does the work and how they run.", <Providers client={client} onError={onError} />);
   }
   if (!project && page.app === "agents") {
-    return appPage("Agents", "How the coordinator plans and hands work to threads.", <Agents client={client} onError={onError} />);
+    return appPage("Agents and routing", "How the coordinator plans and hands work to threads.", <Agents client={client} onError={onError} />);
   }
   if (!project) return <Rules client={client} projects={projects} onError={onError} onBack={() => onPage({ projectId: null })} />;
   return (
