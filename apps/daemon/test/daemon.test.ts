@@ -1718,6 +1718,24 @@ describe("outside agents", () => {
       });
     });
 
+    it("sends threads where the routing says when an agent coordinates without a key, unless the agent was picked for the message", async () => {
+      const noKey = () => {
+        throw new Error("no API key");
+      };
+      await on("coord4", { provider: noKey, runtimes: { fake: runtime, other: { ...runtime, name: "Other" } } }, async () => {
+        expect((await call("/agents", { body: { showPlan: false, coordinator: "fake", routing: { research: { to: "Other" } } } })).status).toBe(200);
+        const ran = async (extra: object) => {
+          const id = await newSession();
+          const steps = [{ mcp: { tool: "start_threads", args: { tasks: [{ title: "t", brief: "b" }] } } }];
+          const lines = (await call(`/sessions/${id}/messages`, { body: { text: ask(steps), ...extra } })).body as { event: { type: string; runtime?: string } }[];
+          return lines.find((line) => line.event.type === "thread-start")?.event.runtime;
+        };
+        expect(await ran({})).toBe("Other");
+        expect(await ran({ model: "agent:fake" })).toBe("Fake");
+        expect(await ran({ runtime: "fake" })).toBe("Fake");
+      });
+    });
+
     it("leaves a model picked on the message to the model, and says what needs a key when an agent coordinates", async () => {
       const noKey = () => {
         throw new Error("no API key");
