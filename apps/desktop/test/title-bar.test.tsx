@@ -36,7 +36,7 @@ function client(overrides: Partial<Record<keyof Client, unknown>> = {}) {
     botSession: async (projectId: string | null) => ({ id: "bot-all", projectId }),
     quota: async () => ({ warnAt: 80, atLimit: "pause", windows: [] }),
     discovered: async () => ({ count: 0 }),
-    home: async () => ({ name: "", needs: [], running: [], finished: [], plans: [], chats: [], threads: [] }),
+    home: async () => ({ name: "", needs: [], running: [], finished: [], ended: [], plans: [], chats: [], threads: [] }),
     search: vi.fn(async () => ({ chats: chats.map((chat) => ({ sessionId: chat.id, projectId: chat.projectId, title: chat.title, at: 1 })), threads: [], files: [], memory: [] })),
     ...overrides,
   };

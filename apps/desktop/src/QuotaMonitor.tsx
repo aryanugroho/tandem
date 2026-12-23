@@ -1,8 +1,9 @@
 import type { ProviderInfo, Quota, Spend } from "@tandem/core";
 import { Gauge } from "@wonderblok/icons/react";
-import { useEffect, useState } from "react";
+import { type MouseEvent, useEffect, useState } from "react";
 import type { Client, RuntimeChoice } from "./api.ts";
-import { useDismiss } from "./parts.tsx";
+import { makers } from "./Agents.tsx";
+import { BrandMark, useDismiss } from "./parts.tsx";
 import { QuotaBar } from "./QuotaBar.tsx";
 import { filled, openWindows, resetText, usedText, windowName } from "./windows.ts";
 
@@ -10,6 +11,8 @@ type Props = {
   client: Client;
   quota: Quota | undefined;
   runtimes: RuntimeChoice[];
+  /** Shows how full each agent's fullest window is, instead of a gauge alone. */
+  card: boolean;
   onRefresh(): void;
   onProviders(): void;
   onError(cause: unknown): void;
@@ -18,11 +21,19 @@ type Props = {
 const line = "flex items-baseline gap-space-2";
 const meta = "text-ui-meta text-ink-2";
 
-export function QuotaMonitor({ client, quota, runtimes, onRefresh, onProviders, onError }: Props) {
-  const [shown, setShown] = useState(false);
+/** The installed agents that said how much of their plan is used, each with its fullest window. */
+export const planWindows = (quota: Quota | undefined, runtimes: RuntimeChoice[]) =>
+  runtimes.flatMap((runtime) => {
+    const window = quota && runtime.installed && openWindows(quota.windows, runtime.name)[0];
+    return window ? [{ runtime, window }] : [];
+  });
+
+export function QuotaMonitor({ client, quota, runtimes, card, onRefresh, onProviders, onError }: Props) {
+  // How far from the bottom of the window it opens: just above its button.
+  const [shown, setShown] = useState<number | false>(false);
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [spend, setSpend] = useState<Spend>();
-  const box = useDismiss<HTMLDivElement>(shown, () => setShown(false));
+  const box = useDismiss<HTMLDivElement>(shown !== false, () => setShown(false));
   const read = () => {
     onRefresh();
     client.providers().then(setProviders, onError);
@@ -33,18 +44,34 @@ export function QuotaMonitor({ client, quota, runtimes, onRefresh, onProviders, 
     window.addEventListener("keydown", escape);
     return () => window.removeEventListener("keydown", escape);
   }, []);
-  const toggle = () => {
-    if (!shown) read();
-    setShown(!shown);
+  const toggle = (event: MouseEvent<HTMLElement>) => {
+    if (shown !== false) return setShown(false);
+    read();
+    setShown(window.innerHeight - event.currentTarget.getBoundingClientRect().top + 8);
   };
   // The popover is fixed, so the sidebar's own scrolling does not clip it.
   return (
     <div ref={box}>
-      <button type="button" aria-label="Quota" aria-expanded={shown} onClick={toggle} className="flex size-[28px] items-center justify-center rounded-radius-md text-ink-2 hover:bg-bg">
-        <Gauge size={14} aria-hidden="true" />
-      </button>
-      {shown && quota && (
-        <section aria-label="Quota" className="fixed bottom-[52px] left-space-2 z-10 flex w-[320px] flex-col gap-space-3 rounded-radius-ml border border-line bg-surface p-space-3 shadow-lg">
+      {card ? (
+        <button type="button" aria-label="Quota" aria-expanded={shown !== false} onClick={toggle} className="flex w-full flex-col gap-space-3 rounded-radius-ml border border-line p-space-3 text-left hover:bg-bg">
+          {planWindows(quota, runtimes).map(({ runtime, window }) => (
+            <span key={runtime.id} className="flex flex-col gap-space-1">
+              <span className="flex items-center gap-space-2 text-ui-small">
+                <BrandMark model={`${makers[runtime.id]}:`} />
+                <span className="truncate">{runtime.name}</span>
+                <span className={`ml-auto shrink-0 ${meta}`}>{[window.blocked || window.used === null ? usedText(window) : `${Math.round(window.used * 100)}%`, resetText(window.resetsAt)].filter(Boolean).join(" · ")}</span>
+              </span>
+              <QuotaBar used={filled(window)} warn={filled(window) * 100 >= quota!.warnAt} />
+            </span>
+          ))}
+        </button>
+      ) : (
+        <button type="button" aria-label="Quota" aria-expanded={shown !== false} onClick={toggle} className="flex size-[28px] items-center justify-center rounded-radius-md text-ink-2 hover:bg-bg">
+          <Gauge size={14} aria-hidden="true" />
+        </button>
+      )}
+      {shown !== false && quota && (
+        <section aria-label="Quota" style={{ bottom: shown }} className="fixed left-space-2 z-10 flex w-[320px] flex-col gap-space-3 rounded-radius-ml border border-line bg-surface p-space-3 shadow-lg">
           <div className={line}>
             <h2 className="text-ui-heading">Quota</h2>
             <button type="button" onClick={read} className="ml-auto text-ui-meta text-accent">

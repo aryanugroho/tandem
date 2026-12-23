@@ -15,7 +15,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const nothing: Home = { name: "", needs: [], running: [], finished: [], plans: [], chats: [], threads: [] };
+const nothing: Home = { name: "", needs: [], running: [], finished: [], ended: [], plans: [], chats: [], threads: [] };
 const quiet: Quota = { warnAt: 80, atLimit: "pause", windows: [] };
 const low = (over: object = {}) => ({ agent: "Claude Code", kind: "five_hour", used: 0.85, resetsAt: Date.now() + 60_000, blocked: false, at: Date.now(), passed: false, ...over });
 const need = (over: Partial<Home["needs"][number]> = {}): Home["needs"][number] => ({ id: "a", kind: "approval", sessionId: "s", projectId: "p", threadId: "t", title: "Trace wants to run a command", reason: "Outside the repo · app", command: "git status", question: "", at: 2, ...over });

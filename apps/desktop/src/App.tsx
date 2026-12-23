@@ -19,7 +19,8 @@ import { Jobs } from "./Jobs.tsx";
 import { BriefCard, WatchingPanel } from "./Watching.tsx";
 import { Palette } from "./Palette.tsx";
 import { type SettingsPage, SettingsNav, SettingsScreen } from "./Settings.tsx";
-import { QuotaMonitor } from "./QuotaMonitor.tsx";
+import { activeChats, useOpened } from "./active.ts";
+import { planWindows, QuotaMonitor } from "./QuotaMonitor.tsx";
 import { Resizable, Sidebar } from "./Sidebar.tsx";
 import { ThreadsPanel } from "./Threads.tsx";
 import { ProjectChip } from "./parts.tsx";
@@ -656,6 +657,11 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
     </p>
   );
 
+  // The chat is on screen, not behind Settings or Home.
+  const viewing = settings || atHome ? null : sessionId;
+  const opened = useOpened(viewing, home);
+  const active = home ? activeChats(home, sessions, projects, opened, viewing, Date.now()) : [];
+  const quotaCard = !(mini && !compact) && planWindows(quota, runtimes).length > 0;
   const leave = <A extends unknown[]>(then: (...args: A) => void) => (...args: A) => {
     setDrawerOpen(false);
     then(...args);
@@ -669,6 +675,7 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
               client={client}
               quota={quota}
               runtimes={runtimes}
+              card={quotaCard}
               onRefresh={readQuota}
               onProviders={leave(() => setSettings({ projectId: null, app: "providers" }))}
               onError={fail}
@@ -682,6 +689,9 @@ export function App({ client, pickFolder, start, shell, notify, inbound }: { cli
           onAddProject={leave(() => void addProject().catch(fail))}
           onSearch={leave(() => setSearching(true))}
           atHome={atHome && !settings}
+          monitorIsCard={quotaCard}
+          active={active}
+          news={news.length}
           waiting={home?.needs.map((need) => need.projectId) ?? []}
           mini={mini && !compact}
           onPreview={async (id) => {

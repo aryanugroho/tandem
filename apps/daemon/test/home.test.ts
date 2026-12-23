@@ -75,6 +75,35 @@ describe("activity", () => {
     expect(activity.home(store).needs[0]!.question).toBe("");
   });
 
+  it("tells which chats went quiet by themselves, once nothing of them runs", () => {
+    const store = openStore(":memory:");
+    const [one, bot] = [store.createSession(null), store.botSession(null)];
+    const activity = createActivity();
+    const ended = () => activity.home(store).ended;
+    activity.begin(one.id);
+    activity.note(one.id, "t1", { type: "thread-start", title: "Trace", brief: "" });
+    activity.end(one.id);
+    // The thread it started still runs.
+    expect(ended()).toEqual([]);
+    activity.note(one.id, "t1", { type: "thread-end", status: "completed" });
+    expect(ended()).toEqual([{ sessionId: one.id, at: expect.any(Number), failed: false }]);
+    activity.note(one.id, "t2", { type: "thread-start", title: "Next", brief: "" });
+    expect(ended()).toEqual([]);
+    activity.note(one.id, "t2", { type: "thread-end", status: "completed" });
+    activity.begin(one.id);
+    expect(ended()).toEqual([]);
+    activity.note(one.id, null, { type: "failed", reason: "no network" });
+    activity.end(one.id);
+    expect(ended()).toMatchObject([{ failed: true }]);
+    // The user knows what they stopped, and the bot's chats have their own place.
+    activity.begin(one.id);
+    activity.note(one.id, null, { type: "cancelled" });
+    activity.end(one.id);
+    activity.begin(bot.id);
+    activity.end(bot.id);
+    expect(ended()).toEqual([]);
+  });
+
   it("tells what runs, what waits and what finished", () => {
     const store = openStore(":memory:");
     const project = store.createProject("app", [{ path: "/p", access: "rw", trusted: true }]);

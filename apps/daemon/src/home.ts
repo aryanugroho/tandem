@@ -59,6 +59,14 @@ export function createActivity() {
   // What the notch says once, when a plan's last thread ends. A plan that was refused or replaced never gets here.
   const finished = new Map<string, { done: number; total: number; at: number }>();
 
+  // How the last turn of a conversation broke off, if it did, and when each one went quiet.
+  const broke = new Map<string, "failed" | "cancelled">();
+  const ended = new Map<string, { at: number; failed: boolean }>();
+  /** Nothing of the conversation runs any more. One the user stopped is not news to them. */
+  const quiet = (sessionId: string) => {
+    if (sessions.delete(sessionId) && broke.get(sessionId) !== "cancelled") ended.set(sessionId, { at: Date.now(), failed: broke.has(sessionId) });
+  };
+
   return {
     /** A turn begins. Threads of an earlier turn that still run in the background keep their rows. */
     begin(sessionId: string) {
@@ -66,13 +74,15 @@ export function createActivity() {
       // A turn with no thread running starts over: what an earlier plan left undone is not news.
       if (![...runs.keys()].some((threadId) => threadId !== null)) plans.delete(sessionId);
       runs.set(null, { title: "", step: "thinking", at: Date.now() });
+      broke.delete(sessionId);
+      ended.delete(sessionId);
       sessions.set(sessionId, runs);
     },
     /** The turn ends. What a background thread waits to ask stays, and so does its row. */
     end(sessionId: string) {
       const runs = sessions.get(sessionId);
       runs?.delete(null);
-      if (!runs?.size) sessions.delete(sessionId);
+      if (!runs?.size) quiet(sessionId);
       for (const [id, waiting] of asked) if (waiting.sessionId === sessionId && waiting.threadId === null) asked.delete(id);
     },
     note(sessionId: string, threadId: string | null, event: AgentEvent) {
@@ -80,6 +90,7 @@ export function createActivity() {
       const runs = sessions.get(sessionId) ?? new Map();
       const run = runs.get(threadId);
       const plan = plans.get(sessionId);
+      if (threadId === null && (event.type === "failed" || event.type === "cancelled")) broke.set(sessionId, event.type);
       if (event.type === "thread-start") {
         runs.set(threadId, { title: event.title, step: "starting", at: Date.now(), ...(event.tasks && event.tasks.length > 1 ? { task: { n: 1, total: event.tasks.length } } : {}) });
         plan?.threads.add(threadId!);
@@ -114,8 +125,10 @@ export function createActivity() {
         if (!event.approved) plans.delete(sessionId);
       }
       // Nothing is kept for a conversation with nothing running.
-      if (runs.size) sessions.set(sessionId, runs);
-      else sessions.delete(sessionId);
+      if (runs.size) {
+        sessions.set(sessionId, runs);
+        ended.delete(sessionId);
+      } else quiet(sessionId);
     },
     home(store: Store): Home {
       const listed = store.sessions();
@@ -156,6 +169,7 @@ export function createActivity() {
         finished: [...finished]
           .filter(([, plan]) => plan.at > Date.now() - 5 * 60_000)
           .map(([sessionId, plan]) => ({ sessionId, name: redact(projects.find((each) => each.id === projectOf(sessionId))?.name ?? chat(sessionId)).slice(0, 60), ...plan })),
+        ended: [...ended].filter(([sessionId]) => !store.isBot(sessionId)).map(([sessionId, end]) => ({ sessionId, ...end })),
         plans: [...plans].flatMap(([sessionId, { total, done }]) => (sessions.has(sessionId) ? [{ sessionId, projectId: projectOf(sessionId), done, total }] : [])),
         chats: found.chats.slice(0, 4),
         threads: found.threads.filter((thread) => thread.status !== "running"),
